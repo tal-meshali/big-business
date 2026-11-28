@@ -120,8 +120,6 @@ var offline: bool = false
 ## The last sign-in was answered with a refusal (bad key, banned account),
 ## not lost to the network: retrying will not help.
 var last_refused: bool = false
-## Ticks (ms) when the server was last heard on the socket.
-var _last_heard: int = 0
 ## Counts heartbeat pings, so only the latest one clears _pinging.
 var _ping_id: int = 0
 ## When the last reconnect got through and how many attempts it had taken.
@@ -298,10 +296,8 @@ func _open_socket() -> bool:
 	# WHY the id, not the socket: a socket bound into its own signal keeps
 	# itself (and its adapter node) alive for ever.
 	s.closed.connect(_on_socket_closed.bind(s.get_instance_id()))
-	s.received_match_state.connect(func(_m) -> void: _heard())
 	_reconnect_attempts = 0
 	_pinging = false
-	_heard()
 	_set_offline(false)
 	await _load_blocked()
 	connected.emit()
@@ -339,10 +335,6 @@ func _fail(msg: String) -> void:
 	push_warning(msg)
 	if not _reconnecting:
 		connection_failed.emit(msg)
-
-
-func _heard() -> void:
-	_last_heard = Time.get_ticks_msec()
 
 
 ## True for an answer that refuses the sign-in itself (bad server key,
@@ -397,8 +389,6 @@ func _beat(timeout: float = -1.0) -> void:
 		waited += 0.25
 	if _ping_id == my_ping:
 		_pinging = false
-	if state.answered:
-		_heard()
 	if pinged != socket or state.answered or _closing or _reconnecting:
 		# Replaced meanwhile (a reconnect or a refresh): nothing to judge.
 		return
@@ -535,9 +525,11 @@ func _ready_to_play() -> bool:
 		else:
 			await _beat(3.0)
 	# Offline already: a short wait for a try now, not the full one.
-	if await wait_for_connection(4.0 if offline else 20.0) and client != null and session != null:
+	if await wait_for_connection(4.0 if offline else QUIET_SECONDS) and client != null and session != null:
 		await _fresh_session()
-		if is_connected_to_server():
+		# WHY the session check: a refused sign-in leaves the old socket
+		# open with no usable token.
+		if is_connected_to_server() and not session.is_exception():
 			return true
 	server_error.emit(UNREACHABLE_TEXT)
 	return false
@@ -552,13 +544,17 @@ func _fresh_session() -> void:
 		return
 	if await _renew_session() != RENEW_REFUSED:
 		return
+	if _reconnecting:
+		# The socket dropped meanwhile: that reconnect signs in again.
+		await wait_for_connection()
+		return
 	# A new sign-in, under the reconnect's lock so its failures stay quiet
 	# and nothing else opens a socket meanwhile.
 	_reconnecting = true
 	var old := socket
 	var ok := await connect_preferred()
 	_reconnecting = false
-	if old != null and old != socket:
+	if old != null and (old != socket or not ok):
 		old.close()
 	if not ok:
 		if last_refused:
@@ -900,7 +896,7 @@ func _try_reconnect() -> void:
 		_reconnect_attempts = attempt
 		reconnecting.emit(attempt)
 		await _backoff(reconnect_delay(attempt, in_game))
-		var through := await _reconnect_session(tries == QUIET_TRIES)
+		var through := await _reconnect_session(tries % QUIET_TRIES == 0)
 		if not through and last_refused and not in_game:
 			# The server answered no: say why instead of retrying forever.
 			reason = SIGN_IN_REFUSED_TEXT
@@ -1028,9 +1024,8 @@ func _reconnect_session(check_refusal: bool = false) -> bool:
 		return false
 	# WHY ask over HTTP: a socket refused on a token that still looks valid
 	# (the server signed it out, or its keys changed) would otherwise be
-	# retried on that token until it expires. Asked once per reconnect, as
-	# the quiet tries run out: on a dead network each ask waits out the
-	# HTTP timeouts.
+	# retried on that token until it expires. Asked every QUIET_TRIES
+	# attempts only: on a dead network each ask waits out the HTTP timeouts.
 	match await _renew_session():
 		RENEW_REFUSED:
 			return await connect_preferred()

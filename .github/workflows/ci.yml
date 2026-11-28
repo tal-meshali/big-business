@@ -51,6 +51,9 @@ jobs:
             echo "::error::The smoke test hit a script error (see the log above)."
             exit 1
           fi
+      - name: Silent server does not freeze the app
+        timeout-minutes: 3
+        run: ./godot --headless --path client --script res://tests/silent_server.gd
 
   e2e:
     name: End-to-end (Nakama + Node client + Godot client)

@@ -87,6 +87,8 @@ var _s := 1.85
 ## A keyboard height in canvas units for tests and screenshots, which have
 ## no on-screen keyboard; below 0 the phone's own is used.
 var keyboard_override := -1.0
+## The lobby's line while the connection is down and Net keeps trying.
+const OFFLINE_TEXT := "No connection. Trying again…"
 
 
 func _ready() -> void:
@@ -100,11 +102,12 @@ func _ready() -> void:
 	Net.server_error.connect(func(m: String) -> void: _status.text = m)
 	Net.account_switched.connect(_on_account_switched)
 	Net.remote_config_updated.connect(_apply_remote_config)
+	Net.offline_changed.connect(_on_offline_changed)
 	if Net.is_reconnecting():
 		# WHY: back from a table that was still reconnecting; a second
-		# connection would race it. Its connected or connection_failed
-		# signal reaches this lobby when it ends.
-		_status.text = "Reconnecting…"
+		# connection would race it. Its connected signal reaches this lobby
+		# when it is through.
+		_status.text = OFFLINE_TEXT if Net.offline else "Reconnecting…"
 	elif not Net.is_connected_to_server():
 		_on_connect_pressed.call_deferred()
 	else:
@@ -966,8 +969,17 @@ func _on_connect_pressed() -> void:
 	Net.set_server_address(_host_edit.text)
 	_host_edit.text = Net.server_address()
 	Net.save_settings()
+	if Net.is_reconnecting():
+		# WHY: a second sign-in would race the one in the background; that
+		# one moves to the new address and tries now instead.
+		Net.reconnect_now(true)
+		return
 	_status.text = "Connecting to %s…" % Net.server_address()
-	await Net.connect_preferred()
+	if not await Net.connect_preferred():
+		# WHY: a first sign-in that failed (no network yet, server asleep)
+		# keeps trying on its own, like a dropped connection.
+		_status.text = "Connecting…"
+		Net.keep_trying()
 
 
 func _on_connected() -> void:
@@ -1238,6 +1250,16 @@ func _on_link_google() -> void:
 func _on_failed(reason: String) -> void:
 	_connected = false
 	_status.text = reason
+	_set_online_buttons(false)
+
+
+## Quiet reconnects kept failing: say so, and hold the online buttons until
+## the connection is back (the connected signal re-enables them).
+func _on_offline_changed(is_offline: bool) -> void:
+	if not is_offline:
+		return
+	_connected = false
+	_status.text = OFFLINE_TEXT
 	_set_online_buttons(false)
 
 

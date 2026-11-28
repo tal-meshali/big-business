@@ -164,6 +164,8 @@ func _run() -> void:
 	fp._kinds._pick(1)
 	fp._edit.text = "A way to see how much each company paid out over the whole game would be great. Maybe a little chart at the end?"
 	fp._on_text_changed()
+	fp.age_bracket = "16plus"
+	fp._show_age()
 	fp._name_edit.text = "Dana"
 	fp._email_edit.text = "dana@example.com"
 	await _shot(out_dir, "feedback_idea")
@@ -174,6 +176,10 @@ func _run() -> void:
 	await _shot(out_dir, "feedback_keyboard")
 	main.keyboard_override = -1.0
 	fp._email_edit.release_focus()
+	fp.age_bracket = "under13"
+	fp._show_age()
+	fp._note.visible = false
+	await _shot(out_dir, "feedback_kid")
 	fp._thanks_line.text = fp.THANKS_EMAIL
 	fp._form.visible = false
 	fp._thanks.visible = true

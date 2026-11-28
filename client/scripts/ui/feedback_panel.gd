@@ -19,9 +19,12 @@ const KINDS := [
 	{"label": "Idea", "icon": "", "prompt": "What would make the game better?"},
 	{"label": "Other", "icon": "", "prompt": "What would you like to tell us?"},
 ]
+## The neutral age answers, as the Designer panel asks them.
+const AGE_ANSWERS := [["Under 13", "under13"], ["13 to 15", "13to15"], ["16 or older", "16plus"]]
 ## The thank-you, by what the team can do with the message.
 const THANKS_EMAIL := "Your message reached the team. We'll answer by email as soon as we can."
 const THANKS_NO_EMAIL := "Your message reached the team. Leave an email next time if you'd like an answer."
+const THANKS_KID := "Your message reached the team. Thank you for helping make the game better!"
 const THANKS_DROPPED := "Your message reached the team. You told us you're under 13, so we didn't keep your name or email."
 ## The counter shows from here on, so it only speaks when it matters.
 const COUNT_FROM := 800
@@ -42,6 +45,12 @@ var _name_edit: LineEdit
 var _email_edit: LineEdit
 var _thanks_line: Label
 var _details_box: VBoxContainer
+var _age_box: VBoxContainer
+var _kid_line: Label
+var _contact_box: VBoxContainer
+## The saved age answer: "under13", "13to15", "16plus", or "" when the
+## player has not answered (the sheet then asks).
+var age_bracket := ""
 var _send: Button
 var _actions: HBoxContainer
 var _busy := false
@@ -61,6 +70,7 @@ var compact := false:
 		if _intro != null:
 			_intro.visible = not v
 			_details_box.visible = not v
+			_age_box.visible = not v and age_bracket.is_empty()
 			_edit.custom_minimum_size.y = _px(72 if v else 108)
 
 func _px(dp: float) -> int:
@@ -102,8 +112,36 @@ func _build_form() -> void:
 	_count.visible = false
 	_form.add_child(_count)
 
-	# Name and email, both optional: how the team answers. Placeholders say
-	# what each is, so the fields need no labels above them.
+	# Name and email, both optional: how the team answers. Only for players
+	# 13 or older (D4, COPPA): until the app knows the age it asks the same
+	# neutral question as Designer, and a younger player gets one kind line
+	# instead of the fields.
+	_age_box = VBoxContainer.new()
+	_age_box.add_theme_constant_override("separation", _px(6))
+	_age_box.visible = false
+	_form.add_child(_age_box)
+	var ask := UiTheme.body("Want an answer by email? First, how old are you?", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	ask.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_age_box.add_child(ask)
+	var ages := HBoxContainer.new()
+	ages.add_theme_constant_override("separation", _px(8))
+	_age_box.add_child(ages)
+	for answer in AGE_ANSWERS:
+		var b := UiTheme.button(answer[0], _px(UiTheme.TYPE_LABEL), _px(44))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(_on_age.bind(answer[1]))
+		ages.add_child(b)
+
+	_kid_line = UiTheme.body("You're under 13, so we don't ask for your name or email. If you'd like an answer, ask a grown-up to write to us.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_kid_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_kid_line.visible = false
+	_form.add_child(_kid_line)
+
+	_contact_box = VBoxContainer.new()
+	_contact_box.add_theme_constant_override("separation", _px(10))
+	_contact_box.visible = false
+	_form.add_child(_contact_box)
+	# Placeholders say what each field is, so they need no labels above them.
 	_name_edit = _field("Your name (optional)", FeedbackApi.NAME_MAX, LineEdit.KEYBOARD_TYPE_DEFAULT)
 	_email_edit = _field("Email, so we can answer (optional)", FeedbackApi.EMAIL_MAX, LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS)
 	_email_edit.text_changed.connect(func(_t: String) -> void: _note.visible = false)
@@ -114,9 +152,12 @@ func _build_form() -> void:
 			_on_send())
 	# WHY body, not caption: captions are spaced capitals for section names,
 	# too hard to read as a sentence.
-	var privacy := UiTheme.body("We use your email only to answer you. Please keep phone numbers and addresses out of the message.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	var privacy := UiTheme.body("We use your email only to answer you.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
 	privacy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_form.add_child(privacy)
+	_contact_box.add_child(privacy)
+	var keep_out := UiTheme.body("Please keep phone numbers and addresses out of the message.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	keep_out.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_form.add_child(keep_out)
 
 	var details := VBoxContainer.new()
 	_details_box = details
@@ -164,7 +205,7 @@ func _field(hint: String, max_length: int, keyboard: LineEdit.VirtualKeyboardTyp
 	f.custom_minimum_size = Vector2(0, _px(44))
 	f.add_theme_font_size_override("font_size", _px(UiTheme.TYPE_BODY))
 	f.add_theme_font_override("font", UiTheme.body_font())
-	_form.add_child(f)
+	_contact_box.add_child(f)
 	return f
 
 
@@ -187,6 +228,44 @@ func reset_view() -> void:
 	_thanks.visible = false
 	_form.visible = true
 	_note.visible = false
+	_load_age()
+
+
+## Asks the server for the saved age answer ("" when there is none yet).
+func _load_age() -> void:
+	if not age_bracket.is_empty():
+		_show_age()
+		return
+	if not Net.is_connected_to_server():
+		_show_age()
+		return
+	var state: Dictionary = await DesignerApi.state()
+	age_bracket = String(state.get("ageBracket", ""))
+	_show_age()
+
+
+## Shows the age question, the kind line or the contact fields.
+func _show_age() -> void:
+	_age_box.visible = age_bracket.is_empty()
+	_kid_line.visible = age_bracket == "under13"
+	_contact_box.visible = not age_bracket.is_empty() and age_bracket != "under13"
+	if not _contact_box.visible:
+		_name_edit.text = ""
+		_email_edit.text = ""
+
+
+func _on_age(bracket: String) -> void:
+	if not Net.is_connected_to_server():
+		_note.text = FeedbackApi.OFFLINE
+		_note.visible = true
+		return
+	var res: Dictionary = await DesignerApi.set_age(bracket)
+	if res.is_empty():
+		_note.text = FeedbackApi.FAILED
+		_note.visible = true
+		return
+	age_bracket = String(res.get("ageBracket", bracket))
+	_show_age()
 
 
 func category() -> String:
@@ -266,7 +345,7 @@ func _on_send() -> void:
 	_details_chosen = false
 	_pick_kind(0)
 	_refresh_send()
-	_thanks_line.text = THANKS_DROPPED if FeedbackApi.contact_dropped else (THANKS_EMAIL if with_email else THANKS_NO_EMAIL)
+	_thanks_line.text = THANKS_DROPPED if FeedbackApi.contact_dropped else (THANKS_KID if age_bracket == "under13" else (THANKS_EMAIL if with_email else THANKS_NO_EMAIL))
 	_form.visible = false
 	_thanks.visible = true
 	# A short fade so the swap reads as one sheet changing, not a jump.

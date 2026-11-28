@@ -1837,6 +1837,22 @@ func _send_feedback_checks() -> int:
 	if not panel._note.visible or panel._note.text != api.OFFLINE or panel._edit.text.is_empty() or panel._thanks.visible:
 		push_error("a failed send should say why and keep the draft")
 		failures += 1
+	# Name and email only once the app knows the player is 13 or older.
+	panel.reset_view()
+	await process_frame
+	if not panel._age_box.visible or panel._contact_box.visible:
+		push_error("with no age answer the sheet should ask the age, not show name and email")
+		failures += 1
+	panel.age_bracket = "under13"
+	panel._show_age()
+	if panel._contact_box.visible or not panel._kid_line.visible or panel._age_box.visible:
+		push_error("a player under 13 should get the kind line, never name and email")
+		failures += 1
+	panel.age_bracket = "16plus"
+	panel._show_age()
+	if not panel._contact_box.visible or panel._kid_line.visible:
+		push_error("a player 13 or older should see name and email")
+		failures += 1
 	panel.queue_free()
 
 	var main = root.get_children().filter(func(n: Node) -> bool: return n.has_method("_open_feedback_sheet"))

@@ -1,6 +1,7 @@
 /** Match state shared by the handler and its helper modules. */
 import type { Action, GameState } from '../engine';
-import { OP_READY, OP_START_NOW, type DeckMessage, type EarningsMessage, type LobbyMessage, type LobbySeat, type MatchParams } from './protocol';
+import type { EarningsMessage } from './earnings';
+import { OP_READY, OP_START_NOW, type DeckMessage, type LobbyMessage, type LobbySeat, type MatchParams } from './protocol';
 
 export const BOT_THINK_MS = 900;
 export const TUTORIAL_BOT_THINK_MS = 1800;

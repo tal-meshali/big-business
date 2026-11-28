@@ -7,7 +7,7 @@ extends MarginContainer
 ## season points, a look the game unlocked and the quest nearest to done.
 ##
 ## Fed by the server's receipt (OP_EARNINGS, EarningsMessage in
-## server/src/match/protocol.ts). Every amount on it is the server's; the
+## server/src/match/earnings.ts). Every amount on it is the server's; the
 ## client only places the bar, with the level curve in Leveling.
 
 signal play_again

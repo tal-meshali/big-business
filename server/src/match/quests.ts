@@ -10,7 +10,7 @@
 import type { Action, GameState } from '../engine';
 import { availableCosmetics, TRACK } from './cosmetics';
 import { addXp, emptyQuestState, utcDate, type Progress, type QuestProgress, type QuestState } from './progression';
-import type { EarningsQuest } from './protocol';
+import type { EarningsQuest } from './earnings';
 
 /** How a quest accumulates: `sum` adds each game's stat, `best` keeps the highest single game. */
 export type QuestKind = 'sum' | 'best';

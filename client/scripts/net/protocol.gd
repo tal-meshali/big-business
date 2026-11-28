@@ -21,7 +21,7 @@ const OP_FORFEITED := 15
 ## private room, as art hashes (null keeps the standard drawing).
 const OP_DECK := 16
 ## The earnings receipt for the game that just ended: what it paid this
-## player (EarningsMessage in server/src/match/protocol.ts).
+## player (EarningsMessage in server/src/match/earnings.ts).
 const OP_EARNINGS := 17
 
 ## Nakama notification code of a room invite (INVITE_CODE on the server).

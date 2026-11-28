@@ -7,7 +7,7 @@ import { unlockedCosmetics } from './cosmetics';
 import { trackActive, trackMilestone } from './metrics';
 import { loadProfile, saveProfile } from './profile';
 import { applyForfeit, applyGameResult, DEFAULT_XP_RATES, SEASON_LEADERBOARD, seasonPointsForGame, xpForGame, type Progress, type XpRates } from './progression';
-import type { EarningsLine, EarningsMessage, EarningsQuest } from './protocol';
+import type { EarningsLine, EarningsMessage, EarningsQuest } from './earnings';
 import { applyGameToQuests, collectQuests, gameStats, openQuests, type GameStats } from './quests';
 import { readRemoteConfig } from './rpc_config';
 import { creditClub } from './rpc_clubs';

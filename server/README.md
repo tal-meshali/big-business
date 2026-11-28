@@ -47,7 +47,7 @@ Payloads are JSON strings.
 | server -> client | 12 `OP_LOBBY` | `LobbyMessage` while waiting to start |
 | server -> client | 13 `OP_ERROR` | `{message, action?}` |
 | server -> client | 14 `OP_EMOTE_SHOWN` | `{seat, emote}` relayed to everyone at the table |
-| server -> client | 17 `OP_EARNINGS` | `EarningsMessage` (`src/match/protocol.ts`): what the game that just ended paid this player, line by line, with the level before and after, season points, open quests and newly unlocked looks. Sent once after the last view, and again to a player who rejoins the ended match |
+| server -> client | 17 `OP_EARNINGS` | `EarningsMessage` (`src/match/earnings.ts`): what the game that just ended paid this player, line by line, with the level before and after, season points, open quests and newly unlocked looks. Sent once after the last view, and again to a player who rejoins the ended match |
 
 ## RPCs
 

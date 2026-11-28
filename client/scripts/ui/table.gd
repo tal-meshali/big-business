@@ -1065,7 +1065,9 @@ func _on_seat_menu(id: int) -> void:
 ## a game it tries until the network is back (Net._try_reconnect).
 ## On the results the standings stay in view: there is no game to rejoin.
 func _on_reconnecting(_attempt: int) -> void:
-	if view.get("phase") == "ended":
+	# WHY the match check: a reconnect with no match to rejoin is the
+	# lobby's quiet one (tests open a table on views made up offline).
+	if view.get("phase") == "ended" or Net.match_id.is_empty():
 		return
 	_show_reconnect("Connection lost. Reconnecting", false)
 
@@ -1078,8 +1080,8 @@ func _on_reconnected() -> void:
 
 
 func _on_connection_failed(_reason: String) -> void:
-	# WHY: each failed attempt inside the reconnect reports a failure too;
-	# only the end of the reconnect is final.
+	# WHY: a failure while a reconnect runs is that reconnect's business;
+	# in a game it keeps trying until the network is back.
 	if Net.is_reconnecting() or view.get("phase") == "ended":
 		return
 	_show_reconnect("Could not reach the server.", true)

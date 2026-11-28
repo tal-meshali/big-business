@@ -88,7 +88,7 @@ var _s := 1.85
 ## no on-screen keyboard; below 0 the phone's own is used.
 var keyboard_override := -1.0
 ## The lobby's line while the connection is down and Net keeps trying.
-const OFFLINE_TEXT := "No connection. Trying again…"
+const OFFLINE_TEXT := "Could not reach the server. Trying again…"
 
 
 func _ready() -> void:
@@ -969,16 +969,17 @@ func _on_connect_pressed() -> void:
 	Net.set_server_address(_host_edit.text)
 	_host_edit.text = Net.server_address()
 	Net.save_settings()
+	_status.text = "Connecting to %s…" % Net.server_address()
 	if Net.is_reconnecting():
 		# WHY: a second sign-in would race the one in the background; that
 		# one moves to the new address and tries now instead.
 		Net.reconnect_now(true)
 		return
-	_status.text = "Connecting to %s…" % Net.server_address()
-	if not await Net.connect_preferred():
-		# WHY: a first sign-in that failed (no network yet, server asleep)
-		# keeps trying on its own, like a dropped connection.
-		_status.text = "Connecting…"
+	if not await Net.connect_preferred() and not Net.last_refused:
+		# WHY: a first sign-in that failed for want of a network (or a
+		# server still waking up) keeps trying on its own, like a dropped
+		# connection. A refusal keeps its reason on screen instead.
+		_status.text = "Connecting to %s…" % Net.server_address()
 		Net.keep_trying()
 
 
@@ -1380,5 +1381,5 @@ func _on_leave_room() -> void:
 	_ready_button.disabled = false
 	_start_now_button.visible = false
 	_start_now_button.disabled = false
-	_status.text = _connected_text() if _connected else "Not connected"
+	_status.text = _connected_text() if _connected else (OFFLINE_TEXT if Net.offline else "Not connected")
 	_show_room_box(false)

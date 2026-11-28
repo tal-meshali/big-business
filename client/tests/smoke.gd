@@ -949,15 +949,16 @@ func _get_ready_checks() -> int:
 	if table._ready_ends_msec != ends:
 		push_error("latency jitter should not move the countdown's end")
 		failures += 1
-	# Reconnecting shows above the shade.
+	# Reconnecting shows above the shade (a reconnect with no match is the
+	# lobby's quiet one, which the table leaves alone).
+	var net_match: String = net.match_id
+	net.match_id = "m"
 	table._on_reconnecting(1)
 	if table._reconnect_overlay.get_index() < table._ready_overlay.get_index():
 		push_error("Reconnecting should show above the get-ready shade")
 		failures += 1
 	# A rejoin hides it; a game that could not be rejoined keeps the table
 	# dimmed with Back to lobby in gold.
-	var net_match: String = net.match_id
-	net.match_id = "m"
 	table._on_reconnected()
 	if table._reconnect_overlay.visible:
 		push_error("a rejoin should hide the Reconnecting panel")

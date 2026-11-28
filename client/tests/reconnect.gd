@@ -48,11 +48,25 @@ func _run() -> void:
 	_lobby = load("res://scenes/main.tscn").instantiate()
 	_lobby.keyboard_override = 0.0
 	root.add_child(_lobby)
-	if not await _until(func() -> bool: return net.is_connected_to_server() and _lobby._connected, 15.0):
+	if not await _until(func() -> bool: return net.is_connected_to_server() and _lobby._connected and not _play_button().disabled, 15.0):
 		_fail("the lobby never connected")
 		return
+	# WHY the wait: "Connected" turns into "Connected as <name>" once the
+	# account's answer is in, for an account that has a name.
+	await create_timer(1.5).timeout
 	var connected_text: String = _lobby._status.text
 	print("connected: ", connected_text)
+
+	# 0. A healthy socket survives several heartbeats untouched.
+	_seen.clear()
+	var steady = net.socket
+	await create_timer(4.5).timeout
+	if net.socket != steady or not net.is_connected_to_server():
+		_fail("a healthy socket was replaced by the heartbeat")
+		return
+	if not _quiet(connected_text, net):
+		return
+	print("healthy socket: kept across heartbeats")
 
 	# 1. The server closes the socket (an idle connection dropped by a proxy).
 	_seen.clear()
@@ -122,6 +136,19 @@ func _run() -> void:
 		_fail("offline should be cleared once, got %s" % [_offline_events])
 		return
 	print("server back: lobby connected again")
+
+	# 6. A server that refuses the sign-in (a wrong key) is not retried
+	# forever behind an offline line: its reason stays on screen.
+	net.server_key = "not-the-key"
+	_lobby._on_connect_pressed()
+	if not await _until(func() -> bool: return String(_lobby._status.text).begins_with("auth failed"), 10.0):
+		_fail("a refused sign-in did not say so (status '%s')" % _lobby._status.text)
+		return
+	await create_timer(2.0).timeout
+	if net.is_reconnecting() or net.offline:
+		_fail("a refused sign-in kept retrying")
+		return
+	print("refused sign-in: reason shown, no retry loop")
 	_finish()
 
 

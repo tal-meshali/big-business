@@ -102,6 +102,21 @@ func _run() -> void:
 	await net.leave_match()
 	print("tap during a reconnect: went through")
 
+	# 3b. A tap just after the connection went silent (heard from a moment
+	# ago, so the heartbeat has not looked yet) still gets its game.
+	net._heartbeat.start(60.0)
+	await create_timer(1.0).timeout
+	_freeze()
+	var t0 := Time.get_ticks_msec()
+	played = await net.play_bots(2)
+	if not played or net.match_id.is_empty() or Time.get_ticks_msec() - t0 > 12000:
+		_fail("a tap on a silent socket did not get its game soon (%d ms)" % (Time.get_ticks_msec() - t0))
+		return
+	await net.leave_match()
+	_frozen.clear()
+	net._heartbeat.start(1.0)
+	print("tap on a silent socket: went through in %d ms" % (Time.get_ticks_msec() - t0))
+
 	# 4. The server stays away: the lobby says so after the quiet tries.
 	_seen.clear()
 	_offline_events.clear()
@@ -141,7 +156,7 @@ func _run() -> void:
 	# forever behind an offline line: its reason stays on screen.
 	net.server_key = "not-the-key"
 	_lobby._on_connect_pressed()
-	if not await _until(func() -> bool: return String(_lobby._status.text).begins_with("auth failed"), 10.0):
+	if not await _until(func() -> bool: return _lobby._status.text == net.SIGN_IN_REFUSED_TEXT, 10.0):
 		_fail("a refused sign-in did not say so (status '%s')" % _lobby._status.text)
 		return
 	await create_timer(2.0).timeout

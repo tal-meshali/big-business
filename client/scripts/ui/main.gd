@@ -103,6 +103,11 @@ func _ready() -> void:
 	Net.account_switched.connect(_on_account_switched)
 	Net.remote_config_updated.connect(_apply_remote_config)
 	Net.offline_changed.connect(_on_offline_changed)
+	# WHY: a Connect press while offline says "Connecting to…"; the next
+	# attempt that fails puts the offline line back.
+	Net.reconnecting.connect(func(_a: int) -> void:
+		if Net.offline:
+			_on_offline_changed(true))
 	if Net.is_reconnecting():
 		# WHY: back from a table that was still reconnecting; a second
 		# connection would race it. Its connected signal reaches this lobby
@@ -975,7 +980,10 @@ func _on_connect_pressed() -> void:
 		# one moves to the new address and tries now instead.
 		Net.reconnect_now(true)
 		return
-	if not await Net.connect_preferred() and not Net.last_refused:
+	var ok := await Net.connect_preferred()
+	if not ok and Net.last_refused:
+		_status.text = Net.SIGN_IN_REFUSED_TEXT
+	elif not ok:
 		# WHY: a first sign-in that failed for want of a network (or a
 		# server still waking up) keeps trying on its own, like a dropped
 		# connection. A refusal keeps its reason on screen instead.

@@ -87,6 +87,30 @@ describe('send_feedback', () => {
     expect(call(rpcSendFeedback, userCtx(BOB), nk, { category: 'idea', text: '😀'.repeat(FEEDBACK_TEXT_MAX) })).toEqual({ ok: true });
   });
 
+  it('keeps an optional name and email so the team can answer', () => {
+    const { nk, rows } = fakeNk();
+    call(rpcSendFeedback, userCtx(ALICE), nk, { text: 'Please add a dark mode', contactName: '  Dana  ', email: 'Dana@Example.com ' });
+    const row = [...rows.values()].find((r) => r.collection === FEEDBACK_COLLECTION)!;
+    expect(row.value).toMatchObject({ contactName: 'Dana', email: 'dana@example.com' });
+  });
+
+  it('refuses an email that does not look like one', () => {
+    const { nk } = fakeNk();
+    expect(() => call(rpcSendFeedback, userCtx(ALICE), nk, { text: 'hello there', email: 'dana at example' })).toThrow('Check your email address.');
+    expect(() => call(rpcSendFeedback, userCtx(ALICE), nk, { text: 'hello there', email: 'x'.repeat(300) + '@b.co' })).toThrow('Check your email address.');
+  });
+
+  it('keeps no name or email for a player who said they are under 13', () => {
+    const { nk, rows } = fakeNk();
+    rows.set(`standing/account/${ALICE}`, {
+      collection: 'standing', key: 'account', userId: ALICE, value: { ageBracket: 'under13', region: 'US', strikes: 0 },
+      version: 'v1', permissionRead: 1, permissionWrite: 0, createTime: 0, updateTime: 0,
+    } as nkruntime.StorageObject);
+    expect(call(rpcSendFeedback, userCtx(ALICE), nk, { text: 'I love it', contactName: 'Kid', email: 'kid@example.com' })).toEqual({ ok: true, contactDropped: true });
+    const row = [...rows.values()].find((r) => r.collection === FEEDBACK_COLLECTION)!;
+    expect(row.value).toMatchObject({ contactName: '', email: '', text: 'I love it' });
+  });
+
   it('refuses callers without a session', () => {
     const { nk } = fakeNk();
     expect(() => call(rpcSendFeedback, serverCtx, nk, { text: 'hello' })).toThrow('unauthenticated');

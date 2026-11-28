@@ -69,6 +69,9 @@ do {
         Write-Host ''
         Write-Host ("{0}  {1}  from {2}" -f $when, $m.category.ToUpper(), $who) -ForegroundColor Cyan
         Write-Host $m.text
+        if ($m.contactName -or $m.email) {
+            Write-Host ("  reply to: {0} {1}" -f $m.contactName, $(if ($m.email) { "<$($m.email)>" } else { '(no email)' })) -ForegroundColor Green
+        }
         if ($m.device) {
             $d = $m.device
             Write-Host ("  device: {0}" -f (($d.PSObject.Properties | ForEach-Object { "$($_.Name) $($_.Value)" }) -join ', ')) -ForegroundColor DarkGray

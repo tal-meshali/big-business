@@ -1812,6 +1812,12 @@ func _send_feedback_checks() -> int:
 	if panel._edit.text.length() != 1000 or not panel._edit.text.ends_with("END"):
 		push_error("a paste past the limit should keep the text after the caret")
 		failures += 1
+	if api.email_problem("") != "" or api.email_problem(" dana@example.com ") != "" or api.email_problem("dana at example") == "" or api.email_problem("dana@example") == "":
+		push_error("email is optional, and a typed one must look like an address")
+		failures += 1
+	if await api.send("idea", "Dark mode please", false, "Dana", "dana@") != api.BAD_EMAIL:
+		push_error("a bad email should be caught before sending")
+		failures += 1
 	if api.problem(String.chr(0x200b).repeat(5)) == "":
 		push_error("invisible characters alone are not feedback")
 		failures += 1

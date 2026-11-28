@@ -17,6 +17,7 @@
 import { parseBody, readInt, readString, reject, requireServer, requireUser, type Body } from './input';
 import { advanceBucket, checkRate, RATE_COLLECTION, type Bucket } from './ratelimit';
 import { SYSTEM_USER } from './protocol';
+import { readStanding } from './designer_store';
 
 export const FEEDBACK_COLLECTION = 'feedback';
 export const FEEDBACK_CATEGORIES = ['bug', 'idea', 'other'];
@@ -25,13 +26,28 @@ export const FEEDBACK_TEXT_MAX = 1000;
 /** Messages one account may send in 24 hours (from its first), on top of the per-minute limit. */
 export const FEEDBACK_PER_DAY = 20;
 const DAY_MS = 86_400_000;
+export const CONTACT_NAME_MAX = 40;
+export const EMAIL_MAX = 254;
+/** Something@something.something, no spaces: enough to catch a typo, not a full RFC check. */
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** Why the typed email cannot be stored, as a sentence; '' when it is empty or looks right. */
+export function emailProblem(email: string): string {
+  if (!email) return '';
+  return EMAIL_RE.test(email) && email.length <= EMAIL_MAX ? '' : 'Check your email address.';
+}
+
 /** Device detail fields the client may send, each a short string. */
 export const DEVICE_FIELDS = ['app', 'os', 'model', 'screen'];
 const DEVICE_FIELD_MAX = 64;
 
 export interface FeedbackRow {
   userId: string;
+  /** The player's name in the game. */
   name: string;
+  /** Name and email the player typed so the team can answer; '' when left empty or dropped. */
+  contactName: string;
+  email: string;
   category: string;
   text: string;
   device: { [field: string]: string } | null;
@@ -128,7 +144,7 @@ function storeFeedback(nk: nkruntime.Nakama, row: FeedbackRow): string {
   return '';
 }
 
-/** RPC send_feedback {category, text, device?}: stores one message for the team. */
+/** RPC send_feedback {category, text, contactName?, email?, device?}: stores one message for the team. */
 export const rpcSendFeedback: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   const userId = requireUser(ctx);
   const req = parseBody(payload, 8192);
@@ -136,21 +152,30 @@ export const rpcSendFeedback: nkruntime.RpcFunction = (ctx, logger, nk, payload)
   const category = FEEDBACK_CATEGORIES.indexOf(categoryRaw) >= 0 ? categoryRaw : 'other';
   const text = cleanFeedbackText(typeof req['text'] === 'string' ? req['text'] : '');
   const device = readDevice(req);
+  let contactName = cleanFeedbackText(readString(req, 'contactName', CONTACT_NAME_MAX)).replace(/\n/g, ' ');
+  let email = readString(req, 'email', EMAIL_MAX + 1).toLowerCase();
+  // WHY: a name and an email are personal data; for a player who said they
+  // are under 13 (D4, COPPA) the team keeps neither, and the app says so.
+  const dropContact = (contactName !== '' || email !== '') && readStanding(nk, userId).standing.ageBracket === 'under13';
+  if (dropContact) {
+    contactName = '';
+    email = '';
+  }
   const now = Date.now();
   // WHY one refusal point: input.ts's reject() is near the graph's
   // god-node limit (docs/conventions.md), so the checks return sentences.
-  let problem = feedbackTextProblem(text);
+  let problem = feedbackTextProblem(text) || emailProblem(email);
   // The day's allowance is charged before the store; a failed store (rare)
   // still uses one of the 20.
   if (!problem) {
     checkRate(nk, userId, 'send_feedback', now);
     problem = chargeDaily(nk, userId, now);
   }
-  const row: FeedbackRow = { userId, name: String(ctx.username || ''), category, text, device, at: now };
+  const row: FeedbackRow = { userId, name: String(ctx.username || ''), contactName, email, category, text, device, at: now };
   const key = problem ? '' : storeFeedback(nk, row);
   if (!key) reject(problem || 'try again');
   logger.info('feedback %s from %s (%s, %d chars)', key, userId, category, text.length);
-  return JSON.stringify({ ok: true });
+  return JSON.stringify(dropContact ? { ok: true, contactDropped: true } : { ok: true });
 };
 
 /**

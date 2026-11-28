@@ -164,14 +164,17 @@ func _run() -> void:
 	fp._kinds._pick(1)
 	fp._edit.text = "A way to see how much each company paid out over the whole game would be great. Maybe a little chart at the end?"
 	fp._on_text_changed()
+	fp._name_edit.text = "Dana"
+	fp._email_edit.text = "dana@example.com"
 	await _shot(out_dir, "feedback_idea")
 	fp._note.text = load("res://scripts/net/feedback_api.gd").OFFLINE
 	fp._note.visible = true
-	fp._edit.grab_focus()
+	fp._email_edit.grab_focus()
 	main.keyboard_override = main.get_viewport_rect().size.y * 0.4
 	await _shot(out_dir, "feedback_keyboard")
 	main.keyboard_override = -1.0
-	fp._edit.release_focus()
+	fp._email_edit.release_focus()
+	fp._thanks_line.text = fp.THANKS_EMAIL
 	fp._form.visible = false
 	fp._thanks.visible = true
 	await _shot(out_dir, "feedback_sent")

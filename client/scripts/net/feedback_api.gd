@@ -1,6 +1,7 @@
 class_name FeedbackApi
 ## Feedback to the team (server/src/match/feedback.ts): a bug, an idea or
-## anything else, sent from More > Send feedback. Only the team reads it;
+## anything else, sent from More > Send feedback, with an optional name and
+## email so the team can answer. Only the team reads it;
 ## other players never see it. Device details go only when the player
 ## leaves them switched on, and the sheet shows exactly what they are.
 
@@ -59,8 +60,31 @@ static func describe(details: Dictionary) -> String:
 
 ## Sends one message. Answers "" when the team has it, otherwise the
 ## sentence to show the player.
-static func send(category: String, text: String, with_details: bool) -> String:
+## Optional contact fields, same limits as the server.
+const NAME_MAX := 40
+const EMAIL_MAX := 254
+const BAD_EMAIL := "Check your email address."
+
+## True after a send where the server kept no name or email because the
+## player said they are under 13 (D4).
+static var contact_dropped := false
+
+
+## Why the typed email cannot be sent; "" when it is empty or looks right.
+static func email_problem(typed: String) -> String:
+	var e := typed.strip_edges()
+	if e.is_empty():
+		return ""
+	var at := e.find("@")
+	var ok := at > 0 and e.count("@") == 1 and not e.contains(" ") and e.find(".", at + 2) > at and not e.ends_with(".") and e.length() <= EMAIL_MAX
+	return "" if ok else BAD_EMAIL
+
+
+static func send(category: String, text: String, with_details: bool, contact_name := "", email := "") -> String:
+	contact_dropped = false
 	var early := problem(text)
+	if early.is_empty():
+		early = email_problem(email)
 	if not early.is_empty():
 		return early
 	if not Net.is_connected_to_server():
@@ -69,10 +93,15 @@ static func send(category: String, text: String, with_details: bool) -> String:
 		"category": category if CATEGORIES.has(category) else "other",
 		"text": clean(text).left(MAX_LENGTH),
 	}
+	if not contact_name.strip_edges().is_empty():
+		body["contactName"] = contact_name.strip_edges().left(NAME_MAX)
+	if not email.strip_edges().is_empty():
+		body["email"] = email.strip_edges()
 	if with_details:
 		body["device"] = device_details()
 	var res: Dictionary = await DesignerApi._call("send_feedback", body)
 	if res.get("ok", false):
+		contact_dropped = res.get("contactDropped", false)
 		return ""
 	return _message(DesignerApi.last_error)
 

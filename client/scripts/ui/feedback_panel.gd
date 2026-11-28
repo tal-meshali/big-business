@@ -19,6 +19,10 @@ const KINDS := [
 	{"label": "Idea", "icon": "", "prompt": "What would make the game better?"},
 	{"label": "Other", "icon": "", "prompt": "What would you like to tell us?"},
 ]
+## The thank-you, by what the team can do with the message.
+const THANKS_EMAIL := "Your message reached the team. We'll answer by email as soon as we can."
+const THANKS_NO_EMAIL := "Your message reached the team. Leave an email next time if you'd like an answer."
+const THANKS_DROPPED := "Your message reached the team. You told us you're under 13, so we didn't keep your name or email."
 ## The counter shows from here on, so it only speaks when it matters.
 const COUNT_FROM := 800
 ## WHY not Companies.ALERT: that red is for the light deed panels; on the
@@ -34,6 +38,10 @@ var _count: Label
 var _details_switch: CheckButton
 var _details_line: Label
 var _note: Label
+var _name_edit: LineEdit
+var _email_edit: LineEdit
+var _thanks_line: Label
+var _details_box: VBoxContainer
 var _send: Button
 var _actions: HBoxContainer
 var _busy := false
@@ -42,8 +50,8 @@ var _busy := false
 var _details_chosen := false
 
 
-## With the keyboard up the sheet gives up room: the intro (the tabs and
-## the field's prompt say the same) goes, and the field gets shorter, so the
+## With the keyboard up the sheet gives up room: the intro and the device
+## details (set before typing) go, and the message field gets shorter, so the
 ## title, the field and Send all fit above the keyboard. The lobby sets it.
 var compact := false:
 	set(v):
@@ -52,6 +60,7 @@ var compact := false:
 		compact = v
 		if _intro != null:
 			_intro.visible = not v
+			_details_box.visible = not v
 			_edit.custom_minimum_size.y = _px(72 if v else 108)
 
 func _px(dp: float) -> int:
@@ -69,7 +78,7 @@ func _build_form() -> void:
 	_form = VBoxContainer.new()
 	_form.add_theme_constant_override("separation", _px(10))
 	add_child(_form)
-	_intro = UiTheme.body("A bug, an idea, anything. The team reads every message.", _px(UiTheme.TYPE_BODY))
+	_intro = UiTheme.body("Anything you want to tell us, please feel free, and we will answer as soon as we can 😊", _px(UiTheme.TYPE_BODY))
 	_intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_form.add_child(_intro)
 
@@ -87,21 +96,25 @@ func _build_form() -> void:
 	_edit.text_changed.connect(_on_text_changed)
 	_form.add_child(_edit)
 
-	# One line under the field: the privacy reminder, then the count near the limit.
-	var under := HBoxContainer.new()
-	under.add_theme_constant_override("separation", _px(8))
-	_form.add_child(under)
+	# The count, only near the limit, right under the field.
+	_count = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_count.visible = false
+	_form.add_child(_count)
+
+	# Name and email, both optional: how the team answers. Placeholders say
+	# what each is, so the fields need no labels above them.
+	_name_edit = _field("Your name (optional)", FeedbackApi.NAME_MAX, LineEdit.KEYBOARD_TYPE_DEFAULT)
+	_email_edit = _field("Email, so we can answer (optional)", FeedbackApi.EMAIL_MAX, LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS)
+	_email_edit.text_changed.connect(func(_t: String) -> void: _note.visible = false)
 	# WHY body, not caption: captions are spaced capitals for section names,
 	# too hard to read as a sentence.
-	var privacy := UiTheme.body("Please leave out your real name, email, phone number or address.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	var privacy := UiTheme.body("We use your email only to answer you.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
 	privacy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	privacy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	under.add_child(privacy)
-	_count = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
-	_count.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	under.add_child(_count)
+	_form.add_child(privacy)
 
 	var details := VBoxContainer.new()
+	_details_box = details
 	details.add_theme_constant_override("separation", _px(2))
 	_form.add_child(details)
 	_details_switch = CheckButton.new()
@@ -133,8 +146,21 @@ func _build_form() -> void:
 	_send.pressed.connect(_on_send)
 	_actions.add_child(_send)
 	# The lobby keeps the buttons above the on-screen keyboard with the field.
-	_edit.set_meta(NamePrompt.KEEP_IN_VIEW, _actions)
+	for field in [_edit, _name_edit, _email_edit]:
+		field.set_meta(NamePrompt.KEEP_IN_VIEW, _actions)
 	_refresh_send()
+
+
+func _field(hint: String, max_length: int, keyboard: LineEdit.VirtualKeyboardType) -> LineEdit:
+	var f := LineEdit.new()
+	f.placeholder_text = hint
+	f.max_length = max_length
+	f.virtual_keyboard_type = keyboard
+	f.custom_minimum_size = Vector2(0, _px(44))
+	f.add_theme_font_size_override("font_size", _px(UiTheme.TYPE_BODY))
+	f.add_theme_font_override("font", UiTheme.body_font())
+	_form.add_child(f)
+	return f
 
 
 func _build_thanks() -> void:
@@ -143,9 +169,9 @@ func _build_thanks() -> void:
 	_thanks.visible = false
 	add_child(_thanks)
 	_thanks.add_child(UiTheme.title("Thank you!", _px(UiTheme.TYPE_TITLE), UiTheme.GOLD))
-	var line := UiTheme.body("Your message reached the team. We can't reply here, but every message helps.", _px(UiTheme.TYPE_BODY))
-	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_thanks.add_child(line)
+	_thanks_line = UiTheme.body("", _px(UiTheme.TYPE_BODY))
+	_thanks_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_thanks.add_child(_thanks_line)
 	var done := UiTheme.button("Done", _px(14), _px(48), "primary")
 	done.pressed.connect(func() -> void: closed.emit())
 	_thanks.add_child(done)
@@ -188,6 +214,7 @@ func _on_text_changed() -> void:
 		_set_caret_index(cut_from)
 	var n := _edit.text.length()
 	_count.text = "%d / %d" % [n, FeedbackApi.MAX_LENGTH] if n >= COUNT_FROM else ""
+	_count.visible = n >= COUNT_FROM
 	_note.visible = false
 	_refresh_send()
 
@@ -219,7 +246,8 @@ func _on_send() -> void:
 	_busy = true
 	_send.text = "Sending…"
 	_refresh_send()
-	var problem: String = await FeedbackApi.send(category(), _edit.text, _details_switch.button_pressed)
+	var with_email := not _email_edit.text.strip_edges().is_empty()
+	var problem: String = await FeedbackApi.send(category(), _edit.text, _details_switch.button_pressed, _name_edit.text, _email_edit.text)
 	_busy = false
 	_send.text = "Send"
 	_refresh_send()
@@ -229,9 +257,11 @@ func _on_send() -> void:
 		return
 	_edit.text = ""
 	_count.text = ""
+	_count.visible = false
 	_details_chosen = false
 	_pick_kind(0)
 	_refresh_send()
+	_thanks_line.text = THANKS_DROPPED if FeedbackApi.contact_dropped else (THANKS_EMAIL if with_email else THANKS_NO_EMAIL)
 	_form.visible = false
 	_thanks.visible = true
 	# A short fade so the swap reads as one sheet changing, not a jump.

@@ -75,8 +75,19 @@ static func email_problem(typed: String) -> String:
 	var e := typed.strip_edges()
 	if e.is_empty():
 		return ""
+	# Same rule as the server's emailProblem: one @, a dot after at least one
+	# character of domain, no spaces or hidden characters anywhere.
 	var at := e.find("@")
-	var ok := at > 0 and e.count("@") == 1 and not e.contains(" ") and e.find(".", at + 2) > at and not e.ends_with(".") and e.length() <= EMAIL_MAX
+	var domain := e.substr(at + 1)
+	var dot_inside := false
+	for i in range(1, domain.length() - 1):
+		if domain[i] == ".":
+			dot_inside = true
+	var ok := at > 0 and e.count("@") == 1 and dot_inside and e.length() <= EMAIL_MAX
+	for c in e:
+		var code := c.unicode_at(0)
+		if code <= 0x20 or code == 0x7f or code == 0xa0 or code == 0xfeff or (code >= 0x2000 and code <= 0x200f) or (code >= 0x2028 and code <= 0x202f) or (code >= 0x205f and code <= 0x206f):
+			ok = false
 	return "" if ok else BAD_EMAIL
 
 

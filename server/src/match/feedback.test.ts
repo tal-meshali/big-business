@@ -94,10 +94,23 @@ describe('send_feedback', () => {
     expect(row.value).toMatchObject({ contactName: 'Dana', email: 'dana@example.com' });
   });
 
+  it('cuts a long name by characters, never through an emoji', () => {
+    const { nk, rows } = fakeNk();
+    call(rpcSendFeedback, userCtx(ALICE), nk, { text: 'hello there', contactName: 'N'.repeat(39) + '😊😊' });
+    const row = [...rows.values()].find((r) => r.collection === FEEDBACK_COLLECTION)!;
+    expect((row.value as { contactName: string }).contactName).toBe('N'.repeat(39) + '😊');
+  });
+
   it('refuses an email that does not look like one', () => {
-    const { nk } = fakeNk();
-    expect(() => call(rpcSendFeedback, userCtx(ALICE), nk, { text: 'hello there', email: 'dana at example' })).toThrow('Check your email address.');
-    expect(() => call(rpcSendFeedback, userCtx(ALICE), nk, { text: 'hello there', email: 'x'.repeat(300) + '@b.co' })).toThrow('Check your email address.');
+    // A fresh server per address: each try counts toward the per-minute limit.
+    const refused = (email: string) => expect(() => call(rpcSendFeedback, userCtx(ALICE), fakeNk().nk, { text: 'hello there', email })).toThrow('Check your email address.');
+    refused('dana at example');
+    refused('x'.repeat(300) + '@b.co');
+    refused('dana' + String.fromCharCode(27) + '@example.com');
+    refused('dana' + String.fromCharCode(0x202e) + '@example.com');
+    refused('da na@example.com');
+    refused('dana' + String.fromCharCode(0xa0) + '@example.com');
+    refused('dana@example');
   });
 
   it('keeps no name or email for a player who said they are under 13', () => {

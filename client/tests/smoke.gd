@@ -1815,6 +1815,13 @@ func _send_feedback_checks() -> int:
 	if api.email_problem("") != "" or api.email_problem(" dana@example.com ") != "" or api.email_problem("dana at example") == "" or api.email_problem("dana@example") == "":
 		push_error("email is optional, and a typed one must look like an address")
 		failures += 1
+	for bad in ["da na@x.com", "dana" + String.chr(0xa0) + "@x.com", "dana@x", "dana@.com", "a@b@c.com", "dana" + String.chr(0x202e) + "@x.com"]:
+		if api.email_problem(bad) == "":
+			push_error("email %s should be refused, as the server does" % bad)
+			failures += 1
+	if api.email_problem("Dana.Q@Example.co.uk") != "":
+		push_error("an ordinary email should pass")
+		failures += 1
 	if await api.send("idea", "Dark mode please", false, "Dana", "dana@") != api.BAD_EMAIL:
 		push_error("a bad email should be caught before sending")
 		failures += 1

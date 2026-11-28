@@ -107,9 +107,14 @@ func _build_form() -> void:
 	_name_edit = _field("Your name (optional)", FeedbackApi.NAME_MAX, LineEdit.KEYBOARD_TYPE_DEFAULT)
 	_email_edit = _field("Email, so we can answer (optional)", FeedbackApi.EMAIL_MAX, LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS)
 	_email_edit.text_changed.connect(func(_t: String) -> void: _note.visible = false)
+	# The keyboard's Next / Done key: name moves on to email, email sends.
+	_name_edit.text_submitted.connect(func(_t: String) -> void: _email_edit.grab_focus())
+	_email_edit.text_submitted.connect(func(_t: String) -> void:
+		if not _send.disabled:
+			_on_send())
 	# WHY body, not caption: captions are spaced capitals for section names,
 	# too hard to read as a sentence.
-	var privacy := UiTheme.body("We use your email only to answer you.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	var privacy := UiTheme.body("We use your email only to answer you. Please keep phone numbers and addresses out of the message.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
 	privacy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_form.add_child(privacy)
 

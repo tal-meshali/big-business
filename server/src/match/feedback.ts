@@ -34,7 +34,10 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /** Why the typed email cannot be stored, as a sentence; '' when it is empty or looks right. */
 export function emailProblem(email: string): string {
   if (!email) return '';
-  return EMAIL_RE.test(email) && email.length <= EMAIL_MAX ? '' : 'Check your email address.';
+  // WHY the second test: no hidden or control characters (they could
+  // spoof the address or play tricks in the operator's console).
+  const ok = EMAIL_RE.test(email) && cleanFeedbackText(email) === email && !/[\u00a0\u2000-\u200f\u2028-\u202f\u205f-\u206f\ufeff]/.test(email) && Array.from(email).length <= EMAIL_MAX;
+  return ok ? '' : 'Check your email address.';
 }
 
 /** Device detail fields the client may send, each a short string. */
@@ -152,24 +155,29 @@ export const rpcSendFeedback: nkruntime.RpcFunction = (ctx, logger, nk, payload)
   const category = FEEDBACK_CATEGORIES.indexOf(categoryRaw) >= 0 ? categoryRaw : 'other';
   const text = cleanFeedbackText(typeof req['text'] === 'string' ? req['text'] : '');
   const device = readDevice(req);
-  let contactName = cleanFeedbackText(readString(req, 'contactName', CONTACT_NAME_MAX)).replace(/\n/g, ' ');
-  let email = readString(req, 'email', EMAIL_MAX + 1).toLowerCase();
-  // WHY: a name and an email are personal data; for a player who said they
-  // are under 13 (D4, COPPA) the team keeps neither, and the app says so.
-  const dropContact = (contactName !== '' || email !== '') && readStanding(nk, userId).standing.ageBracket === 'under13';
-  if (dropContact) {
-    contactName = '';
-    email = '';
-  }
+  // Cut by code points, as the client counts, so an emoji is never split.
+  const typedName = typeof req['contactName'] === 'string' ? req['contactName'].replace(/\t/g, ' ') : '';
+  let contactName = Array.from(cleanFeedbackText(typedName).replace(/\n/g, ' ')).slice(0, CONTACT_NAME_MAX).join('').trim();
+  let email = typeof req['email'] === 'string' ? req['email'].trim().toLowerCase() : '';
   const now = Date.now();
   // WHY one refusal point: input.ts's reject() is near the graph's
   // god-node limit (docs/conventions.md), so the checks return sentences.
-  let problem = feedbackTextProblem(text) || emailProblem(email);
-  // The day's allowance is charged before the store; a failed store (rare)
-  // still uses one of the 20.
+  let problem = feedbackTextProblem(text);
+  let dropContact = false;
   if (!problem) {
     checkRate(nk, userId, 'send_feedback', now);
-    problem = chargeDaily(nk, userId, now);
+    // WHY: a name and an email are personal data; for a player who said
+    // they are under 13 (D4, COPPA) the team keeps neither, and the app
+    // says so. Dropped before the email check, so a child is never refused
+    // over an address that would not be kept anyway.
+    dropContact = (contactName !== '' || email !== '') && readStanding(nk, userId).standing.ageBracket === 'under13';
+    if (dropContact) {
+      contactName = '';
+      email = '';
+    }
+    // The day's allowance is charged before the store; a failed store
+    // (rare) still uses one of the 20.
+    problem = emailProblem(email) || chargeDaily(nk, userId, now);
   }
   const row: FeedbackRow = { userId, name: String(ctx.username || ''), contactName, email, category, text, device, at: now };
   const key = problem ? '' : storeFeedback(nk, row);

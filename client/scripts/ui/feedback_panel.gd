@@ -21,6 +21,7 @@ const KINDS := [
 ]
 ## The neutral age answers, as the Designer panel asks them.
 const AGE_ANSWERS := [["Under 13", "under13"], ["13 to 15", "13to15"], ["16 or older", "16plus"]]
+const AGE_FAILED := "Couldn't save your answer. Try again in a moment."
 ## The thank-you, by what the team can do with the message.
 const THANKS_EMAIL := "Your message reached the team. We'll answer by email as soon as we can."
 const THANKS_NO_EMAIL := "Your message reached the team. Leave an email next time if you'd like an answer."
@@ -46,6 +47,7 @@ var _email_edit: LineEdit
 var _thanks_line: Label
 var _details_box: VBoxContainer
 var _age_box: VBoxContainer
+var _age_buttons: Array[Button] = []
 var _kid_line: Label
 var _contact_box: VBoxContainer
 ## The saved age answer: "under13", "13to15", "16plus", or "" when the
@@ -127,12 +129,14 @@ func _build_form() -> void:
 	ages.add_theme_constant_override("separation", _px(8))
 	_age_box.add_child(ages)
 	for answer in AGE_ANSWERS:
-		var b := UiTheme.button(answer[0], _px(UiTheme.TYPE_LABEL), _px(44))
+		# Quiet cream buttons: an answer, not the sheet's main action.
+		var b := UiTheme.button(answer[0], _px(UiTheme.TYPE_LABEL), _px(44), "ghost")
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_age_buttons.append(b)
 		b.pressed.connect(_on_age.bind(answer[1]))
 		ages.add_child(b)
 
-	_kid_line = UiTheme.body("You're under 13, so we don't ask for your name or email. If you'd like an answer, ask a grown-up to write to us.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_kid_line = UiTheme.body("We don't ask kids under 13 for a name or email. If you'd like an answer, ask a grown-up to write to us.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
 	_kid_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_kid_line.visible = false
 	_form.add_child(_kid_line)
@@ -231,22 +235,24 @@ func reset_view() -> void:
 	_load_age()
 
 
-## Asks the server for the saved age answer ("" when there is none yet).
+## Asks the server for the saved age answer on every open, so a new
+## account or a younger answer given in Designer is never missed; the last
+## answer stands only while offline.
 func _load_age() -> void:
-	if not age_bracket.is_empty():
-		_show_age()
-		return
+	_show_age()
 	if not Net.is_connected_to_server():
-		_show_age()
 		return
+	var asked_with := age_bracket
 	var state: Dictionary = await DesignerApi.state()
-	age_bracket = String(state.get("ageBracket", ""))
+	# WHY the check: the player may have answered while this was in flight.
+	if not state.is_empty() and age_bracket == asked_with:
+		age_bracket = String(state.get("ageBracket", ""))
 	_show_age()
 
 
 ## Shows the age question, the kind line or the contact fields.
 func _show_age() -> void:
-	_age_box.visible = age_bracket.is_empty()
+	_age_box.visible = age_bracket.is_empty() and not compact
 	_kid_line.visible = age_bracket == "under13"
 	_contact_box.visible = not age_bracket.is_empty() and age_bracket != "under13"
 	if not _contact_box.visible:
@@ -259,12 +265,21 @@ func _on_age(bracket: String) -> void:
 		_note.text = FeedbackApi.OFFLINE
 		_note.visible = true
 		return
+	for b in _age_buttons:
+		b.disabled = true
 	var res: Dictionary = await DesignerApi.set_age(bracket)
 	if res.is_empty():
-		_note.text = FeedbackApi.FAILED
-		_note.visible = true
-		return
-	age_bracket = String(res.get("ageBracket", bracket))
+		# The server keeps the first answer and refuses an older one later:
+		# take what it has saved instead of asking again.
+		var state: Dictionary = await DesignerApi.state()
+		age_bracket = String(state.get("ageBracket", ""))
+		if age_bracket.is_empty():
+			_note.text = AGE_FAILED
+			_note.visible = true
+	else:
+		age_bracket = String(res.get("ageBracket", bracket))
+	for b in _age_buttons:
+		b.disabled = false
 	_show_age()
 
 

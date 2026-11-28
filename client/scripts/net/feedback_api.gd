@@ -86,7 +86,7 @@ static func email_problem(typed: String) -> String:
 	var ok := at > 0 and e.count("@") == 1 and dot_inside and e.length() <= EMAIL_MAX
 	for c in e:
 		var code := c.unicode_at(0)
-		if code <= 0x20 or code == 0x7f or code == 0xa0 or code == 0xfeff or (code >= 0x2000 and code <= 0x200f) or (code >= 0x2028 and code <= 0x202f) or (code >= 0x205f and code <= 0x206f):
+		if code <= 0x20 or code == 0x7f or code == 0x85 or code == 0xa0 or code == 0x1680 or code == 0x3000 or code == 0xfeff or (code >= 0x2000 and code <= 0x200f) or (code >= 0x2028 and code <= 0x202f) or (code >= 0x205f and code <= 0x206f):
 			ok = false
 	return "" if ok else BAD_EMAIL
 

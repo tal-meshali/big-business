@@ -2121,6 +2121,14 @@ func _market_company(card_id: int) -> int:
 	return -1
 
 
+## The Market share's card view on the felt, or null when it has none yet.
+func _market_view(card_id: int) -> CardView:
+	for cv in _market_row.get_children():
+		if cv is CardView and cv.visible and cv.card_id == card_id:
+			return cv
+	return null
+
+
 ## Where a coin lands on a Market share: the card if it is on the felt, else
 ## the slot a share sold this batch is flying to (it has no card view yet),
 ## or Vector2.INF when the share is not on this client's row.
@@ -2186,10 +2194,14 @@ func _play_events_then_render() -> void:
 					sfx.play("coin")
 					var d := 0.0
 					for id in _paid_market_ids(e, seat):
-						var at := _market_slot_center(int(id))
-						if at == Vector2.INF:
-							continue
-						_fly_coin(_capital_anchor(seat), at, false, d)
+						var share := _market_view(int(id))
+						if share != null:
+							_throw_coin_onto(_capital_anchor(seat), share, d)
+						else:
+							var at := _market_slot_center(int(id))
+							if at == Vector2.INF:
+								continue
+							_fly_coin(_capital_anchor(seat), at, false, d)
 						d = minf(d + 0.04, 0.12)
 					await get_tree().create_timer(COIN_TIME + d).timeout
 				_action_note = "" if mine else "%s draws from the supply%s." % [_seat_name(seat), " and pays %d capital onto the Market" % cost if cost > 0 else ""]
@@ -2483,6 +2495,38 @@ func _fly_coin(from: Vector2, to: Vector2, gold: bool = false, delay: float = 0.
 	tw.tween_method(func(t: float) -> void:
 		coin.global_position = a.lerp(b, t) + Vector2(0, -sin(t * PI) * 50.0 * _s), 0.0, 1.0, COIN_TIME).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_QUAD)
 	tw.tween_callback(coin.queue_free)
+
+
+## A coin paid onto a Market share: it flies straight at the share's coin
+## badge, slowing as it arrives and growing to the badge's size, and the
+## share counts it the moment it lands. WHY ease-out and a low arc: the coin
+## must read as aimed at its own share from the start, not swoop across its
+## neighbours, and it should settle into the badge rather than vanish.
+func _throw_coin_onto(from: Vector2, share: CardView, delay: float = 0.0) -> void:
+	var coin := Control.new()
+	var r := 9.0 * _s
+	coin.draw.connect(func() -> void: CapitalChip.coin(coin, Vector2(r, r), r, false))
+	coin.size = Vector2(r, r) * 2.0
+	coin.pivot_offset = Vector2(r, r)
+	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coin.visible = delay <= 0.0
+	_fx_layer.add_child(coin)
+	coin.global_position = from - Vector2(r, r)
+	var a := from - Vector2(r, r)
+	var b := share.coin_spot() - Vector2(r, r)
+	var grow := maxf(1.0, share.coin_spot_radius() / r)
+	var lift := minf(24.0 * _s, a.distance_to(b) * 0.12)
+	var tw := create_tween()
+	if delay > 0.0:
+		tw.tween_interval(delay)
+		tw.tween_callback(func() -> void: coin.visible = true)
+	tw.tween_method(func(t: float) -> void:
+		coin.global_position = a.lerp(b, t) + Vector2(0, -sin(t * PI) * lift)
+		coin.scale = Vector2.ONE * lerpf(1.0, grow, t * t), 0.0, 1.0, COIN_TIME).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(share):
+			share.add_coin()
+		coin.queue_free())
 
 
 ## Dividend day: for each company, coins fly from every payer to the

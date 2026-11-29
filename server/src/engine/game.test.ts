@@ -131,7 +131,7 @@ describe('take step', () => {
     expect(r.state.supply.length).toBe(2);
     expect(r.state.phase).toBe('play');
     expect(r.state.tookCompany).toBe(null); // a drawn share may be sold
-    expect(r.events[0]).toEqual({ type: 'took_supply', seat: 0, cost: 2 });
+    expect(r.events[0]).toEqual({ type: 'took_supply', seat: 0, cost: 2, paid: [0, 5] });
   });
 
   it('does not pay onto companies whose regulator token you hold', () => {
@@ -145,6 +145,19 @@ describe('take step', () => {
     const r = applyAction(s, 0, { type: 'take_supply' });
     expect(r.state.market.map((m) => m.coins)).toEqual([0, 1]);
     expect(r.state.seats[0]!.bronze).toBe(9);
+    // Only the share that took a coin is listed, so the table throws one coin.
+    expect(r.events[0]).toEqual({ type: 'took_supply', seat: 0, cost: 1, paid: [5] });
+  });
+
+  it('pays onto shares whose token another seat holds', () => {
+    const s = fixture();
+    s.market = [
+      { card: card(0, 0), coins: 0 },
+      { card: card(5, 1), coins: 0 },
+    ];
+    s.tokens[0] = 1; // blocks seat 1, not the drawing seat 0
+    const r = applyAction(s, 0, { type: 'take_supply' });
+    expect(r.events[0]).toEqual({ type: 'took_supply', seat: 0, cost: 2, paid: [0, 5] });
   });
 
   it('forbids drawing when you cannot afford the market', () => {

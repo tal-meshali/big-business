@@ -185,6 +185,12 @@ var _peek_layer: Control
 var _peek: CardView = null
 ## The Market's share ids, in order, as the animation reaches each event.
 var _market_ids: Array = []
+## Regulator token holders as last drawn, kept current through the events
+## being played (see `_paid_market_ids`).
+var _shown_tokens: Array = []
+## Companies of shares sold to the Market in the batch being played, by card
+## id (they have no card view until the next render).
+var _sold_companies: Dictionary = {}
 ## What the other players did last, shown in the prompt while you wait.
 var _action_note := ""
 ## Where each opponent's kept shares lie on the felt (dp), by seat.
@@ -1812,6 +1818,7 @@ func _render_market(phase: String) -> void:
 		child.queue_free()
 	var market: Array = view.get("market", [])
 	var tokens: Array = view.get("tokens", [])
+	_shown_tokens = tokens.duplicate()
 	_board.market_wraps = market.size() > MARKET_PER_ROW
 	for k in market.size():
 		var slot: Dictionary = market[k]
@@ -2084,6 +2091,50 @@ func _center_of(cv: CardView) -> Vector2:
 	return cv.get_global_transform() * (Vector2(CardView.W, CardView.H) / 2.0)
 
 
+## The Market shares a supply draw put a coin on, by card id. The server
+## lists them (`paid`); an older server does not, so fall back to every
+## share in the row except those of companies whose regulator token the
+## drawing seat held, which take no coin.
+func _paid_market_ids(e: Dictionary, seat: int) -> Array:
+	var paid = e.get("paid")
+	if paid is Array:
+		return paid
+	var ids: Array = []
+	for id in _market_ids:
+		var company := _market_company(int(id))
+		var holder = _shown_tokens[company] if company >= 0 and company < _shown_tokens.size() else null
+		if holder == null or int(holder) != seat:
+			ids.append(id)
+	return ids
+
+
+func _market_company(card_id: int) -> int:
+	for cv in _market_row.get_children():
+		if cv is CardView and cv.card_id == card_id:
+			return cv.company
+	if _sold_companies.has(card_id):
+		return int(_sold_companies[card_id])
+	for slot in view.get("market", []):
+		var card: Dictionary = slot.get("card", {})
+		if int(card.get("id", -1)) == card_id:
+			return int(card.get("company", -1))
+	return -1
+
+
+## Where a coin lands on a Market share: the card if it is on the felt, else
+## the slot a share sold this batch is flying to (it has no card view yet),
+## or Vector2.INF when the share is not on this client's row.
+func _market_slot_center(card_id: int) -> Vector2:
+	for cv in _market_row.get_children():
+		if cv is CardView and cv.visible and cv.card_id == card_id:
+			return _center_of(cv)
+	var k := _market_ids.find(card_id)
+	if k >= 0:
+		return _board.get_global_transform() * _board.project(_market_pos(k, _market_ids.size()))
+	# WHY not the supply pile: a coin flying there reads as the wrong action.
+	return Vector2.INF
+
+
 func _market_card_anchor(card_id: int) -> Vector2:
 	for cv in _market_row.get_children():
 		if cv is CardView and cv.card_id == card_id:
@@ -2117,6 +2168,7 @@ func _play_events_then_render() -> void:
 	# be several actions ahead; follow the row event by event instead (the
 	# server appends sold shares and takes shares out where they are).
 	_market_ids.clear()
+	_sold_companies.clear()
 	for cv in _market_row.get_children():
 		if cv is CardView and cv.visible:
 			_market_ids.append(cv.card_id)
@@ -2133,10 +2185,12 @@ func _play_events_then_render() -> void:
 				if cost > 0:
 					sfx.play("coin")
 					var d := 0.0
-					for cv in _market_row.get_children():
-						if cv is CardView and cv.visible and not cv.blocked:
-							_fly_coin(_capital_anchor(seat), _center_of(cv), false, d)
-							d = minf(d + 0.04, 0.12)
+					for id in _paid_market_ids(e, seat):
+						var at := _market_slot_center(int(id))
+						if at == Vector2.INF:
+							continue
+						_fly_coin(_capital_anchor(seat), at, false, d)
+						d = minf(d + 0.04, 0.12)
 					await get_tree().create_timer(COIN_TIME + d).timeout
 				_action_note = "" if mine else "%s draws from the supply%s." % [_seat_name(seat), " and pays %d capital onto the Market" % cost if cost > 0 else ""]
 				sfx.play("deal")
@@ -2182,6 +2236,7 @@ func _play_events_then_render() -> void:
 					# WHY its own slot in the view: the card lands where the
 					# render draws it, and the shares already there make room.
 					_market_ids.append(int(card.get("id", -1)))
+					_sold_companies[int(card.get("id", -1))] = company
 					var p := _market_pos(_market_ids.size() - 1, _market_ids.size())
 					to = _board.get_global_transform() * _board.project(p)
 					to_k = _felt_scale(p, MARKET_CARD)
@@ -2211,6 +2266,9 @@ func _play_events_then_render() -> void:
 				if mine:
 					Sfx.buzz(25)
 			"token_moved":
+				var moved := int(e.get("company", 0))
+				if moved >= 0 and moved < _shown_tokens.size():
+					_shown_tokens[moved] = int(e.get("to", 0))
 				# WHY: not awaited, so the stamp lands while play carries on
 				# instead of holding up the next view.
 				_stamp_token(int(e.get("to", 0)), int(e.get("company", 0)))

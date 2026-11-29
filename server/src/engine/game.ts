@@ -216,7 +216,6 @@ export function applyAction(
 
   switch (action.type) {
     case 'take_supply': {
-      const cost = drawCost(state, seat);
       // Market shares that took a coin, so clients animate only those
       // (none lands on a share of a company whose regulator token you hold).
       const paid: number[] = [];
@@ -226,6 +225,8 @@ export function applyAction(
           paid.push(slot.card.id);
         }
       }
+      // One coin per share paid onto, as `drawCost` counts it.
+      const cost = paid.length;
       me.bronze -= cost;
       const card = state.supply.pop() as Card;
       me.hand.push(card);

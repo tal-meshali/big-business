@@ -2226,7 +2226,9 @@ func _play_events_then_render() -> void:
 				_slide_market()
 				_action_note = "" if mine else "%s takes a %s share from the Market%s." % [_seat_name(seat), Companies.name_of(company), " with %d capital on it" % coins if coins > 0 else ""]
 				for i in mini(coins, 8):
-					_coin_flight(coins_from, _capital_anchor(seat), i * 0.07)
+					# WHY deferred: the share's flying ghost is added this frame;
+					# coins added after it peel off above it, not from beneath.
+					_coin_flight.call_deferred(coins_from, _capital_anchor(seat), i * 0.07)
 				var market_k := _felt_scale(_market_pos(0, 1), MARKET_CARD)
 				if mine:
 					await _fly_to_hand(from, market_k)
@@ -2525,8 +2527,6 @@ func _coin_flight(from: Vector2, to: Vector2, delay: float = 0.0, land_r: float 
 	coin.size = Vector2(r, r) * 2.0
 	coin.pivot_offset = Vector2(r, r)
 	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Above any card flying at the same time (a share leaving the Market).
-	coin.z_index = 1
 	coin.visible = delay <= 0.0
 	_fx_layer.add_child(coin)
 	var a := from - Vector2(r, r)

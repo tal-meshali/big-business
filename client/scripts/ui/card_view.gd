@@ -488,8 +488,7 @@ func _art_rect() -> Rect2:
 
 
 func _coin_spot_local() -> Vector2:
-	var art := _art_rect()
-	return art.get_center() + Vector2(0, art.size.y * 0.16)
+	return size / 2.0 + coin_offset()
 
 
 ## Where the coin badge sits on screen (canvas coordinates), so a coin

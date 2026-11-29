@@ -2129,18 +2129,15 @@ func _market_view(card_id: int) -> CardView:
 	return null
 
 
-## Where a coin lands on a Market share: the card if it is on the felt, else
-## the slot a share sold this batch is flying to (it has no card view yet),
-## or Vector2.INF when the share is not on this client's row.
-func _market_slot_center(card_id: int) -> Vector2:
-	for cv in _market_row.get_children():
-		if cv is CardView and cv.visible and cv.card_id == card_id:
-			return _center_of(cv)
+## The coin badge of a Market share that may have no card view yet (sold
+## earlier in this batch): its slot on the felt plus the badge's offset.
+func _market_slot_coin_spot(card_id: int) -> Vector2:
 	var k := _market_ids.find(card_id)
-	if k >= 0:
-		return _board.get_global_transform() * _board.project(_market_pos(k, _market_ids.size()))
-	# WHY not the supply pile: a coin flying there reads as the wrong action.
-	return Vector2.INF
+	if k < 0:
+		return Vector2.INF
+	var p := _market_pos(k, _market_ids.size())
+	var k_px := _felt_scale(p, MARKET_CARD)
+	return _board.get_global_transform() * _board.project(p) + CardView.coin_offset() * k_px
 
 
 func _market_card_anchor(card_id: int) -> Vector2:
@@ -2198,10 +2195,10 @@ func _play_events_then_render() -> void:
 						if share != null:
 							_throw_coin_onto(_capital_anchor(seat), share, d)
 						else:
-							var at := _market_slot_center(int(id))
+							var at := _market_slot_coin_spot(int(id))
 							if at == Vector2.INF:
 								continue
-							_fly_coin(_capital_anchor(seat), at, false, d)
+							_coin_flight(_capital_anchor(seat), at, d)
 						d = minf(d + 0.04, 0.12)
 					await get_tree().create_timer(COIN_TIME + d).timeout
 				_action_note = "" if mine else "%s draws from the supply%s." % [_seat_name(seat), " and pays %d capital onto the Market" % cost if cost > 0 else ""]
@@ -2216,15 +2213,20 @@ func _play_events_then_render() -> void:
 				var company := int(card.get("company", 0))
 				sfx.play("coin" if coins > 0 else "deal")
 				var from := _market_card_anchor(int(card.get("id", -1)))
+				# The coins peel off the share's coin badge, the mirror of how
+				# they landed there.
+				var coins_from := from
 				# The share leaves the Market as it flies, and the rest close up.
 				for cv in _market_row.get_children():
 					if cv is CardView and cv.card_id == int(card.get("id", -1)):
+						if cv.coins > 0:
+							coins_from = cv.coin_spot()
 						cv.visible = false
 				_market_ids.erase(int(card.get("id", -1)))
 				_slide_market()
 				_action_note = "" if mine else "%s takes a %s share from the Market%s." % [_seat_name(seat), Companies.name_of(company), " with %d capital on it" % coins if coins > 0 else ""]
 				for i in mini(coins, 8):
-					_fly_coin(from, _capital_anchor(seat), false, i * 0.07)
+					_coin_flight(coins_from, _capital_anchor(seat), i * 0.07)
 				var market_k := _felt_scale(_market_pos(0, 1), MARKET_CARD)
 				if mine:
 					await _fly_to_hand(from, market_k)
@@ -2497,35 +2499,53 @@ func _fly_coin(from: Vector2, to: Vector2, gold: bool = false, delay: float = 0.
 	tw.tween_callback(coin.queue_free)
 
 
-## A coin paid onto a Market share: it flies straight at the share's coin
-## badge, slowing as it arrives and growing to the badge's size, and the
-## share counts it the moment it lands. WHY ease-out and a low arc: the coin
-## must read as aimed at its own share from the start, not swoop across its
-## neighbours, and it should settle into the badge rather than vanish.
+## A coin paid onto a Market share lands on its coin badge, and the share
+## counts it the moment it lands.
 func _throw_coin_onto(from: Vector2, share: CardView, delay: float = 0.0) -> void:
+	var cap := -1
+	for slot in view.get("market", []):
+		var card: Dictionary = slot.get("card", {})
+		if int(card.get("id", -1)) == share.card_id:
+			cap = int(slot.get("coins", 0))
+	_coin_flight(from, share.coin_spot(), delay, share.coin_spot_radius(), func() -> void:
+		if is_instance_valid(share):
+			share.add_coin(cap))
+
+
+## A bronze coin thrown at a spot on the felt (or off it, to a seat). WHY a
+## curve bent over the target and ease-out: the coin heads for its own spot
+## from the start and drops onto it from above, instead of swooping across
+## the shares beside it, and it settles rather than vanishing at full speed
+## (quad, not cubic: a cubic tail parks the coin on the badge before it counts).
+## `land_r`: the on-screen radius of what it lands on, to match its size.
+func _coin_flight(from: Vector2, to: Vector2, delay: float = 0.0, land_r: float = 0.0, on_land: Callable = Callable()) -> void:
 	var coin := Control.new()
 	var r := 9.0 * _s
 	coin.draw.connect(func() -> void: CapitalChip.coin(coin, Vector2(r, r), r, false))
 	coin.size = Vector2(r, r) * 2.0
 	coin.pivot_offset = Vector2(r, r)
 	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Above any card flying at the same time (a share leaving the Market).
+	coin.z_index = 1
 	coin.visible = delay <= 0.0
 	_fx_layer.add_child(coin)
-	coin.global_position = from - Vector2(r, r)
 	var a := from - Vector2(r, r)
-	var b := share.coin_spot() - Vector2(r, r)
-	var grow := maxf(1.0, share.coin_spot_radius() / r)
-	var lift := minf(24.0 * _s, a.distance_to(b) * 0.12)
+	var b := to - Vector2(r, r)
+	coin.global_position = a
+	var lift := minf(40.0 * _s, a.distance_to(b) * 0.25)
+	var c := Vector2(b.x, minf(a.y, b.y) - lift)
+	var grow := land_r / r if land_r > 0.0 else 1.0
 	var tw := create_tween()
 	if delay > 0.0:
 		tw.tween_interval(delay)
 		tw.tween_callback(func() -> void: coin.visible = true)
 	tw.tween_method(func(t: float) -> void:
-		coin.global_position = a.lerp(b, t) + Vector2(0, -sin(t * PI) * lift)
-		coin.scale = Vector2.ONE * lerpf(1.0, grow, t * t), 0.0, 1.0, COIN_TIME).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		var u := 1.0 - t
+		coin.global_position = a * u * u + c * 2.0 * u * t + b * t * t
+		coin.scale = Vector2.ONE * lerpf(1.0, grow, t), 0.0, 1.0, COIN_TIME).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	tw.tween_callback(func() -> void:
-		if is_instance_valid(share):
-			share.add_coin()
+		if on_land.is_valid():
+			on_land.call()
 		coin.queue_free())
 
 

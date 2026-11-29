@@ -48,11 +48,11 @@ func _play(name: String, v0: Dictionary, events: Array, v1: Dictionary, shot := 
 	for i in 10:
 		await process_frame
 	await create_timer(0.6).timeout
-	# ground truth: centers of the rendered market cards after the final render
+	# Ground truth: the coin badges of the Market cards after the final render.
 	var centers := {}
 	for cv in table._market_row.get_children():
 		if cv is CardView and cv.visible:
-			centers[cv.card_id] = table._center_of(cv)
+			centers[cv.card_id] = cv.coin_spot()
 	var supply: Vector2 = table._center_of(table._supply_pile)
 	var hits := []
 	for c in table.coin_log:
@@ -135,5 +135,43 @@ func _run() -> void:
 		{"type": "took_supply", "seat": 1, "cost": 3}]
 	var v1d2 := _after_draw(v0, 1); v1d2["tokens"][2] = 0
 	_check("d2 token moved away then draw, fallback", await _play("d2", v0, ev, v1d2), [20, 21, 22])
+	await _no_overcount(v0)
 	print("COIN TEST ", "OK" if fails == 0 else "FAILED %d" % fails)
 	quit(fails)
+
+
+## Two draws queued while the first still animates: the second batch plays on
+## a render of the newest view, whose badges already hold both coins. The
+## count shown must go 2, 3, 4 and never past the view's count.
+func _no_overcount(v0: Dictionary) -> void:
+	var table = load("res://scenes/table.tscn").instantiate()
+	table.set_script(load(SPY))
+	root.add_child(table)
+	await process_frame
+	table._on_view(v0)
+	for i in 10:
+		await process_frame
+	var v1 := _after_draw(v0, 1)
+	v1["market"][0]["coins"] = 3
+	table._on_events(21, [{"type": "took_supply", "seat": 1, "cost": 2, "paid": [20, 21]}])
+	table._on_view(v1)
+	var v2 := v1.duplicate(true)
+	v2["market"][0]["coins"] = 4
+	v2["active"] = 2
+	v2["phase"] = "play"
+	await process_frame
+	table._on_events(22, [{"type": "took_supply", "seat": 2, "cost": 2, "paid": [20, 21]}])
+	table._on_view(v2)
+	var most := 0
+	var t := 0
+	while t < 400:
+		for cv in table._market_row.get_children():
+			if cv is CardView and cv.visible and cv.card_id == 20:
+				most = maxi(most, cv.coins)
+		if not table._animating and t > 20:
+			break
+		await process_frame
+		t += 1
+	_check("no overcount across queued draws", [most], [4])
+	table.queue_free()
+	await process_frame

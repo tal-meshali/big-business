@@ -87,6 +87,8 @@ var _s := 1.85
 ## A keyboard height in canvas units for tests and screenshots, which have
 ## no on-screen keyboard; below 0 the phone's own is used.
 var keyboard_override := -1.0
+## The lobby's line while the connection is down and Net keeps trying.
+const OFFLINE_TEXT := "Could not reach the server. Trying again…"
 
 
 func _ready() -> void:
@@ -100,11 +102,17 @@ func _ready() -> void:
 	Net.server_error.connect(func(m: String) -> void: _status.text = m)
 	Net.account_switched.connect(_on_account_switched)
 	Net.remote_config_updated.connect(_apply_remote_config)
+	Net.offline_changed.connect(_on_offline_changed)
+	# WHY: a Connect press while offline says "Connecting to…"; the next
+	# attempt that fails puts the offline line back.
+	Net.reconnecting.connect(func(_a: int) -> void:
+		if Net.offline:
+			_on_offline_changed(true))
 	if Net.is_reconnecting():
 		# WHY: back from a table that was still reconnecting; a second
-		# connection would race it. Its connected or connection_failed
-		# signal reaches this lobby when it ends.
-		_status.text = "Reconnecting…"
+		# connection would race it. Its connected signal reaches this lobby
+		# when it is through.
+		_status.text = OFFLINE_TEXT if Net.offline else "Reconnecting…"
 	elif not Net.is_connected_to_server():
 		_on_connect_pressed.call_deferred()
 	else:
@@ -967,7 +975,20 @@ func _on_connect_pressed() -> void:
 	_host_edit.text = Net.server_address()
 	Net.save_settings()
 	_status.text = "Connecting to %s…" % Net.server_address()
-	await Net.connect_preferred()
+	if Net.is_reconnecting():
+		# WHY: a second sign-in would race the one in the background; that
+		# one moves to the new address and tries now instead.
+		Net.reconnect_now(true)
+		return
+	var ok := await Net.connect_preferred()
+	if not ok and Net.last_refused:
+		_status.text = Net.SIGN_IN_REFUSED_TEXT
+	elif not ok:
+		# WHY: a first sign-in that failed for want of a network (or a
+		# server still waking up) keeps trying on its own, like a dropped
+		# connection. A refusal keeps its reason on screen instead.
+		_status.text = "Connecting to %s…" % Net.server_address()
+		Net.keep_trying()
 
 
 func _on_connected() -> void:
@@ -1241,6 +1262,16 @@ func _on_failed(reason: String) -> void:
 	_set_online_buttons(false)
 
 
+## Quiet reconnects kept failing: say so, and hold the online buttons until
+## the connection is back (the connected signal re-enables them).
+func _on_offline_changed(is_offline: bool) -> void:
+	if not is_offline:
+		return
+	_connected = false
+	_status.text = OFFLINE_TEXT
+	_set_online_buttons(false)
+
+
 func _on_quick_play() -> void:
 	# Remote Config can send a brand-new player to the tutorial first (TODO-local B2).
 	if RemoteConfig.tutorial_auto_route and _games_played == 0:
@@ -1358,5 +1389,5 @@ func _on_leave_room() -> void:
 	_ready_button.disabled = false
 	_start_now_button.visible = false
 	_start_now_button.disabled = false
-	_status.text = _connected_text() if _connected else "Not connected"
+	_status.text = _connected_text() if _connected else (OFFLINE_TEXT if Net.offline else "Not connected")
 	_show_room_box(false)

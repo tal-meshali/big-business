@@ -16,6 +16,10 @@ signal player_forfeited(seat: int)
 signal earnings_received(earnings: Dictionary)
 signal reconnecting(attempt: int)
 signal reconnected
+## True once quiet reconnects have failed for a while (no network, or the
+## server is down); false again when the socket is back. Only the lobby
+## shows it: until then a drop is repaired without telling the player.
+signal offline_changed(is_offline: bool)
 ## A friend invited us to a private room, live over the socket or found as a
 ## persistent notification on connect. Also queued in `pending_invites`.
 signal invite_received(from_name: String, code: String)
@@ -27,8 +31,32 @@ signal remote_config_updated
 ## The room's custom deck (CardArt.room_deck) or its pictures changed; cards redraw.
 signal custom_deck_changed
 
-## Reconnect attempts before giving up when not in a game.
-const RECONNECT_TRIES := 5
+## Reconnect attempts made quietly before the lobby says it is offline.
+## WHY: a socket dropped while the phone sits idle usually comes back on the
+## first or second try; the player should not see that (Tal, 2026-11-28).
+const QUIET_TRIES := 4
+## Seconds of failed attempts after which the lobby says so, whatever the
+## count (the backoff may have started long after a reconnect that just
+## got through).
+const QUIET_SECONDS := 12.0
+## Longest wait between reconnect attempts outside a game, in seconds.
+const RECONNECT_MAX_WAIT := 30.0
+## Longest wait between attempts in a game, where the table waits on it.
+const RECONNECT_MAX_WAIT_IN_GAME := 5.0
+## Seconds between socket heartbeats, and how long one may go unanswered.
+## WHY: a socket the network dropped silently (Wi-Fi gone to sleep, a NAT
+## or proxy forgetting an idle connection) still reads as open, and nothing
+## notices until the player taps PLAY. A ping that gets no pong finds it.
+const HEARTBEAT_SECONDS := 20.0
+const HEARTBEAT_TIMEOUT := 8.0
+## Seconds a socket may take to open before the attempt counts as failed.
+const SOCKET_CONNECT_TIMEOUT := 8.0
+## What a tap that needs the server hears when it cannot be reached.
+const UNREACHABLE_TEXT := "Could not reach the server. Try again in a moment."
+## What the player sees when the server refuses the sign-in itself.
+const SIGN_IN_REFUSED_TEXT := "Could not sign in. Try again later."
+## The heartbeat's answer time in use (tests shorten it).
+var heartbeat_timeout := HEARTBEAT_TIMEOUT
 const SETTINGS_PATH := "user://net.cfg"
 ## A bot game seats the player with 2 to 4 bots (server quick_play botCount).
 const MIN_BOTS := 2
@@ -84,6 +112,27 @@ var _reconnect_attempts: int = 0
 var _leave_count: int = 0
 var _closing: bool = false
 var _reconnecting: bool = false
+## Set to cut a reconnect's wait short (app resumed, or a tap needs it now).
+var _retry_soon: bool = false
+## True while the connection is down and quiet retries have run out
+## (offline_changed); the lobby shows it.
+var offline: bool = false
+## The last sign-in was answered with a refusal (bad key, banned account),
+## not lost to the network: retrying will not help.
+var last_refused: bool = false
+## Counts heartbeat pings, so only the latest one clears _pinging.
+var _ping_id: int = 0
+## When the last reconnect got through and how many attempts it had taken.
+## WHY: a socket that opens and drops at once must not restart the backoff
+## at half a second every time.
+var _last_reconnect_ms: int = -100000
+var _last_attempts: int = 0
+## The server address changed while a reconnect ran: its next attempt
+## signs in to the new one.
+var _new_server: bool = false
+var _heartbeat: Timer
+## A heartbeat ping is out and not answered yet.
+var _pinging: bool = false
 ## True while the server holds a newer name than the session token carries.
 var _identity_stale: bool = false
 
@@ -93,6 +142,11 @@ func _ready() -> void:
 	CardArt.load_settings()
 	connected.connect(_on_connected_social)
 	connected.connect(_on_connected_services)
+	_heartbeat = Timer.new()
+	_heartbeat.wait_time = HEARTBEAT_SECONDS
+	_heartbeat.timeout.connect(_beat)
+	add_child(_heartbeat)
+	_heartbeat.start()
 
 
 func _load_settings() -> void:
@@ -192,12 +246,12 @@ func connect_to_server() -> bool:
 	# the player picks theirs in the name step (NamesApi), under its rules.
 	session = await client.authenticate_device_async(device_id, null, true)
 	if session.is_exception():
-		var msg := "auth failed: %s" % session.get_exception().message
-		push_warning(msg)
-		connection_failed.emit(msg)
+		last_refused = _auth_refused(session.get_exception())
+		_fail("auth failed: %s" % session.get_exception().message)
 		return false
 	# A token issued just now carries the current name.
 	_identity_stale = false
+	last_refused = false
 	return await _open_socket()
 
 
@@ -225,20 +279,139 @@ func _open_socket() -> bool:
 	if not _identity_stale:
 		display_name = session.username
 
-	socket = Nakama.create_socket_from(client)
-	var connected_result: NakamaAsyncResult = await socket.connect_async(session)
-	if connected_result.is_exception():
-		var msg := "socket failed: %s" % connected_result.get_exception().message
-		push_warning(msg)
-		connection_failed.emit(msg)
+	var s := Nakama.create_socket_from(client)
+	socket = s
+	var connected_result: NakamaAsyncResult = await _connect_socket(s)
+	if s != socket:
+		# WHY: another open replaced it while this one was on its way; that
+		# one owns the connection now.
+		s.close()
 		return false
-	socket.received_match_state.connect(_on_match_state)
-	socket.received_match_presence.connect(_on_match_presence)
-	socket.closed.connect(_on_socket_closed.bind(socket))
+	if connected_result.is_exception():
+		var why := connected_result.get_exception().message
+		_fail("socket failed: %s" % (why if not why.is_empty() else "no answer"))
+		return false
+	s.received_match_state.connect(_on_match_state)
+	s.received_match_presence.connect(_on_match_presence)
+	# WHY the id, not the socket: a socket bound into its own signal keeps
+	# itself (and its adapter node) alive for ever.
+	s.closed.connect(_on_socket_closed.bind(s.get_instance_id()))
 	_reconnect_attempts = 0
+	_pinging = false
+	_set_offline(false)
 	await _load_blocked()
 	connected.emit()
 	return true
+
+
+## Opens `s`, giving up after SOCKET_CONNECT_TIMEOUT or as soon as it has
+## closed. WHY not the addon's connect_async alone: a connection refused
+## within one frame goes from closed to closed without the addon seeing it
+## change, so it never answers and the reconnect waited forever.
+func _connect_socket(s: NakamaSocket) -> NakamaAsyncResult:
+	var box := {}
+	var run := func() -> void:
+		box["result"] = await s.connect_async(session, false, int(SOCKET_CONNECT_TIMEOUT))
+	run.call()
+	var waited := 0.0
+	while not box.has("result"):
+		var gone: bool = waited >= 0.2 and not s.is_connecting_to_host() and not s.is_connected_to_host()
+		if gone or waited >= SOCKET_CONNECT_TIMEOUT + 1.0:
+			# Answers the pending connect_async with an error.
+			s._connection_error(ERR_TIMEOUT)
+			s.close()
+			break
+		await get_tree().create_timer(0.1).timeout
+		waited += 0.1
+	if not box.has("result"):
+		return NakamaAsyncResult.new(NakamaException.new("could not open the socket"))
+	return box["result"]
+
+
+## Reports a failed sign-in or socket. WHY quiet while reconnecting: each
+## failed attempt would otherwise reach the lobby as an error; the
+## reconnect decides when the player hears about it (offline_changed).
+func _fail(msg: String) -> void:
+	push_warning(msg)
+	if not _reconnecting:
+		connection_failed.emit(msg)
+
+
+## True for an answer that refuses the sign-in itself (bad server key,
+## banned or unknown account), as opposed to a server not reached.
+static func _auth_refused(e: NakamaException) -> bool:
+	if e == null:
+		return false
+	return e.status_code in [400, 401, 403] or e.grpc_status_code in [3, 7, 16]
+
+
+func _set_offline(value: bool) -> void:
+	if offline == value:
+		return
+	offline = value
+	offline_changed.emit(value)
+
+
+## Nakama's realtime "ping": the server answers it with a "pong".
+class _Ping extends NakamaAsyncResult:
+	func serialize() -> Dictionary:
+		return {}
+
+	func get_msg_key() -> String:
+		return "ping"
+
+
+## Pings the server over the socket; a socket that does not answer in
+## `timeout` seconds is dead, so it is dropped and a reconnect starts.
+func _beat(timeout: float = -1.0) -> void:
+	if timeout < 0.0:
+		timeout = heartbeat_timeout
+	if _pinging or _closing or _reconnecting or socket == null or session == null:
+		return
+	if socket.is_connecting_to_host():
+		# An open under way (a sign-in): not ours to judge.
+		return
+	if not socket.is_connected_to_host():
+		check_connection()
+		return
+	var pinged := socket
+	_ping_id += 1
+	var my_ping := _ping_id
+	_pinging = true
+	var state := {"answered": false}
+	var request = pinged._send_async(_Ping.new())
+	request.completed.connect(func(result) -> void:
+		# A cancelled ping (the socket closed) is not an answer.
+		state.answered = not result.is_exception(), CONNECT_ONE_SHOT)
+	var waited := 0.0
+	while not state.answered and waited < timeout and pinged == socket and pinged.is_connected_to_host():
+		await get_tree().create_timer(0.25).timeout
+		waited += 0.25
+	if _ping_id == my_ping:
+		_pinging = false
+	if pinged != socket or state.answered or _closing or _reconnecting:
+		# Replaced meanwhile (a reconnect or a refresh): nothing to judge.
+		return
+	push_warning("socket heartbeat: no answer, reconnecting")
+	_drop_socket()
+
+
+## Gives up on the current socket and reconnects. WHY not wait for its
+## close: closing a dead connection can take as long as TCP gives up, and
+## the close of a replaced socket is ignored anyway (_on_socket_closed).
+func _drop_socket() -> void:
+	var dead := socket
+	if dead != null:
+		# WHY: requests waiting on it (a join on its way) would wait until
+		# TCP gives up; fail them now. Late packets from it are not live.
+		if dead.received_match_state.is_connected(_on_match_state):
+			dead.received_match_state.disconnect(_on_match_state)
+		if dead.received_match_presence.is_connected(_on_match_presence):
+			dead.received_match_presence.disconnect(_on_match_presence)
+		dead._clear_requests()
+	_try_reconnect()
+	if dead != null:
+		dead.close()
 
 
 func _load_blocked() -> void:
@@ -262,6 +435,8 @@ func _persistent_device_id() -> String:
 
 ## Ask the server for an open public game (or a new one) and join it.
 func quick_play() -> bool:
+	if not await _ready_to_play():
+		return false
 	tutorial_mode = false
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "quick_play", "{}")
 	if rpc.is_exception():
@@ -275,6 +450,8 @@ func quick_play() -> bool:
 ## instead of waiting for players. The count the server used is remembered
 ## for next time.
 func play_bots(count: int) -> bool:
+	if not await _ready_to_play():
+		return false
 	tutorial_mode = false
 	var want := clampi(count, MIN_BOTS, MAX_BOTS)
 	var payload := JSON.stringify({"bots": true, "botCount": want})
@@ -291,6 +468,8 @@ func play_bots(count: int) -> bool:
 
 ## Start a solo tutorial game against two slow bots with no timer.
 func start_tutorial() -> bool:
+	if not await _ready_to_play():
+		return false
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "quick_play", JSON.stringify({"tutorial": true}))
 	if rpc.is_exception():
 		server_error.emit("tutorial failed: %s" % rpc.get_exception().message)
@@ -305,6 +484,8 @@ func start_tutorial() -> bool:
 
 ## Create a private room. Returns the room code, or "" on failure.
 func create_room(step_seconds: int = 30, max_seats: int = 7) -> String:
+	if not await _ready_to_play():
+		return ""
 	var payload := JSON.stringify({"stepSeconds": step_seconds, "maxSeats": max_seats})
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "create_room", payload)
 	if rpc.is_exception():
@@ -319,12 +500,67 @@ func create_room(step_seconds: int = 30, max_seats: int = 7) -> String:
 
 ## Join a private room by its 6-character code.
 func join_room(code: String) -> bool:
+	if not await _ready_to_play():
+		return false
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "join_room", JSON.stringify({"code": code.to_upper().strip_edges()}))
 	if rpc.is_exception():
 		server_error.emit("room not found")
 		return false
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	return await _join_match(String(data.get("matchId", "")), String(data.get("code", "")))
+
+
+## Lets a tap that needs the server ride out a quiet reconnect; says so
+## when the server still cannot be reached.
+func _ready_to_play() -> bool:
+	# WHY: a socket the network dropped silently reads as open until the
+	# next heartbeat; one not heard from lately is asked first.
+	# WHY every time, not only after a quiet spell: a connection can go
+	# silent a second after its last message, and the join that follows
+	# would wait on it until the heartbeat gave up. One round trip.
+	if is_connected_to_server() and not _reconnecting:
+		if _pinging:
+			while _pinging:
+				await get_tree().create_timer(0.1).timeout
+		else:
+			await _beat(3.0)
+	# Offline already: a short wait for a try now, not the full one.
+	if await wait_for_connection(4.0 if offline else QUIET_SECONDS) and client != null and session != null:
+		await _fresh_session()
+		# WHY the session check: a refused sign-in leaves the old socket
+		# open with no usable token.
+		if is_connected_to_server() and not session.is_exception():
+			return true
+	server_error.emit(UNREACHABLE_TEXT)
+	return false
+
+
+## Renews a token about to run out. WHY: RPCs do not renew it themselves,
+## and a heartbeat keeps a socket alive for longer than the token lasts,
+## so a tap after two idle hours was refused. A refused renewal means a new
+## sign-in, which the reconnect makes.
+func _fresh_session() -> void:
+	if session == null or session.is_exception() or not session.would_expire_in(300):
+		return
+	if await _renew_session() != RENEW_REFUSED:
+		return
+	if _reconnecting:
+		# The socket dropped meanwhile: that reconnect signs in again.
+		await wait_for_connection()
+		return
+	# A new sign-in, under the reconnect's lock so its failures stay quiet
+	# and nothing else opens a socket meanwhile.
+	_reconnecting = true
+	var old := socket
+	var ok := await connect_preferred()
+	_reconnecting = false
+	if old != null and (old != socket or not ok):
+		old.close()
+	if not ok:
+		if last_refused:
+			connection_failed.emit(SIGN_IN_REFUSED_TEXT)
+		else:
+			_try_reconnect()
 
 
 ## Joins a match. Private rooms need their code: the server refuses a join
@@ -354,7 +590,7 @@ func _join_match(id: String, code: String = "", watch: bool = false) -> bool:
 ## Watches a mutual friend's game: the server lets you in for a moment,
 ## then the first view opens the table without a seat (no hand, no moves).
 func watch_friend(target_user_id: String) -> bool:
-	if client == null or session == null:
+	if client == null or session == null or not await _ready_to_play():
 		return false
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "watch_friend", JSON.stringify({"userId": target_user_id}))
 	if rpc.is_exception():
@@ -545,9 +781,9 @@ func _on_match_presence(_event: NakamaRTAPI.MatchPresenceEvent) -> void:
 	pass
 
 
-func _on_socket_closed(closed_socket: NakamaSocket) -> void:
+func _on_socket_closed(closed_id: int) -> void:
 	# A socket replaced by an earlier reconnect may still report its close.
-	if _closing or closed_socket != socket:
+	if _closing or socket == null or closed_id != socket.get_instance_id():
 		return
 	_try_reconnect()
 
@@ -558,6 +794,8 @@ func _on_socket_closed(closed_socket: NakamaSocket) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		check_connection()
+		# A socket that slept may read as open and be dead: ask it now.
+		_beat(heartbeat_timeout / 2.0)
 
 
 ## True while a reconnect is under way (the lobby waits for it rather than
@@ -568,38 +806,107 @@ func is_reconnecting() -> bool:
 
 ## Reconnects (and rejoins the match) if we had a session but the socket is gone.
 func check_connection() -> void:
-	if _closing or _reconnecting or session == null or socket == null:
+	if _reconnecting:
+		# Waiting out a backoff: try again now instead.
+		_retry_soon = true
 		return
-	if not socket.is_connected_to_host():
+	if _closing or session == null or socket == null:
+		return
+	if not socket.is_connected_to_host() and not socket.is_connecting_to_host():
 		_try_reconnect()
 
 
+## Keeps trying to connect in the background after a sign-in failed, as
+## after a drop: quietly at first, then with offline_changed(true).
+func keep_trying() -> void:
+	_try_reconnect()
+
+
+## Makes a reconnect under way try now; `new_server` when the address
+## changed, so the attempt signs in there.
+func reconnect_now(new_server: bool = false) -> void:
+	if new_server:
+		_new_server = true
+	_retry_soon = true
+	if not _reconnecting:
+		_try_reconnect()
+
+
+## Waits for a reconnect under way (up to `timeout` seconds, cutting its
+## backoff short) and says whether the socket is up. For taps on PLAY and
+## the like while a quiet reconnect runs, so they go through instead of
+## failing.
+func wait_for_connection(timeout: float = 20.0) -> bool:
+	# Cut a backoff under way short, once: a tap wants the server now.
+	_retry_soon = _reconnecting
+	var waited := 0.0
+	while waited < timeout:
+		if is_connected_to_server() and not _reconnecting:
+			return true
+		if not _reconnecting:
+			# A socket that closed a moment ago may not have said so yet,
+			# and a renewal of the name (refresh_identity) may just have
+			# given up on it.
+			check_connection()
+			if not _reconnecting:
+				return is_connected_to_server()
+		await get_tree().create_timer(0.1).timeout
+		waited += 0.1
+	return is_connected_to_server() and not _reconnecting
+
+
 ## Reconnect with backoff and rejoin the match we were in; the server keeps
-## the seat and sends a fresh view on rejoin. In a game it keeps trying (every
-## 5 s once backed off) until it gets through or the player leaves the game;
-## out of one it gives up after RECONNECT_TRIES.
+## the seat and sends a fresh view on rejoin. It keeps trying until it gets
+## through, the app closes, or (outside a game) the server refuses the
+## sign-in: every 5 s at most in a game, every 30 s at most outside one. The first QUIET_TRIES attempts are not shown in the
+## lobby; after them it reports offline_changed(true) and keeps going.
 ## WHY no limit in a game: the table stays dimmed and waits for the network
 ## to come back, rather than ending on a dead screen (Tal's call, 2026-11-27).
+## WHY no limit outside one: a player idle on the home screen should find
+## it working again when the network is back, without a button to press.
 func _try_reconnect() -> void:
 	if _reconnecting:
 		return
 	_reconnecting = true
+	_retry_soon = false
 	var previous_match := match_id
 	var previous_code := room_code
 	var previous_tutorial := tutorial_mode
 	var leaves := _leave_count
 	var attempt := 0
+	if Time.get_ticks_msec() - _last_reconnect_ms < 30000:
+		# At most a few: enough to slow a socket that keeps dropping,
+		# not so many that a normal second drop waits half a minute.
+		attempt = mini(_last_attempts, 3)
+	var reason := "disconnected"
+	last_refused = false
+	# WHY counted apart from `attempt`: the backoff carries over from a
+	# reconnect that just got through, but every drop gets its quiet tries.
+	var tries := 0
+	var started := Time.get_ticks_msec()
 	while true:
 		attempt += 1
+		tries += 1
 		# WHY not on the results: the match is over, there is nothing to
 		# rejoin (the table keeps the standings up instead).
 		var in_game := not previous_match.is_empty() and match_id == previous_match and String(last_view.get("phase", "")) != "ended"
-		if attempt > RECONNECT_TRIES and not in_game:
-			break
+		var quiet_over := tries > QUIET_TRIES or Time.get_ticks_msec() - started > int(QUIET_SECONDS * 1000.0)
+		if quiet_over and not in_game:
+			_set_offline(true)
 		_reconnect_attempts = attempt
 		reconnecting.emit(attempt)
-		await get_tree().create_timer(minf(1.0 * attempt, 5.0)).timeout
-		if await _reconnect_session():
+		await _backoff(reconnect_delay(attempt, in_game))
+		var through := await _reconnect_session(tries % QUIET_TRIES == 0)
+		if not through and last_refused and not in_game:
+			# The server answered no: say why instead of retrying forever.
+			reason = SIGN_IN_REFUSED_TEXT
+			break
+		if through and not is_connected_to_server():
+			# Dropped again while the reconnect was finishing.
+			through = false
+		if through:
+			_last_reconnect_ms = Time.get_ticks_msec()
+			_last_attempts = attempt
 			_reconnecting = false
 			# WHY the match_id check: the player may have left the game while
 			# this was trying; do not pull them back into it.
@@ -617,8 +924,31 @@ func _try_reconnect() -> void:
 			reconnected.emit()
 			return
 	_reconnecting = false
+	_set_offline(false)
 	match_id = ""
-	connection_failed.emit("disconnected")
+	connection_failed.emit(reason)
+
+
+static var _jitter := RandomNumberGenerator.new()
+
+
+## Seconds to wait before reconnect attempt `attempt` (from 1): half a
+## second, then doubling, up to the cap, less up to half at random.
+## WHY the random part: after a server restart every phone retries, and
+## they should not all arrive in the same instant every time.
+static func reconnect_delay(attempt: int, in_game: bool) -> float:
+	var cap := RECONNECT_MAX_WAIT_IN_GAME if in_game else RECONNECT_MAX_WAIT
+	# WHY its own generator: the global one is seeded by the game and tests.
+	return minf(0.5 * pow(2.0, attempt - 1), cap) * _jitter.randf_range(0.5, 1.0)
+
+
+## Waits `seconds`, or less once something asks to try now (_retry_soon).
+func _backoff(seconds: float) -> void:
+	var waited := 0.0
+	while waited < seconds and not _retry_soon and not _closing:
+		await get_tree().create_timer(0.1).timeout
+		waited += 0.1
+	_retry_soon = false
 
 
 ## Renews the session and reopens the socket, so the name other players
@@ -672,20 +1002,53 @@ static func _refresh_refused(result: NakamaSession) -> bool:
 ## or Google sign-in is a different account; rejoining as that account would
 ## be refused and the seat would time out. The current session is reused
 ## while valid, otherwise the remembered sign-in runs again.
-func _reconnect_session() -> bool:
-	if _identity_stale and session != null and not session.is_exception():
-		var fresh: NakamaSession = await client.session_refresh_async(session)
-		if not fresh.is_exception():
-			session = fresh
-			_identity_stale = false
-		elif _refresh_refused(fresh):
-			# WHY only when refused: the token would carry the old name until
-			# it expires, and a new sign-in issues one with the new name. A
-			# refresh that failed for want of a network keeps the session.
+func _reconnect_session(check_refusal: bool = false) -> bool:
+	if _new_server:
+		_new_server = false
+		return await connect_preferred()
+	if session == null or session.is_exception():
+		return await connect_preferred()
+	# WHY renew first: a stale name needs a token with the new one, and
+	# after a long idle the token may have run out; the refresh token
+	# renews it without a new sign-in.
+	if _identity_stale or session.would_expire_in(300):
+		match await _renew_session():
+			RENEW_REFUSED:
+				return await connect_preferred()
+			RENEW_UNREACHED:
+				# Server not reached: no use signing in again now.
+				return false
+	if await _open_socket():
+		return true
+	if not check_refusal:
+		return false
+	# WHY ask over HTTP: a socket refused on a token that still looks valid
+	# (the server signed it out, or its keys changed) would otherwise be
+	# retried on that token until it expires. Asked every QUIET_TRIES
+	# attempts only: on a dead network each ask waits out the HTTP timeouts.
+	match await _renew_session():
+		RENEW_REFUSED:
 			return await connect_preferred()
-	if session != null and not session.is_exception() and not session.would_expire_in(60):
-		return await _open_socket()
-	return await connect_preferred()
+		RENEW_OK:
+			return await _open_socket()
+	return false
+
+
+enum { RENEW_OK, RENEW_REFUSED, RENEW_UNREACHED }
+
+
+## Renews the session with its refresh token: RENEW_OK, RENEW_REFUSED when
+## the server said no (or the refresh token has run out), RENEW_UNREACHED
+## when it was not reached.
+func _renew_session() -> int:
+	if session.is_refresh_expired():
+		return RENEW_REFUSED
+	var renewed: NakamaSession = await client.session_refresh_async(session)
+	if not renewed.is_exception():
+		session = renewed
+		_identity_stale = false
+		return RENEW_OK
+	return RENEW_REFUSED if _refresh_refused(renewed) else RENEW_UNREACHED
 
 
 # --- Friends and invites ------------------------------------------------------

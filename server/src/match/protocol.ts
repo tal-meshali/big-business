@@ -28,6 +28,8 @@ export const OP_EMOTE_SHOWN = 14;
 export const OP_FORFEITED = 15;
 /** DeckMessage: the room's custom card art and host skins (room_deck.ts). */
 export const OP_DECK = 16;
+/** EarningsMessage (earnings.ts): what the game just paid this player; sent once the awards are written. */
+export const OP_EARNINGS = 17;
 
 /**
  * OP_DECK payload: art hashes (fetched with the get_card_art RPC) for the

@@ -126,10 +126,11 @@ export const rpcGrantUnlock: nkruntime.RpcFunction = (ctx, logger, nk, payload) 
   let username = '';
   if (userId === undefined) {
     const name = readString(req, 'username', 64);
-    const found = name ? nk.usersGetUsername([name]) : [];
+    // Names are unique in any letter case (rpc_names.ts), so "tal" finds "Tal".
+    const found = name ? nk.sqlQuery('SELECT id, username FROM users WHERE lower(username) = lower($1) LIMIT 1', [name]) : [];
     refuse(found.length === 1 ? '' : 'no player with that name');
-    userId = found[0]!.userId;
-    username = found[0]!.username;
+    userId = String(found[0]!['id']);
+    username = String(found[0]!['username']);
   }
   refuse(isUserId(userId) ? '' : 'invalid user');
   const revoke = req['revoke'] === true;

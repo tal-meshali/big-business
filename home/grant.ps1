@@ -1,0 +1,50 @@
+<#
+.SYNOPSIS
+  Gives a player a shop unlock or skin without buying it (your own account,
+  a tester), or takes such a gift back. Run it on the server PC.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Name Tal
+  powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Name Tal -Id designer
+  powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Player <player id> -Id founder
+  powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Name Tal -Id founder -Revoke
+
+  -Name is the player's name exactly as the game shows it. -Id is a store
+  id: founder (custom companies, the default), designer (custom card art),
+  plus, or a skin such as back_gilded. A gift survives store syncs, and
+  -Revoke never takes away something the player paid for.
+#>
+param(
+    [string]$Name = '',
+    [string]$Player = '',
+    [string]$Id = 'founder',
+    [switch]$Revoke
+)
+$ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
+if (-not $Name -and -not $Player) { throw 'Give -Name <player name> or -Player <player id>.' }
+$Root = Split-Path -Parent $PSScriptRoot
+$EnvFile = Join-Path $Root '.env.home'
+if (-not (Test-Path $EnvFile)) { throw '.env.home not found; run home\setup.ps1 first.' }
+$httpKey = (Get-Content $EnvFile | Where-Object { $_ -match '^NAKAMA_HTTP_KEY=' } | Select-Object -First 1) -replace '^NAKAMA_HTTP_KEY=', ''
+if (-not $httpKey) { throw 'NAKAMA_HTTP_KEY is missing from .env.home.' }
+
+$body = @{ id = $Id; revoke = [bool]$Revoke }
+if ($Player) { $body.userId = $Player } else { $body.username = $Name }
+$json = $body | ConvertTo-Json -Compress
+$uri = "http://127.0.0.1:7350/v2/rpc/grant_unlock?http_key=$([uri]::EscapeDataString($httpKey))&unwrap"
+try {
+    # WHY not Invoke-RestMethod: Windows PowerShell 5.1 reads a reply with no
+    # charset as Latin-1, which garbles Hebrew names.
+    $r = Invoke-WebRequest -Method Post -Uri $uri -Body ([Text.Encoding]::UTF8.GetBytes($json)) -ContentType 'application/json' -UseBasicParsing
+} catch {
+    $msg = $_.ErrorDetails.Message
+    if ($msg -match 'no player with that name') { throw "No player is called '$Name'. Use the name exactly as the game shows it, or -Player <id>." }
+    if ($msg -match 'unknown id') { throw "'$Id' is not a store id (try founder or designer)." }
+    throw "The server refused: $msg (is it updated? run home\update.ps1)"
+}
+$res = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
+$who = if ($res.username) { $res.username } else { $res.userId }
+$verb = if ($Revoke) { 'took back' } else { 'gave' }
+Write-Host "Done: $verb '$Id' for $who. They now own: $(@($res.owned) -join ', ')" -ForegroundColor Green
+Write-Host 'In the game, open the Shop again (or Restore purchases) to see it.'

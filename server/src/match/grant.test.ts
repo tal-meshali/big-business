@@ -4,8 +4,8 @@ import { rpcGrantUnlock } from './rpc_store';
 import { ALICE, BOB, call, fakeNk, logger, serverCtx, userCtx } from './test_support';
 
 function named(nk: nkruntime.Nakama, users: { [name: string]: string }) {
-  (nk as unknown as { usersGetUsername: (n: string[]) => unknown[] }).usersGetUsername = (names) =>
-    names.filter((n) => n in users).map((n) => ({ userId: users[n], username: n }));
+  (nk as unknown as { sqlQuery: (q: string, p: string[]) => unknown[] }).sqlQuery = (_q, params) =>
+    Object.keys(users).filter((n) => n.toLowerCase() === String(params[0]).toLowerCase()).map((n) => ({ id: users[n], username: n }));
 }
 
 describe('grant_unlock', () => {
@@ -15,6 +15,7 @@ describe('grant_unlock', () => {
     expect(readOwned(nk, ALICE).owned).toEqual([]);
     expect(call(rpcGrantUnlock, serverCtx, nk, { username: 'Tal', id: 'founder' })).toEqual({ userId: ALICE, username: 'Tal', owned: ['founder'] });
     expect(readOwned(nk, ALICE).owned).toEqual(['founder']);
+    expect(call(rpcGrantUnlock, serverCtx, nk, { username: 'tal', id: 'founder' }).username).toBe('Tal');
     call(rpcGrantUnlock, serverCtx, nk, { userId: BOB, id: 'designer' });
     expect(readOwned(nk, BOB).owned).toEqual(['designer']);
   });

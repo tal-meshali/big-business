@@ -8,9 +8,8 @@
 import { STRIKES_TO_BAN } from './designer';
 import { readStanding, writeStanding } from './designer_store';
 import { emptyRow } from './founder';
-import { COMPANY_QUEUE_COLLECTION, dequeueCompanies, readCompanies, writeCompanies } from './founder_store';
+import { dequeueCompanies, listCompanyQueue, readCompanies, writeCompanies } from './founder_store';
 import { isUserId, parseBody, readInt, readString, refuse, requireServer } from './input';
-import { SYSTEM_USER } from './protocol';
 
 /** RPC company_queue {limit?, cursor?}: reported company names, with the owner's current names. */
 export const rpcCompanyQueue: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
@@ -19,13 +18,13 @@ export const rpcCompanyQueue: nkruntime.RpcFunction = (ctx, logger, nk, payload)
   const req = parseBody(payload);
   const limit = readInt(req, 'limit', 1, 50, 20);
   const cursor = readString(req, 'cursor', 512);
-  const page = nk.storageList(SYSTEM_USER, COMPANY_QUEUE_COLLECTION, limit, cursor || undefined);
-  const items = (page.objects || []).map((o) => ({
+  const page = listCompanyQueue(nk, limit, cursor);
+  const items = page.objects.map((o) => ({
     userId: o.key,
     ...(o.value as object),
     current: readCompanies(nk, o.key).row.companies.map((c) => (c ? c.name : null)),
   }));
-  return JSON.stringify({ items, cursor: page.cursor || '' });
+  return JSON.stringify({ items, cursor: page.cursor });
 };
 
 /** Adds one strike to `owner`; two decisions at once retry once on the newer row. */

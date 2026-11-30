@@ -216,17 +216,24 @@ export function applyAction(
 
   switch (action.type) {
     case 'take_supply': {
-      const cost = drawCost(state, seat);
+      // Market shares that took a coin, so clients animate only those
+      // (none lands on a share of a company whose regulator token you hold).
+      const paid: number[] = [];
       for (const slot of state.market) {
-        if (state.tokens[slot.card.company] !== seat) slot.coins++;
+        if (state.tokens[slot.card.company] !== seat) {
+          slot.coins++;
+          paid.push(slot.card.id);
+        }
       }
+      // One coin per share paid onto, as `drawCost` counts it.
+      const cost = paid.length;
       me.bronze -= cost;
       const card = state.supply.pop() as Card;
       me.hand.push(card);
       // A drawn share may be sold to the Market this turn; only a share
       // taken from the Market is barred from going straight back.
       state.tookCompany = null;
-      events.push({ type: 'took_supply', seat, cost });
+      events.push({ type: 'took_supply', seat, cost, paid });
       break;
     }
     case 'take_market': {

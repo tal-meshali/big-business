@@ -7,14 +7,16 @@
 import { scanArt } from './art_scan';
 import { checkArt, type ArtStatus } from './designer';
 import { enqueueArt, readArt, writeArt, type ArtRow } from './designer_store';
-import { refuse, required } from './input';
 
 /**
  * Checks `image` against `part`'s template and stores it (once per content
- * hash). Rejects when the picture is malformed or was refused before.
+ * hash). `problem` says why it was not stored ('' when it was): the
+ * picture is malformed, was refused before, or a race lost the row. The
+ * caller refuses the request with it.
  */
-export function storeArt(nk: nkruntime.Nakama, logger: nkruntime.Logger, env: { [key: string]: string } | undefined, userId: string, part: string, image: unknown, now: number): { hash: string; status: ArtStatus } {
-  refuse(checkArt(part, image));
+export function storeArt(nk: nkruntime.Nakama, logger: nkruntime.Logger, env: { [key: string]: string } | undefined, userId: string, part: string, image: unknown, now: number): { hash: string; status: ArtStatus; problem: string } {
+  const bad = checkArt(part, image);
+  if (bad) return { hash: '', status: 'rejected', problem: bad };
   const data = image as string;
   const hash = nk.sha256Hash(data).toLowerCase();
 
@@ -30,9 +32,8 @@ export function storeArt(nk: nkruntime.Nakama, logger: nkruntime.Logger, env: { 
       // Someone uploaded the same picture at the same moment: use their row.
       existing = readArt(nk, [hash])[hash];
     }
-    required(existing, 'try again');
+    if (!existing) return { hash, status: 'pending', problem: 'try again' };
     logger.info('%s art %s by %s: %s', part, hash.slice(0, 12), userId, existing.art.status);
   }
-  refuse(existing.art.status === 'rejected' ? 'this picture cannot be used' : '');
-  return { hash, status: existing.art.status };
+  return { hash, status: existing.art.status, problem: existing.art.status === 'rejected' ? 'this picture cannot be used' : '' };
 }

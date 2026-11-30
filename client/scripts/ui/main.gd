@@ -54,8 +54,13 @@ var _play_box: VBoxContainer
 ## A room or quick-play lobby: its code, who is in, ready, start now, leave.
 var _room_box: VBoxContainer
 var _join_sheet: Control
+## Vs bots: pick 2, 3 or 4 bots; a tap on a size starts that game.
+var _bots_sheet: Control
+var _bot_buttons: Array[Button] = []
 var _friends_sheet: Control
 var _more_sheet: Control
+var _feedback_sheet: Control
+var _feedback_panel: FeedbackPanel
 ## Notch / Dynamic Island (x) and home indicator (y), canvas units.
 var _insets := Vector2.ZERO
 ## Games on the profile; -1 until the profile has loaded.
@@ -84,6 +89,10 @@ var _s := 1.85
 ## A keyboard height in canvas units for tests and screenshots, which have
 ## no on-screen keyboard; below 0 the phone's own is used.
 var keyboard_override := -1.0
+## Metadata on the panels _sheet() makes, so the keyboard lift can find them.
+const LOBBY_SHEET := &"lobby_sheet"
+## The lobby's line while the connection is down and Net keeps trying.
+const OFFLINE_TEXT := "Could not reach the server. Trying again…"
 
 
 func _ready() -> void:
@@ -97,7 +106,18 @@ func _ready() -> void:
 	Net.server_error.connect(func(m: String) -> void: _status.text = m)
 	Net.account_switched.connect(_on_account_switched)
 	Net.remote_config_updated.connect(_apply_remote_config)
-	if not Net.is_connected_to_server():
+	Net.offline_changed.connect(_on_offline_changed)
+	# WHY: a Connect press while offline says "Connecting to…"; the next
+	# attempt that fails puts the offline line back.
+	Net.reconnecting.connect(func(_a: int) -> void:
+		if Net.offline:
+			_on_offline_changed(true))
+	if Net.is_reconnecting():
+		# WHY: back from a table that was still reconnecting; a second
+		# connection would race it. Its connected signal reaches this lobby
+		# when it is through.
+		_status.text = OFFLINE_TEXT if Net.offline else "Reconnecting…"
+	elif not Net.is_connected_to_server():
 		_on_connect_pressed.call_deferred()
 	else:
 		# Back from a game on a live socket: no connected signal will come,
@@ -168,7 +188,7 @@ func _build() -> void:
 	_buttons.append(play)
 	_play_box.add_child(_breathing(play))
 	var row := _row(_play_box)
-	_add_button(row, "Vs bots", _on_play_bots)
+	_add_button(row, "Vs bots", _open_bots_sheet)
 	_add_button(row, "How to play", _on_tutorial)
 	var rooms := _row(_play_box)
 	_add_button(rooms, "Create room", _on_create_room)
@@ -177,8 +197,10 @@ func _build() -> void:
 	_build_room_box(box)
 	_build_dock(dock_h)
 	_build_join_sheet()
+	_build_bots_sheet()
 	_build_friends_sheet()
 	_build_more_sheet()
+	_build_feedback_sheet()
 	_build_season_sheet()
 
 	# Quests overlay above the lobby, toggled by its button.
@@ -197,6 +219,10 @@ func _build() -> void:
 	_quests_panel.visible = false
 	_quests_panel.visibility_changed.connect(func() -> void: quests_shade.visible = _quests_panel.visible)
 	_quests_panel.cosmetic_changed.connect(_on_cosmetic_changed)
+	# A quest collected by hand pays XP: the HUD's level and bar follow.
+	_quests_panel.progress_changed.connect(func(p: Dictionary) -> void:
+		_apply_progress(p, not _daily_button.disabled)
+		_refresh_quest_badge())
 	add_child(_quests_panel)
 
 	_shop_panel = ShopPanel.new()
@@ -606,6 +632,7 @@ func _sheet(color: Color, title: String) -> Dictionary:
 	sheet.offset_right = -_px(16)
 	sheet.offset_bottom = -_px(16) - _insets.y
 	shade.add_child(sheet)
+	sheet.set_meta(LOBBY_SHEET, true)
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", _px(12))
 	deed["body"].add_child(body)
@@ -655,6 +682,39 @@ func _open_join_sheet() -> void:
 	_code_edit.grab_focus()
 
 
+## Vs bots: three table sizes side by side (D28). One tap picks the size
+## and starts the game; the size played last time wears the gold.
+func _build_bots_sheet() -> void:
+	var sheet := _sheet(UiTheme.VIOLET, "Play against bots")
+	_bots_sheet = sheet["root"]
+	var body: VBoxContainer = sheet["body"]
+	body.add_child(UiTheme.body("Tap a table size to start. More bots, fewer turns for you.", _px(UiTheme.TYPE_BODY)))
+	var sizes := _row(body)
+	_bot_buttons.clear()
+	for n in range(Net.MIN_BOTS, Net.MAX_BOTS + 1):
+		var option := VBoxContainer.new()
+		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		option.add_theme_constant_override("separation", _px(4))
+		sizes.add_child(option)
+		var b := UiTheme.button("%d bots" % n, _px(UiTheme.TYPE_HEADING), _px(56))
+		b.pressed.connect(_on_play_bots.bind(n))
+		b.set_meta("bots", n)
+		option.add_child(b)
+		# Touch has no tooltips, so the table size is spelled out underneath.
+		var players := UiTheme.caption("%d players" % (n + 1), _px(UiTheme.TYPE_CAPTION))
+		players.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		option.add_child(players)
+		_bot_buttons.append(b)
+		_buttons.append(b)
+	body.add_child(_close_button(_bots_sheet))
+
+
+func _open_bots_sheet() -> void:
+	for b in _bot_buttons:
+		b.theme_type_variation = "PrimaryButton" if int(b.get_meta("bots")) == Net.bot_count else ""
+	_bots_sheet.visible = true
+
+
 ## Friends in a sheet that fills the screen between the safe insets.
 func _build_friends_sheet() -> void:
 	var shade := ColorRect.new()
@@ -695,7 +755,8 @@ func _build_friends_sheet() -> void:
 	_friends_panel.visible = false
 
 
-## More: rules and help, your account (guest or linked) and the server.
+## More: rules and help, feedback to the team, your account (guest or
+## linked) and the server.
 func _build_more_sheet() -> void:
 	var sheet := _sheet(UiTheme.VIOLET, "More")
 	_more_sheet = sheet["root"]
@@ -705,6 +766,11 @@ func _build_more_sheet() -> void:
 		_more_sheet.visible = false
 		_on_help())
 	body.add_child(rules)
+	var feedback := UiTheme.button("Send feedback or report a bug", _px(14), _px(48))
+	feedback.pressed.connect(func() -> void:
+		_more_sheet.visible = false
+		_open_feedback_sheet())
+	body.add_child(feedback)
 
 	# Account row: guest or linked providers, with link buttons where a
 	# token provider exists (iOS / Android with the plugin installed).
@@ -752,6 +818,21 @@ func _build_more_sheet() -> void:
 	body.add_child(_close_button(_more_sheet))
 
 
+## Feedback to the team (FeedbackPanel), from More.
+func _build_feedback_sheet() -> void:
+	var sheet := _sheet(UiTheme.VIOLET, "Send feedback")
+	_feedback_sheet = sheet["root"]
+	_feedback_panel = FeedbackPanel.new()
+	_feedback_panel.s = _s
+	_feedback_panel.closed.connect(func() -> void: _feedback_sheet.visible = false)
+	sheet["body"].add_child(_feedback_panel)
+
+
+func _open_feedback_sheet() -> void:
+	_feedback_panel.reset_view()
+	_feedback_sheet.visible = true
+
+
 ## Lifts the lobby so a focused text field stays above the on-screen
 ## keyboard (phones report its height; desktops report 0).
 func _process(_delta: float) -> void:
@@ -760,15 +841,30 @@ func _process(_delta: float) -> void:
 	# The name step sizes its card to the room the keyboard leaves.
 	_name_prompt.keyboard_height = kb
 	var focus := get_viewport().gui_get_focus_owner()
-	if kb > 0 and focus is LineEdit and is_ancestor_of(focus):
+	if kb > 0 and (focus is LineEdit or focus is TextEdit) and is_ancestor_of(focus):
 		var keyboard_top := get_viewport_rect().size.y - kb
 		# A field may name a control under it that must stay in view with it
 		# (the name step's error line and its Save button).
 		var keep: Control = focus.get_meta(NamePrompt.KEEP_IN_VIEW, focus)
 		var field_bottom := keep.get_global_rect().end.y - position.y + _px(12)
 		lift = maxf(0.0, field_bottom - keyboard_top)
+		# Never past the top: a sheet's title stays below the status bar.
+		var sheet := _sheet_of(focus)
+		if sheet != null:
+			lift = minf(lift, maxf(0.0, sheet.get_global_rect().position.y - position.y - _insets.x - _px(8)))
+	_feedback_panel.compact = kb > 0 and focus != null and _feedback_panel.is_ancestor_of(focus)
 	if absf(position.y + lift) > 0.5:
 		position.y = -lift
+
+
+## The sheet made by _sheet() a control sits in, or null.
+func _sheet_of(c: Control) -> Control:
+	var n: Node = c
+	while n != null and n != self:
+		if n.has_meta(LOBBY_SHEET):
+			return n as Control
+		n = n.get_parent()
+	return null
 
 
 ## Height of the on-screen keyboard in canvas units; 0 when it is down.
@@ -921,7 +1017,20 @@ func _on_connect_pressed() -> void:
 	_host_edit.text = Net.server_address()
 	Net.save_settings()
 	_status.text = "Connecting to %s…" % Net.server_address()
-	await Net.connect_preferred()
+	if Net.is_reconnecting():
+		# WHY: a second sign-in would race the one in the background; that
+		# one moves to the new address and tries now instead.
+		Net.reconnect_now(true)
+		return
+	var ok := await Net.connect_preferred()
+	if not ok and Net.last_refused:
+		_status.text = Net.SIGN_IN_REFUSED_TEXT
+	elif not ok:
+		# WHY: a first sign-in that failed for want of a network (or a
+		# server still waking up) keeps trying on its own, like a dropped
+		# connection. A refusal keeps its reason on screen instead.
+		_status.text = "Connecting to %s…" % Net.server_address()
+		Net.keep_trying()
 
 
 func _on_connected() -> void:
@@ -1195,6 +1304,16 @@ func _on_failed(reason: String) -> void:
 	_set_online_buttons(false)
 
 
+## Quiet reconnects kept failing: say so, and hold the online buttons until
+## the connection is back (the connected signal re-enables them).
+func _on_offline_changed(is_offline: bool) -> void:
+	if not is_offline:
+		return
+	_connected = false
+	_status.text = OFFLINE_TEXT
+	_set_online_buttons(false)
+
+
 func _on_quick_play() -> void:
 	# Remote Config can send a brand-new player to the tutorial first (TODO-local B2).
 	if RemoteConfig.tutorial_auto_route and _games_played == 0:
@@ -1205,7 +1324,8 @@ func _on_quick_play() -> void:
 	_in_lobby = await Net.quick_play()
 
 
-func _on_play_bots() -> void:
+func _on_play_bots(count: int) -> void:
+	_bots_sheet.visible = false
 	# Leave a lobby we are waiting in first, as for an invite below.
 	if not Net.match_id.is_empty():
 		await Net.leave_match()
@@ -1213,7 +1333,7 @@ func _on_play_bots() -> void:
 		_room_code = ""
 		_friends_panel.room_code = ""
 	_status.text = "Starting a game against bots…"
-	_in_lobby = await Net.play_bots()
+	_in_lobby = await Net.play_bots(count)
 
 
 func _on_help() -> void:
@@ -1311,5 +1431,5 @@ func _on_leave_room() -> void:
 	_ready_button.disabled = false
 	_start_now_button.visible = false
 	_start_now_button.disabled = false
-	_status.text = _connected_text() if _connected else "Not connected"
+	_status.text = _connected_text() if _connected else (OFFLINE_TEXT if Net.offline else "Not connected")
 	_show_room_box(false)

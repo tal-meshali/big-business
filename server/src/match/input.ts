@@ -34,7 +34,7 @@ export function refuse(problem: string | null | undefined): void {
 
 /** Rejects with `message` unless `value` is present, and narrows it. */
 export function required<T>(value: T | null | undefined, message: string): asserts value is T {
-  if (value === null || value === undefined) reject(message);
+  refuse(value === null || value === undefined ? message : '');
 }
 
 export function isClientError(e: unknown): boolean {

@@ -7,10 +7,14 @@ import { guarded } from './input';
 import { rpcFounderState, rpcReportCompanies, rpcSaveCompany, rpcSetCompaniesActive, rpcUploadCompanyLogo } from './rpc_founder';
 import { rpcCompanyQueue, rpcModerateCompanies } from './rpc_founder_moderation';
 
-export const guardedFounderState: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcFounderState, ctx, logger, nk, payload);
-export const guardedSaveCompany: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcSaveCompany, ctx, logger, nk, payload);
-export const guardedUploadCompanyLogo: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcUploadCompanyLogo, ctx, logger, nk, payload);
-export const guardedSetCompaniesActive: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcSetCompaniesActive, ctx, logger, nk, payload);
-export const guardedReportCompanies: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcReportCompanies, ctx, logger, nk, payload);
-export const guardedCompanyQueue: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcCompanyQueue, ctx, logger, nk, payload);
-export const guardedModerateCompanies: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcModerateCompanies, ctx, logger, nk, payload);
+function run(fn: nkruntime.RpcFunction, ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string | void {
+  return guarded(fn, ctx, logger, nk, payload);
+}
+
+export const guardedFounderState: nkruntime.RpcFunction = (ctx, logger, nk, payload) => run(rpcFounderState, ctx, logger, nk, payload);
+export const guardedSaveCompany: nkruntime.RpcFunction = (ctx, logger, nk, payload) => run(rpcSaveCompany, ctx, logger, nk, payload);
+export const guardedUploadCompanyLogo: nkruntime.RpcFunction = (ctx, logger, nk, payload) => run(rpcUploadCompanyLogo, ctx, logger, nk, payload);
+export const guardedSetCompaniesActive: nkruntime.RpcFunction = (ctx, logger, nk, payload) => run(rpcSetCompaniesActive, ctx, logger, nk, payload);
+export const guardedReportCompanies: nkruntime.RpcFunction = (ctx, logger, nk, payload) => run(rpcReportCompanies, ctx, logger, nk, payload);
+export const guardedCompanyQueue: nkruntime.RpcFunction = (ctx, logger, nk, payload) => run(rpcCompanyQueue, ctx, logger, nk, payload);
+export const guardedModerateCompanies: nkruntime.RpcFunction = (ctx, logger, nk, payload) => run(rpcModerateCompanies, ctx, logger, nk, payload);

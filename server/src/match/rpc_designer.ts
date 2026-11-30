@@ -125,7 +125,8 @@ export const rpcUploadCardArt: nkruntime.RpcFunction = (ctx, logger, nk, payload
   if (blocker) reject(BLOCKER_TEXT[blocker] || 'not allowed');
   const slot = readSlot(req, deckSlots(nk, userId));
   const part = readPart(req);
-  const { hash, status } = storeArt(nk, logger, ctx.env, userId, part, req['image'], now);
+  const { hash, status, problem } = storeArt(nk, logger, ctx.env, userId, part, req['image'], now);
+  if (problem) reject(problem);
 
   const decks = readDecks(nk, userId);
   try {

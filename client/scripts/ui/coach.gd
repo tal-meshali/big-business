@@ -42,7 +42,7 @@ const STEPS := [
 		"id": "bot_paid",
 		"spot": "market",
 		"title": "Drawing costs coins",
-		"body": "%s drew from the supply and paid 1 coin onto every share in the Market.\n\nThose coins stay on the shares. Whoever takes a share from the Market collects its coins.",
+		"body": "%s drew from the supply and paid 1 coin onto every share in the Market, except companies whose regulator token they hold.\n\nThose coins stay on the shares. Whoever takes a share from the Market collects its coins.",
 	},
 	{
 		"id": "take_with_coins",

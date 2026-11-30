@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { readOwned, syncOwned } from './purchases';
+import { rpcGrantUnlock } from './rpc_store';
+import { ALICE, BOB, call, fakeNk, logger, serverCtx, userCtx } from './test_support';
+
+function named(nk: nkruntime.Nakama, users: { [name: string]: string }) {
+  (nk as unknown as { usersGetUsername: (n: string[]) => unknown[] }).usersGetUsername = (names) =>
+    names.filter((n) => n in users).map((n) => ({ userId: users[n], username: n }));
+}
+
+describe('grant_unlock', () => {
+  it('gives an account Founder without a purchase, by name or id', () => {
+    const { nk } = fakeNk();
+    named(nk, { Tal: ALICE });
+    expect(readOwned(nk, ALICE).owned).toEqual([]);
+    expect(call(rpcGrantUnlock, serverCtx, nk, { username: 'Tal', id: 'founder' })).toEqual({ userId: ALICE, username: 'Tal', owned: ['founder'] });
+    expect(readOwned(nk, ALICE).owned).toEqual(['founder']);
+    call(rpcGrantUnlock, serverCtx, nk, { userId: BOB, id: 'designer' });
+    expect(readOwned(nk, BOB).owned).toEqual(['designer']);
+  });
+
+  it('is for the operator only and checks what it is given', () => {
+    const { nk } = fakeNk();
+    named(nk, { Tal: ALICE });
+    expect(() => call(rpcGrantUnlock, userCtx(ALICE), nk, { userId: ALICE, id: 'founder' })).toThrow('forbidden');
+    expect(() => call(rpcGrantUnlock, serverCtx, nk, { username: 'Nobody', id: 'founder' })).toThrow('no player with that name');
+    expect(() => call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'gold' })).toThrow('unknown id');
+    expect(() => call(rpcGrantUnlock, serverCtx, nk, { userId: 'x', id: 'founder' })).toThrow('invalid user');
+  });
+
+  it('survives a RevenueCat sync, and revoking never takes a purchase away', () => {
+    const bought = { subscriber: { entitlements: { designer: { expires_date: null } } } };
+    const { nk } = fakeNk(bought);
+    call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'founder' });
+    const env = { REVENUECAT_API_KEY: 'sk_test' };
+    expect(syncOwned(nk, logger, env, ALICE).owned.sort()).toEqual(['designer', 'founder']);
+    expect(readOwned(nk, ALICE).owned.sort()).toEqual(['designer', 'founder']);
+    expect(call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'designer', revoke: true }).owned.sort()).toEqual(['designer', 'founder']);
+    expect(call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'founder', revoke: true }).owned).toEqual(['designer']);
+  });
+});

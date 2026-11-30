@@ -43,6 +43,14 @@ const BADGE := Color("#FF3B55")
 const LILAC := Color("#B7AEE6")
 const OUTLINE := Color("#1A1238")
 const DISABLED := Color("#8E8AA8")
+## Capital coins (CapitalChip): copper for bronze capital, a deeper gold
+## for the coin's shaded edge, and the dark rims both are minted with.
+const COPPER_PALE := Color("#FFE7C4")
+const COPPER := Color("#C7742E")
+const COPPER_DEEP := Color("#7A3E10")
+const COPPER_RIM := Color("#3A1A00")
+const COIN_GOLD_DEEP := Color("#C77A00")
+const COIN_GOLD_RIM := Color("#6B3A00")
 ## Text on the dark rooms, bars and panels: warm cream to read, lilac for
 ## the quieter line under it. WHY: grey text on purple looks washed out;
 ## both tints come from the palette instead.
@@ -67,12 +75,17 @@ const TYPE_CAPTION := 11.0
 static var _cached: Theme = null
 static var _night: Theme = null
 static var _fonts: Dictionary = {}
+static var _reduce := false
+static var _reduce_checked_ms := -1
 static var _icons: Dictionary = {}
 ## Design points to px, as last worked out by `layout_scale`.
 static var _scale := 1.85
 ## Set to a Vector2(top, bottom) to stand in for a phone's safe-area
 ## insets off-device (the screenshot scripts use it); null on real runs.
 static var insets_override = null
+## Set to a Rect2 (canvas units) to stand in for the camera cut-out at the
+## top of the screen off-device; null on real runs.
+static var cutout_override = null
 
 
 static func get_theme() -> Theme:
@@ -118,6 +131,21 @@ static func get_theme() -> Theme:
 	t.set_color("caret_color", "LineEdit", GOLD)
 	t.set_color("selection_color", "LineEdit", Color(VIOLET, 0.7))
 	t.set_font_size("font_size", "LineEdit", 24)
+	# Longer text (feedback) uses the same well as a one-line field.
+	var area := edit.duplicate()
+	area.content_margin_top = 10
+	area.content_margin_bottom = 10
+	t.set_stylebox("normal", "TextEdit", area)
+	var area_focus := edit_focus.duplicate()
+	area_focus.content_margin_top = 10
+	area_focus.content_margin_bottom = 10
+	t.set_stylebox("focus", "TextEdit", area_focus)
+	t.set_stylebox("read_only", "TextEdit", area)
+	t.set_color("font_color", "TextEdit", TEXT)
+	t.set_color("font_placeholder_color", "TextEdit", Color(TEXT_SOFT, 0.8))
+	t.set_color("caret_color", "TextEdit", GOLD)
+	t.set_color("selection_color", "TextEdit", Color(VIOLET, 0.7))
+	t.set_color("background_color", "TextEdit", Color(0, 0, 0, 0))
 
 	t.set_color("font_color", "Label", Companies.INK)
 	t.set_font_size("font_size", "Label", 19)
@@ -322,6 +350,44 @@ static func safe_insets(ci: CanvasItem) -> Vector2:
 	return Vector2(top, bottom)
 
 
+## The camera cut-out at the top of the screen (Dynamic Island, notch or
+## punch hole), in canvas units; an empty Rect2 when there is none.
+## WHY a model table on iOS: iOS reports only the safe area, not the
+## cut-out's shape. A top inset of 51 pt or more means a Dynamic Island
+## (126 x 37 pt, 11 pt from the top), less means a notch: 162 pt wide on the
+## iPhone 13 and 14 lines and the 16e, about 210 pt on the X to 12 lines.
+## Android reports its cut-outs itself.
+static func top_cutout(ci: CanvasItem) -> Rect2:
+	if cutout_override != null:
+		return cutout_override
+	if not OS.has_feature("mobile"):
+		return Rect2()
+	var win := ci.get_window()
+	if win == null or win.size.y <= 0:
+		return Rect2()
+	var k := ci.get_viewport_rect().size.y / float(win.size.y)
+	var top := safe_insets(ci).x
+	if top <= 0.0:
+		return Rect2()
+	if OS.get_name() == "Android":
+		var hole := Rect2()
+		for r: Rect2 in DisplayServer.get_display_cutouts():
+			var c := Rect2((r.position - Vector2(win.position)) * k, r.size * k)
+			if c.position.y < top:
+				hole = c if hole.has_area() == false else hole.merge(c)
+		return hole
+	if OS.get_name() != "iOS":
+		return Rect2()
+	var pt := maxf(1.0, DisplayServer.screen_get_scale()) * k
+	var width := ci.get_viewport_rect().size.x
+	if top / pt >= 51.0:
+		return Rect2((width - 126.0 * pt) / 2.0, 11.0 * pt, 126.0 * pt, 37.0 * pt)
+	var model := OS.get_model_name()
+	var narrow := model.begins_with("iPhone14,") or model == "iPhone17,5"
+	var w := (162.0 if narrow else 210.0) * pt
+	return Rect2((width - w) / 2.0, 0.0, w, 32.0 * pt)
+
+
 static func layout_scale(viewport: Vector2) -> float:
 	if viewport.x < 200 or viewport.y < 200:
 		viewport = Vector2(720, 1280)
@@ -400,6 +466,19 @@ static func _button_text(t: Theme, type: String, color: Color, outline_color: Co
 	t.set_color("font_disabled_color", type, Color(color, 0.7))
 	t.set_color("font_outline_color", type, outline_color)
 	t.set_constant("outline_size", type, 6)
+
+
+## True when the player asked the system for less motion. Animations then
+## drop movement and scale but keep fades and colour changes.
+## WHY cached for a couple of seconds: seats redraw every frame, and on a
+## phone the query goes through the platform each time.
+static func reduce_motion() -> bool:
+	var now := Time.get_ticks_msec()
+	if _reduce_checked_ms < 0 or now - _reduce_checked_ms > 2000:
+		# WHY == 1: it returns -1 when the platform cannot tell.
+		_reduce = DisplayServer.accessibility_should_reduce_animation() == 1
+		_reduce_checked_ms = now
+	return _reduce
 
 
 ## A squash on press and a springy release, so every tap feels physical.

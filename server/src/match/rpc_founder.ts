@@ -10,7 +10,7 @@ import { LOGO_PART, LOGO_TEMPLATE, STRIKES_TO_BAN, uploadBlocker, type ArtStatus
 import { readArt, readStanding } from './designer_store';
 import { clashWith, cleanName, effective, COLORS, COMPANY_SLOTS, emptyRow, LOGOS, nameProblem, normalizeCompany, pictureHashes, setCompany, type Company, type CompaniesRow } from './founder';
 import { enqueueCompanies, ownsFounder, readCompanies, writeCompanies } from './founder_store';
-import { isUserId, MATCH_ID_MAX, parseBody, readString, refuse, required, requireUser, type Body } from './input';
+import { isUserId, MATCH_ID_MAX, parseBody, readString, refuse, required, requireUser } from './input';
 import { checkRate } from './ratelimit';
 import { BLOCKER_TEXT } from './rpc_designer';
 import { readRemoteConfig } from './rpc_config';
@@ -27,7 +27,7 @@ function editBlocker(nk: nkruntime.Nakama, userId: string): string {
 }
 
 /** The company index in `req`, or -1 when it is not one. */
-function companyIndex(req: Body): number {
+function companyIndex(req: { [key: string]: unknown }): number {
   const v = req['company'];
   return typeof v === 'number' && Math.floor(v) === v && v >= 0 && v < COMPANY_SLOTS ? v : -1;
 }
@@ -35,6 +35,17 @@ function companyIndex(req: Body): number {
 function productId(): string {
   for (const u of UNLOCKS) if (u.id === FOUNDER) return u.productId;
   return '';
+}
+
+/**
+ * The player calling, and the request body. With `rate`, the call also
+ * counts against that rate limit.
+ */
+function playerCall(ctx: nkruntime.Context, nk: nkruntime.Nakama, payload: string, rate: Parameters<typeof checkRate>[2] | '', maxChars?: number): { userId: string; req: { [key: string]: unknown } } {
+  const userId = requireUser(ctx);
+  const req = parseBody(payload, maxChars);
+  if (rate) checkRate(nk, userId, rate, Date.now());
+  return { userId, req };
 }
 
 /** Writes the row; a row changed since it was read refuses as 'try again'. */
@@ -81,10 +92,8 @@ export const rpcFounderState: nkruntime.RpcFunction = (ctx, logger, nk, payload)
  */
 export const rpcSaveCompany: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   void logger;
-  const userId = requireUser(ctx);
+  const { userId, req } = playerCall(ctx, nk, payload, 'save_company');
   refuse(editBlocker(nk, userId));
-  const req = parseBody(payload);
-  checkRate(nk, userId, 'save_company', Date.now());
   const i = companyIndex(req);
   refuse(i < 0 ? 'invalid company' : '');
   const current = readCompanies(nk, userId);
@@ -114,17 +123,16 @@ export const rpcSaveCompany: nkruntime.RpcFunction = (ctx, logger, nk, payload) 
  * Returns {hash, status}.
  */
 export const rpcUploadCompanyLogo: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
-  const userId = requireUser(ctx);
+  const { userId, req } = playerCall(ctx, nk, payload, 'upload_company_logo', UPLOAD_MAX_CHARS);
   refuse(readRemoteConfig(nk).companiesEnabled ? '' : 'Custom companies are switched off');
-  const req = parseBody(payload, UPLOAD_MAX_CHARS);
   const now = Date.now();
-  checkRate(nk, userId, 'upload_company_logo', now);
   const blocker = uploadBlocker(ownsFounder(nk, userId), readStanding(nk, userId).standing);
   refuse(blocker === 'not_owned' ? NOT_OWNED : blocker ? BLOCKER_TEXT[blocker] || 'not allowed' : '');
   const i = companyIndex(req);
   refuse(i < 0 ? 'invalid company' : '');
   required(readCompanies(nk, userId).row.companies[i], 'save the company first');
-  const { hash, status } = storeArt(nk, logger, ctx.env, userId, LOGO_PART, req['image'], now);
+  const { hash, status, problem } = storeArt(nk, logger, ctx.env, userId, LOGO_PART, req['image'], now);
+  refuse(problem);
   const current = readCompanies(nk, userId);
   const prev = current.row.companies[i];
   required(prev, 'save the company first');
@@ -135,8 +143,8 @@ export const rpcUploadCompanyLogo: nkruntime.RpcFunction = (ctx, logger, nk, pay
 /** RPC set_companies_active {on}: show the companies in the private rooms this player hosts. */
 export const rpcSetCompaniesActive: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   void logger;
-  const userId = requireUser(ctx);
-  const on = parseBody(payload)['on'] === true;
+  const { userId, req } = playerCall(ctx, nk, payload, '');
+  const on = req['on'] === true;
   if (on) refuse(editBlocker(nk, userId));
   const current = readCompanies(nk, userId);
   saveRow(nk, userId, { companies: current.row.companies, active: on }, current.version);
@@ -149,13 +157,11 @@ export const rpcSetCompaniesActive: nkruntime.RpcFunction = (ctx, logger, nk, pa
  * like any custom art.
  */
 export const rpcReportCompanies: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
-  const reporter = requireUser(ctx);
-  const req = parseBody(payload);
+  const { userId: reporter, req } = playerCall(ctx, nk, payload, 'report_companies');
   const owner = req['userId'];
   refuse(!isUserId(owner) || owner === reporter ? 'invalid user' : '');
   const matchId = readString(req, 'matchId', MATCH_ID_MAX);
   const now = Date.now();
-  checkRate(nk, reporter, 'report_companies', now);
   const row = readCompanies(nk, owner as string).row;
   const names = row.companies.filter((c): c is Company => c !== null).map((c) => c.name);
   // Only names other players can see: switched on and still unlocked.

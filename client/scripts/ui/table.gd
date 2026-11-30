@@ -4,15 +4,17 @@ extends Control
 ##
 ## Layout, after the "3D table" design (sizes in design points, see
 ## UiTheme.layout_scale):
-##   top bar      brand, whose turn it is, timer pill, Leave / Forfeit
+##   top bar      row hugging the screen's top edge: logo, timer pill,
+##                Leave / Forfeit
 ##   plates       opponents around the far side of the felt
 ##   felt         tilted table (TableBoard): Supply, the Market, your Portfolio,
 ##                and each opponent's hand and kept shares
 ##   hand         your 3-4 cards standing at the near edge of the felt
 ##   bottom bar   you (capital, holdings), emotes, rules, prompt and buttons
 ##
-## Where the words go: the top bar only names the state in a few words
-## ("Your turn", "Bo's turn"); sentences go where there is room for them,
+## Where the words go: the top bar holds no words (whose turn it is shows on
+## the gold plate and the timer pill's gold rim; a lost connection dims the
+## table under a Reconnecting panel); sentences go where there is room for them,
 ## the prompt in the bottom bar (what to do, what the others just did) or
 ## a notice under the top bar (anything that happened once: an error, a
 ## mute, a forfeit).
@@ -56,14 +58,33 @@ const PLATE_SLOTS := [
 const PLATE_H := 66.0
 ## Shares in one Market row before a second row starts.
 const MARKET_PER_ROW := 5
-## Highest place for the notice pill (dp from the top): the logo's foot.
-const NOTICE_TOP := 46.0
-## The top bar's row (dp from the top, and its height).
+## The top bar's row (dp from the top on phones without a notch, and its
+## height), and the room under the row.
 const TOP_BAR_Y := 8.0
 const TOP_BAR_H := 48.0
+const TOP_BAR_PAD := 4.0
+## Room from the screen's side for the top bar beside a cut-out, dp (the
+## phone's rounded corners), and its least scale there.
+const CUTOUT_EDGE := 20.0
+const CUTOUT_MIN_SCALE := 0.75
+## Room between the top bar's row and the highest seat plate, dp.
+const PLATE_GAP := 6.0
+## Least room between two plates that stand above one another, dp, when
+## the plates close up under the top bar.
+const PLATE_MIN_GAP := 6.0
+## The plates close up towards the felt by at most this much (their
+## distance from the felt's centre times this).
+const PLATE_KY_FLOOR := 0.85
+## Plates this low (design y) stand beside the Market and never close up,
+## or they would cover its outer shares.
+const PLATE_FIXED_Y := 250.0
+## Width of a narrow plate (no "capital" word), dp.
+const PLATE_W_NARROW := 118
 
 var view: Dictionary = {}
 var _my_seat: int = -1
+## Set by Play again: the next view starts a game, not a capital change.
+var _reset_capital_on_view := false
 var _step_seconds: float = 30.0
 ## Design points to px for this screen.
 var _s: float = 1.85
@@ -72,7 +93,6 @@ var _hand_scale: float = 1.5
 # Widgets
 var _room: TextureRect
 var _board: TableBoard
-var _status: Label
 var _timer_label: Label
 var _timer_pill: PanelContainer
 var _timer_tween: Tween
@@ -103,6 +123,16 @@ var _result_panel: PanelContainer
 var _result_backdrop: ColorRect
 var _result_rows: VBoxContainer
 var _result_label: Label
+var _result_away: Label
+var _result_again: Button
+var _result_leave: Button
+var _result_continue: Button
+## What the game paid you, shown after the standings (see EarningsReport).
+var _earnings_report: EarningsReport
+var _report_open := false
+## True from a tap on Play again or Leave until the match is left, so a
+## second tap cannot start a second game.
+var _leaving := false
 
 var _selected_card: int = -1
 var _pending_events: Array = []
@@ -116,6 +146,10 @@ var _seat_menu: PopupMenu
 var _seat_menu_target: int = -1
 var _reconnect_overlay: ColorRect
 var _reconnect_label: Label
+var _reconnect_leave: Button
+var _reconnect_title: Label
+var _reconnect_text := ""
+var _reconnect_dead := false
 var sfx: Sfx
 ## Tutorial: the coached move for this view ({} = anything legal).
 var _restriction: Dictionary = {}
@@ -123,9 +157,21 @@ var _glow: Panel
 var _last_tick := -1
 var _announced_turn := -1
 var _leave_button: Button
-## The top bar (brand, status, timer, Leave); lifted over the get-ready shade.
-var _top_bar: HBoxContainer
+## The top bar (brand; timer and Leave); lifted over the get-ready shade.
+var _top_bar: Control
+var _top_left: HBoxContainer
+var _top_right: HBoxContainer
+## The camera cut-out at the top (UiTheme.top_cutout), canvas units.
+var _cutout := Rect2()
+var _beside_cutout := false
+var _bar_foot := 0.0
 var _top_bar_home := 0
+var _was_mine := false
+## How far the plates close up towards the felt on a short screen (1 = as
+## designed); set by _layout.
+var _plate_ky := 1.0
+## The plate slots in use, as _layout fitted them for this screen.
+var _slots: Array = []
 var _forfeit_overlay: ColorRect
 var _ready_overlay: ColorRect
 var _ready_seats: Label
@@ -139,6 +185,12 @@ var _peek_layer: Control
 var _peek: CardView = null
 ## The Market's share ids, in order, as the animation reaches each event.
 var _market_ids: Array = []
+## Regulator token holders as last drawn, kept current through the events
+## being played (see `_paid_market_ids`).
+var _shown_tokens: Array = []
+## Companies of shares sold to the Market in the batch being played, by card
+## id (they have no card view until the next render).
+var _sold_companies: Dictionary = {}
 ## What the other players did last, shown in the prompt while you wait.
 var _action_note := ""
 ## Where each opponent's kept shares lie on the felt (dp), by seat.
@@ -160,6 +212,7 @@ func _ready() -> void:
 	Net.reconnected.connect(_on_reconnected)
 	Net.player_forfeited.connect(_on_player_forfeited)
 	Net.custom_deck_changed.connect(_on_room_look)
+	Net.earnings_received.connect(func(_e: Dictionary) -> void: _sync_result_buttons())
 	get_viewport().size_changed.connect(_on_resized)
 	# The lobby opened this scene on the game's first view; render it now.
 	if not Net.last_view.is_empty():
@@ -272,34 +325,164 @@ func _build_layout() -> void:
 	_layout()
 
 
-## Brand, whose turn it is, the step timer and Leave (Forfeit in a live game).
+## Top of the top bar's row, px, when it sits under the safe area: right at
+## the safe area's edge on a phone with a notch or Dynamic Island, TOP_BAR_Y
+## below the screen's edge elsewhere. Beside a cut-out, see _place_top_bar.
+func _top_bar_y() -> float:
+	return maxf(float(_px(TOP_BAR_Y)), _insets.x)
+
+
+## Foot of the top bar, px: everything else on the table starts here.
+func _top_bar_bottom() -> float:
+	return _bar_foot
+
+
+## Puts the logo and the timer and Forfeit beside the camera cut-out (the
+## Dynamic Island, a notch, a punch hole) when they fit there at
+## CUTOUT_MIN_SCALE or more, in the strip the safe area leaves above the
+## table; otherwise in a row under the safe area. Sets _bar_foot.
+## WHY: that strip was empty, and the row under it pushed the seats down
+## (Tal's call, 2026-11-27).
+func _place_top_bar() -> void:
+	var width := get_viewport_rect().size.x
+	var row_h := float(_px(TOP_BAR_H))
+	var lw := _top_left.get_combined_minimum_size().x
+	# WHY the widest the right side gets (timer shown, "Forfeit"), not its
+	# width now: the side must not jump between the two places mid-game.
+	var rw := _timer_pill.get_combined_minimum_size().x + _top_right.get_theme_constant("separation") + _leave_button.custom_minimum_size.x
+	var margin := float(_px(16))
+	var y := _top_bar_y()
+	var f := 1.0
+	_beside_cutout = false
+	if _cutout.has_area():
+		var edge := float(_px(CUTOUT_EDGE))
+		var gap := float(_px(8))
+		var fit := minf(1.0, minf((_cutout.position.x - gap - edge) / maxf(lw, 1.0), (width - edge - _cutout.end.x - gap) / maxf(rw, 1.0)))
+		if fit >= CUTOUT_MIN_SCALE:
+			_beside_cutout = true
+			f = fit
+			margin = edge
+			y = maxf(0.0, _cutout.get_center().y - row_h * f / 2.0)
+	_top_left.size = Vector2(lw, row_h)
+	_top_right.size = Vector2(rw, row_h)
+	for group: Control in [_top_left, _top_right]:
+		group.scale = Vector2.ONE * f
+		group.position.y = y
+	_top_left.position.x = margin
+	_top_right.position.x = width - margin - rw * f
+	_bar_foot = maxf(y + row_h * f, _insets.x if _beside_cutout else 0.0) + _px(TOP_BAR_PAD)
+
+
+## Highest place for the notice pill, px: just under the top bar.
+func _notice_top() -> float:
+	return _top_bar_bottom() + _px(4)
+
+
+## The plate slots for the opponents in the current view.
+func _current_slots() -> Array:
+	var n: int = (view.get("seats", []) as Array).size() - 1 if not view.is_empty() else 1
+	return PLATE_SLOTS[clampi(n, 1, PLATE_SLOTS.size()) - 1]
+
+
+## The design y (dp, felt centre at 400) of the highest plate in `slots`.
+static func _highest_slot_y(slots: Array) -> float:
+	var y := INF
+	for slot in slots:
+		y = minf(y, float(slot[2]))
+	return y
+
+
+## `slots` with every wide plate in the middle made as narrow as the others.
+static func _narrowed(slots: Array) -> Array:
+	var out := []
+	for slot in slots:
+		var copy: Array = slot.duplicate()
+		if String(copy[0]) == "C" and int(copy[3]) > PLATE_W_NARROW and slots.size() > 1:
+			copy[3] = PLATE_W_NARROW
+		out.append(copy)
+	return out
+
+
+## Left edge (px) of a plate in `slot` on a screen `screen_w` px wide.
+func _slot_x(slot: Array, screen_w: float) -> float:
+	var w: float = float(slot[3]) * _s
+	var x: float = float(slot[1]) * _s
+	match String(slot[0]):
+		"R":
+			x = screen_w - x - w
+		"C":
+			x = screen_w / 2.0 + x - w / 2.0
+	return x
+
+
+## How far the plates in `slots` may close up towards the felt (1 = as
+## designed): plates that stand above one another keep PLATE_MIN_GAP
+## between them, including above a plate that stays put (PLATE_FIXED_Y).
+func _plate_ky_min(slots: Array, screen_w: float) -> float:
+	var ky := PLATE_KY_FLOOR
+	for i in slots.size():
+		for j in range(i + 1, slots.size()):
+			var a: Array = slots[i]
+			var b: Array = slots[j]
+			var ax := _slot_x(a, screen_w)
+			var bx := _slot_x(b, screen_w)
+			if ax + float(a[3]) * _s <= bx or bx + float(b[3]) * _s <= ax:
+				continue
+			var ya := float(a[2])
+			var yb := float(b[2])
+			if ya > yb:
+				var t := ya
+				ya = yb
+				yb = t
+			if ya == yb or ya >= PLATE_FIXED_Y:
+				continue
+			# a (higher) closes up; b too unless it stands beside the Market.
+			var room := PLATE_H + PLATE_MIN_GAP
+			if yb >= PLATE_FIXED_Y:
+				ky = maxf(ky, (room + 400.0 - yb) / (400.0 - ya))
+			else:
+				ky = maxf(ky, room / (yb - ya))
+	return minf(ky, 1.0)
+
+
+## A plate's top (px) below the felt's centre for `slot`, as closed up by
+## _plate_ky. Plates as low as the Market stay where they are designed.
+func _plate_dy(slot: Array) -> float:
+	var y := float(slot[2])
+	return (y - 400.0) * _s * (1.0 if y >= PLATE_FIXED_Y else _plate_ky)
+
+
+## The top bar, on the room's own background with no words (Tal's call,
+## 2026-11-27): the logo on the left, the step timer and Leave (Forfeit in a
+## live game) on the right, beside the camera cut-out where they fit
+## (_place_top_bar). Whose turn it is shows on the gold plate.
 func _build_top_bar() -> void:
-	var top := HBoxContainer.new()
-	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	top.offset_left = _px(12)
-	top.offset_right = -_px(12)
-	top.offset_top = _px(TOP_BAR_Y) + _insets.x
-	top.custom_minimum_size = Vector2(0, _px(TOP_BAR_H))
-	top.add_theme_constant_override("separation", _px(10))
-	add_child(top)
-	_top_bar = top
-	_top_bar_home = top.get_index()
+	var holder := Control.new()
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(holder)
+	_top_bar = holder
+	_top_bar_home = holder.get_index()
+	# WHY two groups and not one row: beside a cut-out each side scales on
+	# its own, and a container would put the scale back to 1.
+	_top_left = HBoxContainer.new()
+	_top_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(_top_left)
+	_top_right = HBoxContainer.new()
+	_top_right.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_right.add_theme_constant_override("separation", _px(8))
+	_top_right.alignment = BoxContainer.ALIGNMENT_END
+	holder.add_child(_top_right)
+	var top := _top_right
 	var brand := LogoTitle.new()
 	brand.px = _px(17)
 	brand.tilt = 0.0
 	brand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(brand)
-	_status = UiTheme.title("Connecting…", _px(UiTheme.TYPE_HEADING))
-	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.max_lines_visible = 2
-	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	top.add_child(_status)
+	_top_left.add_child(brand)
 	# The step timer in a dark pill, like the streak in the lobby's HUD; it
 	# turns red and ticks while your own step runs out.
 	_timer_pill = PanelContainer.new()
-	var pill := UiTheme.ink_box(Color(UiTheme.NIGHT, 0.6), _px(15), maxi(2, _px(1.5)))
+	var pill := UiTheme.ink_box(UiTheme.NIGHT, _px(15), maxi(2, _px(1.5)))
 	pill.content_margin_left = _px(9)
 	pill.content_margin_right = _px(9)
 	pill.content_margin_top = _px(3)
@@ -319,6 +502,16 @@ func _build_top_bar() -> void:
 	_leave_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_leave_button.pressed.connect(_on_leave_pressed)
 	top.add_child(_leave_button)
+	# Leave is as wide as Forfeit, so the right side keeps its width.
+	_leave_button.text = "Forfeit"
+	var forfeit_w := _leave_button.get_combined_minimum_size().x
+	_leave_button.text = "Leave"
+	_leave_button.custom_minimum_size.x = forfeit_w
+	_cutout = UiTheme.top_cutout(self)
+	_place_top_bar()
+	# WHY: the timer shows and Leave turns into Forfeit after the build, and
+	# the right side must stay clear of the cut-out as it widens.
+	_top_right.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
 
 
 ## The cream bar at the bottom: you, then the prompt in ink, then the move
@@ -354,6 +547,8 @@ func _build_bottom_bar() -> void:
 	_me_view = SeatView.new()
 	_me_view.s = _s
 	_me_view.strip = true
+	# WHY: the strip draws its capital ink or cream to suit the bar.
+	_me_view.bar_color = style.bg_color
 	_me_view.avatar_color = SeatView.AVATARS[0]
 	_me_view.custom_minimum_size = Vector2(0, _px(36))
 	_me_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -416,13 +611,62 @@ func _build_result_panel() -> void:
 	# Who collected what, company by company, in the quieter second voice.
 	_result_label = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
 	result_box.add_child(_result_label)
+	# Why there is no earnings report: said once, plainly (see _render_result).
+	_result_away = UiTheme.body("You were away, so a bot finished this game for you. It paid no XP.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT)
+	_result_away.visible = false
+	result_box.add_child(_result_away)
 	var result_buttons := HBoxContainer.new()
 	result_buttons.add_theme_constant_override("separation", _px(8))
 	result_box.add_child(result_buttons)
-	_make_button(result_buttons, "Play again", _on_play_again, "primary").visible = true
-	var leave := _make_button(result_buttons, "Leave", _on_leave, "ghost")
-	leave.visible = true
-	leave.size_flags_horizontal = Control.SIZE_FILL
+	# With a receipt to show, the gold button leads on to the earnings
+	# report, which has its own Play again; otherwise (the tutorial, a
+	# watcher, a seat a bot finished) Play again is here. Leave is always
+	# one tap away.
+	_result_continue = _make_button(result_buttons, "Continue", _on_result_continue, "primary")
+	_result_again = _make_button(result_buttons, "Play again", _on_play_again, "primary")
+	_result_again.visible = true
+	_result_leave = _make_button(result_buttons, "Leave", _on_leave, "ghost")
+	_result_leave.visible = true
+	_result_leave.size_flags_horizontal = Control.SIZE_FILL
+	# The same width as the standings, so the sheet's edge holds at the swap.
+	_earnings_report = EarningsReport.new()
+	_earnings_report.setup()
+	_earnings_report.custom_minimum_size = Vector2(_result_panel.custom_minimum_size.x, 0)
+	_earnings_report.visible = false
+	_earnings_report.play_again.connect(_on_play_again)
+	_earnings_report.leave.connect(_on_leave)
+	center.add_child(_earnings_report)
+
+
+## True when the server sent a receipt for the game that just ended.
+func _has_earnings() -> bool:
+	return not Net.last_earnings.is_empty() and not Net.tutorial_mode and _my_seat >= 0
+
+
+func _sync_result_buttons() -> void:
+	if _result_continue == null:
+		return
+	var onward := _has_earnings()
+	_result_continue.visible = onward
+	_result_again.visible = not onward
+
+
+## Standings to earnings report: the sheet swaps in over a night shade.
+func _on_result_continue() -> void:
+	if not _has_earnings() or _report_open:
+		return
+	_report_open = true
+	_result_panel.visible = false
+	_earnings_report.show_report(Net.last_earnings)
+
+
+## Back to the standings for the next game's Dividend day.
+func _close_report() -> void:
+	_report_open = false
+	if _earnings_report != null:
+		_earnings_report.finish_motion()
+		_earnings_report.visible = false
+	_result_panel.visible = true
 
 
 func _on_resized() -> void:
@@ -433,16 +677,40 @@ func _on_resized() -> void:
 
 ## Places the felt, the plates and the hand for the current screen size.
 ## The felt's centre sits midway between the top bar and the bottom bar,
-## as on the design artboard.
+## as on the design artboard, unless the plates need it lower to clear the
+## top bar.
 func _layout() -> void:
 	if _board == null or _bar == null:
 		return
 	var screen := get_viewport_rect().size
 	if screen.x < 200:
 		screen = Vector2(720, 1280)
-	var top := 60.0 * _s + _insets.x
+	_place_top_bar()
+	var top := _top_bar_bottom()
 	var bar_top := screen.y - maxf(_bar.size.y, _bar.get_combined_minimum_size().y)
-	_board.origin = Vector2(screen.x / 2.0, (top + bar_top) / 2.0 + 18.0 * _s)
+	var origin_y := (top + bar_top) / 2.0 + 18.0 * _s
+	# The highest plate stands clear under the top bar's row.
+	# WHY: safe-area insets (the notch or Dynamic Island) and the tall bar
+	# both take height from the artboard, and centring the felt between them
+	# pushed the top plates up under the logo, the turn and Forfeit. The
+	# plates first close up towards the felt (never onto each other), and
+	# only what is still missing moves the felt down, so your Portfolio
+	# keeps as much room above your hand as it can.
+	var slots := _current_slots()
+	var reach := (400.0 - _highest_slot_y(slots)) * _s
+	var clear_y := _top_bar_bottom() + _px(PLATE_GAP)
+	_plate_ky = 1.0
+	_slots = slots
+	var short := clear_y - (origin_y - reach)
+	if short > 0.0:
+		# A wide plate in the middle that would run into the plates beside
+		# it as they close up turns narrow (it loses only the word "capital").
+		var narrow := _narrowed(slots)
+		if _plate_ky_min(narrow, screen.x) < _plate_ky_min(slots, screen.x):
+			_slots = narrow
+		_plate_ky = maxf(_plate_ky_min(_slots, screen.x), 1.0 - short / reach)
+		origin_y = maxf(origin_y, clear_y + reach * _plate_ky)
+	_board.origin = Vector2(screen.x / 2.0, origin_y)
 	_board.queue_redraw()
 	var hand_h := CardView.H * _hand_scale + 40.0 * _s
 	_hand_layer.offset_bottom = bar_top - screen.y
@@ -450,28 +718,30 @@ func _layout() -> void:
 	_emote_bar.offset_bottom = bar_top - screen.y - _px(6)
 	# The notice stands in the strip between the top bar and the highest
 	# seat plate, which grows with the screen's height: centred in it, and
-	# never higher than the logo's foot.
-	# WHY the second case: safe-area insets (notched phones) and a tall
-	# prompt both push the plates up until no strip is left; the pill then
-	# lies on the top bar's own row, over the status words, instead of on
-	# the players' names.
-	var strip_top := _px(NOTICE_TOP + 4) + _insets.x
-	var plate_top := _board.origin.y + (float(PLATE_SLOTS[0][0][2]) - 400.0) * _s
-	var one_line := _px(UiTheme.TYPE_LABEL * 1.35 + 7)
-	if plate_top - strip_top >= one_line:
-		_notice_holder.offset_top = maxf(_px(NOTICE_TOP) + _insets.x, (strip_top + plate_top - one_line) / 2.0)
+	# never higher than just under the top bar. Where that strip has no room
+	# for two lines (notched phones, many players, a tall prompt) it stands
+	# over the felt just above your hand instead.
+	# WHY not on the top bar's row or the plates: the row holds the camera
+	# or is too narrow beside the timer, and the plates' names must stay in
+	# sight (a long notice wraps to two lines).
+	var strip_top := _notice_top()
+	var plate_top := _board.origin.y - reach * _plate_ky
+	var two_lines := _px(UiTheme.TYPE_LABEL * 1.35 * 2 + 7)
+	if plate_top - strip_top >= two_lines:
+		_notice_holder.offset_top = maxf(_notice_top(), (strip_top + plate_top - two_lines) / 2.0)
 	else:
-		_notice_holder.offset_top = _px(TOP_BAR_Y) + _insets.x + (_px(TOP_BAR_H) - one_line) / 2.0
+		_notice_holder.offset_top = screen.y + _hand_layer.offset_top - two_lines - _px(6)
 	# The get-ready content centres between the top bar and the bottom bar.
 	if _ready_center != null:
+		_ready_center.offset_top = _top_bar_bottom()
 		_ready_center.offset_bottom = bar_top - screen.y
 	_place_supply()
 
 
 ## The countdown before the first turn: a gold 3-2-1 over rays, who starts,
 ## then the seat order on a royal card. The shade covers the whole screen,
-## notch and home indicator included; the top bar is lifted above it while
-## it shows so Forfeit stays in reach.
+## home indicator included; the top bar is lifted above it while it
+## shows so Forfeit stays in reach.
 func _build_get_ready() -> void:
 	_ready_overlay = ColorRect.new()
 	_ready_overlay.color = Color(UiTheme.NIGHT, 0.82)
@@ -480,7 +750,7 @@ func _build_get_ready() -> void:
 	add_child(_ready_overlay)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.offset_top = _px(56) + _insets.x
+	center.offset_top = _top_bar_bottom()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ready_overlay.add_child(center)
 	_ready_center = center
@@ -565,7 +835,7 @@ func _build_notice() -> void:
 	var holder := CenterContainer.new()
 	_notice_holder = holder
 	holder.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	holder.offset_top = _px(NOTICE_TOP) + _insets.x
+	holder.offset_top = _notice_top()
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(holder)
 	_notice = PanelContainer.new()
@@ -689,7 +959,15 @@ func _build_social_layer() -> void:
 	deed["panel"].custom_minimum_size = Vector2(minf(get_viewport_rect().size.x - _px(48), _px(280)), 0)
 	_reconnect_label = UiTheme.body("", _px(UiTheme.TYPE_BODY))
 	_reconnect_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	deed["body"].add_child(_reconnect_label)
+	_reconnect_title = deed["title"]
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", _px(12))
+	deed["body"].add_child(stack)
+	stack.add_child(_reconnect_label)
+	# WHY a way out: in a game the reconnect does not give up on its own.
+	_reconnect_leave = UiTheme.button("Back to lobby", _px(15), _px(44), "ghost")
+	_reconnect_leave.pressed.connect(_on_reconnect_leave)
+	stack.add_child(_reconnect_leave)
 	rc.add_child(deed["panel"])
 
 
@@ -731,7 +1009,7 @@ func _show_bubble(seat: int, text: String, font_size: int = 0) -> void:
 	var sz := bubble.get_combined_minimum_size()
 	var at := _seat_anchor(seat) + Vector2(_px(12), -_px(16) - sz.y)
 	at.x = clampf(at.x, _px(6), get_viewport_rect().size.x - sz.x - _px(6))
-	at.y = maxf(at.y, _px(6) + _insets.x)
+	at.y = maxf(at.y, _top_bar_bottom() + _px(4))
 	bubble.global_position = at
 	# It grows out of the corner nearest the avatar it speaks for.
 	bubble.pivot_offset = Vector2(clampf(_seat_anchor(seat).x - at.x, 0.0, sz.x), sz.y)
@@ -789,24 +1067,69 @@ func _on_seat_menu(id: int) -> void:
 			_show_notice("%s blocked" % who)
 
 
-func _on_reconnecting(attempt: int) -> void:
-	# Above the get-ready shade and any panel that opened after it.
-	move_child(_reconnect_overlay, -1)
-	_reconnect_overlay.visible = true
-	_reconnect_label.text = "Connection lost. Trying again (%d/5)…" % attempt
+## The table dims under the Reconnecting panel while Net keeps trying; in
+## a game it tries until the network is back (Net._try_reconnect).
+## On the results the standings stay in view: there is no game to rejoin.
+func _on_reconnecting(_attempt: int) -> void:
+	# WHY the match check: a reconnect with no match to rejoin is the
+	# lobby's quiet one (tests open a table on views made up offline).
+	if view.get("phase") == "ended" or Net.match_id.is_empty():
+		return
+	_show_reconnect("Connection lost. Reconnecting", false)
 
 
 func _on_reconnected() -> void:
-	_reconnect_overlay.visible = false
-	if Net.match_id.is_empty():
-		_status.text = "Could not rejoin"
+	if Net.match_id.is_empty() and view.get("phase") != "ended":
+		_show_reconnect("Could not rejoin this game.", true)
+	else:
+		_reconnect_overlay.visible = false
 
 
-func _on_connection_failed(reason: String) -> void:
-	_reconnect_overlay.visible = false
-	_status.text = "Connection lost"
-	var why := reason.rstrip(".! ")
-	_prompt.text = "%s. Go back to the lobby to play again." % (why.substr(0, 1).to_upper() + why.substr(1))
+func _on_connection_failed(_reason: String) -> void:
+	# WHY: a failure while a reconnect runs is that reconnect's business;
+	# in a game it keeps trying until the network is back.
+	if Net.is_reconnecting() or view.get("phase") == "ended":
+		return
+	_show_reconnect("Could not reach the server.", true)
+
+
+## Shows the dimmed Reconnecting panel with `text`; `dead` when it will not
+## come back, which turns the way out into the main button.
+func _show_reconnect(text: String, dead: bool) -> void:
+	# Above the get-ready shade and any panel that opened after it.
+	move_child(_reconnect_overlay, -1)
+	_reconnect_overlay.visible = true
+	_reconnect_text = text
+	_reconnect_dead = dead
+	_reconnect_label.text = text if dead else text + "..."
+	_reconnect_title.text = "Connection lost" if dead else "Reconnecting"
+	# While it still tries, the way out is a small quiet button; once it
+	# cannot come back, it is the gold main action. Leaving a live game
+	# goes through the forfeit question, as from the top bar.
+	_reconnect_leave.text = "Leave game" if _can_forfeit() and not dead else "Back to lobby"
+	_reconnect_leave.theme_type_variation = "PrimaryButton" if dead else "GhostButton"
+	_reconnect_leave.add_theme_constant_override("outline_size", maxi(4, int(round(_px(15) * 0.3))) if dead else 0)
+	_reconnect_leave.size_flags_horizontal = Control.SIZE_FILL if dead else Control.SIZE_SHRINK_CENTER
+	_reconnect_leave.add_theme_font_size_override("font_size", _px(15) if dead else _px(13))
+
+
+## The dots after "Reconnecting" step while it tries, so a long wait does
+## not look frozen.
+func _step_reconnect_dots() -> void:
+	if not _reconnect_overlay.visible or _reconnect_dead:
+		return
+	var n := int(Time.get_ticks_msec() / 500) % 4
+	var text := _reconnect_text + ".".repeat(n)
+	if _reconnect_label.text != text:
+		_reconnect_label.text = text
+
+
+func _on_reconnect_leave() -> void:
+	if _can_forfeit() and not _reconnect_dead:
+		move_child(_forfeit_overlay, -1)
+		_forfeit_overlay.visible = true
+	else:
+		_on_leave()
 
 
 ## A move or dialog button, hidden until a step shows it.
@@ -904,6 +1227,9 @@ func _on_cancel_pressed() -> void:
 
 
 func _on_leave() -> void:
+	if _leaving:
+		return
+	_leaving = true
 	await Net.leave_match()
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
@@ -922,6 +1248,9 @@ func _on_leave_pressed() -> void:
 
 func _on_forfeit_confirmed() -> void:
 	_forfeit_overlay.visible = false
+	if _leaving:
+		return
+	_leaving = true
 	await Net.forfeit()
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
@@ -935,7 +1264,11 @@ func _on_player_forfeited(seat: int) -> void:
 
 
 func _on_play_again() -> void:
+	if _leaving:
+		return
+	_leaving = true
 	await Net.leave_match()
+	_leaving = false
 	# WHY: the next game reuses this scene; a tutorial coach left attached
 	# would keep restricting moves and showing cards in a timed real game.
 	if coach != null:
@@ -945,8 +1278,14 @@ func _on_play_again() -> void:
 	_turns_announced = 0
 	# A new game starts with the usual two-line prompt again.
 	_prompt.custom_minimum_size.y = maxf(_px(38), _prompt_height(2))
-	_status.text = "Finding a new game…"
 	_result_backdrop.visible = false
+	_close_report()
+	# The new game's capital is not a change to pop. WHY on the next view
+	# too: a re-render of the old view meanwhile (a resize) would remember
+	# the old counts again.
+	_reset_capital_on_view = true
+	for sv in _seat_views:
+		sv.reset_capital()
 	var ok: bool = await Net.quick_play()
 	if not ok:
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
@@ -973,6 +1312,10 @@ func _on_events(_seq: int, events: Array) -> void:
 
 
 func _on_view(v: Dictionary) -> void:
+	if _reset_capital_on_view:
+		_reset_capital_on_view = false
+		for sv in _seat_views:
+			sv.reset_capital()
 	_last_view = view
 	view = v
 	_my_seat = int(v.get("you", -1)) if v.get("you") != null else -1
@@ -985,12 +1328,15 @@ func _on_view(v: Dictionary) -> void:
 
 
 func _process(_delta: float) -> void:
+	_step_reconnect_dots()
 	if _ready_ends_msec > 0:
 		_update_countdown()
 	if view.is_empty():
 		return
 	var deadline := float(view.get("deadline", 0))
-	if deadline <= 0 or view.get("phase") == "ended" or _ready_overlay.visible:
+	# WHY the reconnect check: the deadline is stale while the connection is
+	# down, and its red pulse and ticks would play under the panel.
+	if deadline <= 0 or view.get("phase") == "ended" or _ready_overlay.visible or _reconnect_overlay.visible:
 		_timer_label.text = ""
 		_timer_pill.visible = false
 		_glow.visible = false
@@ -1110,8 +1456,16 @@ func _update_urgency(remaining: int) -> void:
 	if urgent != _was_urgent:
 		_was_urgent = urgent
 		var pill: StyleBoxFlat = _timer_pill.get_theme_stylebox("panel")
-		pill.bg_color = UiTheme.BADGE if urgent else Color(UiTheme.NIGHT, 0.6)
+		pill.bg_color = UiTheme.BADGE if urgent else UiTheme.NIGHT
 		_timer_label.add_theme_color_override("font_color", Color.WHITE if urgent else UiTheme.GOLD)
+	# On your own turn the pill wears a gold rim: with no turn words in the
+	# top bar, this is its sign that the move is yours.
+	var mine := _is_my_turn()
+	if mine != _was_mine:
+		_was_mine = mine
+		var rim: StyleBoxFlat = _timer_pill.get_theme_stylebox("panel")
+		rim.border_color = UiTheme.GOLD if mine else UiTheme.OUTLINE
+		rim.set_border_width_all(maxi(3, _px(2.5)) if mine else maxi(2, _px(1.5)))
 	if not urgent:
 		_last_tick = -1
 		return
@@ -1197,7 +1551,6 @@ func _render() -> void:
 		_forfeit_overlay.visible = false
 
 	_layout()
-	_render_status(phase, seats, active)
 	_render_seats(seats, active, phase)
 	_render_market(phase)
 	_render_portfolio(seats)
@@ -1281,20 +1634,6 @@ func _slam_banner(text: String, hint := "") -> void:
 	tw.chain().tween_callback(holder.queue_free)
 
 
-func _render_status(phase: String, seats: Array, active: int) -> void:
-	if phase == "ended":
-		_status.text = "Dividend day!"
-	elif _ready_ends_msec > 0:
-		_status.text = "Get ready"
-	elif _is_my_turn():
-		_status.text = "Your turn"
-	else:
-		# WHY only the name: the bar has room for a few words; what they
-		# are doing is spelled out in the prompt below.
-		var who: Dictionary = seats[active] if active < seats.size() else {}
-		_status.text = "%s's turn" % SeatView.short_name(who, 9)
-
-
 ## Opponents in turn order from your left, on plates around the far side of
 ## the felt, with their face-down hands and kept shares on the felt in front
 ## of them; you in the bottom bar.
@@ -1320,7 +1659,7 @@ func _render_seats(seats: Array, active: int, phase: String) -> void:
 	var screen := get_viewport_rect().size
 	if screen.x < 200:
 		screen = Vector2(720, 1280)
-	var slots: Array = PLATE_SLOTS[clampi(order.size(), 1, PLATE_SLOTS.size()) - 1]
+	var slots: Array = _slots if _slots.size() == order.size() else PLATE_SLOTS[clampi(order.size(), 1, PLATE_SLOTS.size()) - 1]
 	var spots := TableBoard.hand_spots(order.size())
 	var hands := []
 	var portfolios := []
@@ -1330,15 +1669,10 @@ func _render_seats(seats: Array, active: int, phase: String) -> void:
 		var slot: Array = slots[i]
 		var sv := plates[i]
 		var w: float = float(slot[3]) * _s
-		var x: float = float(slot[1]) * _s
-		match String(slot[0]):
-			"R":
-				x = screen.x - x - w
-			"C":
-				x = screen.x / 2.0 + x - w / 2.0
+		var x := _slot_x(slot, screen.x)
 		sv.custom_minimum_size = Vector2(w, PLATE_H * _s)
 		sv.size = sv.custom_minimum_size
-		sv.position = Vector2(x, _board.origin.y + (float(slot[2]) - 400.0) * _s)
+		sv.position = Vector2(x, _board.origin.y + _plate_dy(slot))
 		sv.wide = int(slot[3]) >= 170
 		sv.avatar_color = SeatView.AVATARS[(i + 1) % SeatView.AVATARS.size()]
 		sv.visible = true
@@ -1484,6 +1818,7 @@ func _render_market(phase: String) -> void:
 		child.queue_free()
 	var market: Array = view.get("market", [])
 	var tokens: Array = view.get("tokens", [])
+	_shown_tokens = tokens.duplicate()
 	_board.market_wraps = market.size() > MARKET_PER_ROW
 	for k in market.size():
 		var slot: Dictionary = market[k]
@@ -1698,7 +2033,14 @@ func _render_result(seats: Array) -> void:
 	var result = view.get("result")
 	_result_backdrop.visible = result != null
 	if result == null:
+		if _report_open:
+			_close_report()
 		return
+	_sync_result_buttons()
+	# A seat left to time out is finished by a bot and paid nothing (the
+	# server's awards.ts); the standings say so in place of the report.
+	var mine: Dictionary = seats[_my_seat] if _my_seat >= 0 and _my_seat < seats.size() else {}
+	_result_away.visible = bool(mine.get("isBot", false)) and not Net.tutorial_mode
 	for child in _result_rows.get_children():
 		_result_rows.remove_child(child)
 		child.queue_free()
@@ -1737,8 +2079,65 @@ func _seat_anchor(seat_idx: int) -> Vector2:
 	return get_viewport_rect().size / 2.0
 
 
+## The coin on a seat's capital chip, where coins leave and land.
+func _capital_anchor(seat_idx: int, gold := false) -> Vector2:
+	for sv in _seat_views:
+		if sv.visible and sv.seat_index == seat_idx:
+			return sv.capital_center("gold" if gold else "bronze")
+	return get_viewport_rect().size / 2.0
+
+
 func _center_of(cv: CardView) -> Vector2:
 	return cv.get_global_transform() * (Vector2(CardView.W, CardView.H) / 2.0)
+
+
+## The Market shares a supply draw put a coin on, by card id. The server
+## lists them (`paid`); an older server does not, so fall back to every
+## share in the row except those of companies whose regulator token the
+## drawing seat held, which take no coin.
+func _paid_market_ids(e: Dictionary, seat: int) -> Array:
+	var paid = e.get("paid")
+	if paid is Array:
+		return paid
+	var ids: Array = []
+	for id in _market_ids:
+		var company := _market_company(int(id))
+		var holder = _shown_tokens[company] if company >= 0 and company < _shown_tokens.size() else null
+		if holder == null or int(holder) != seat:
+			ids.append(id)
+	return ids
+
+
+func _market_company(card_id: int) -> int:
+	for cv in _market_row.get_children():
+		if cv is CardView and cv.card_id == card_id:
+			return cv.company
+	if _sold_companies.has(card_id):
+		return int(_sold_companies[card_id])
+	for slot in view.get("market", []):
+		var card: Dictionary = slot.get("card", {})
+		if int(card.get("id", -1)) == card_id:
+			return int(card.get("company", -1))
+	return -1
+
+
+## The Market share's card view on the felt, or null when it has none yet.
+func _market_view(card_id: int) -> CardView:
+	for cv in _market_row.get_children():
+		if cv is CardView and cv.visible and cv.card_id == card_id:
+			return cv
+	return null
+
+
+## The coin badge of a Market share that may have no card view yet (sold
+## earlier in this batch): its slot on the felt plus the badge's offset.
+func _market_slot_coin_spot(card_id: int) -> Vector2:
+	var k := _market_ids.find(card_id)
+	if k < 0:
+		return Vector2.INF
+	var p := _market_pos(k, _market_ids.size())
+	var k_px := _felt_scale(p, MARKET_CARD)
+	return _board.get_global_transform() * _board.project(p) + CardView.coin_offset() * k_px
 
 
 func _market_card_anchor(card_id: int) -> Vector2:
@@ -1774,6 +2173,7 @@ func _play_events_then_render() -> void:
 	# be several actions ahead; follow the row event by event instead (the
 	# server appends sold shares and takes shares out where they are).
 	_market_ids.clear()
+	_sold_companies.clear()
 	for cv in _market_row.get_children():
 		if cv is CardView and cv.visible:
 			_market_ids.append(cv.card_id)
@@ -1790,10 +2190,16 @@ func _play_events_then_render() -> void:
 				if cost > 0:
 					sfx.play("coin")
 					var d := 0.0
-					for cv in _market_row.get_children():
-						if cv is CardView and cv.visible and not cv.blocked:
-							_fly_coin(_seat_anchor(seat), _center_of(cv), false, d)
-							d = minf(d + 0.04, 0.12)
+					for id in _paid_market_ids(e, seat):
+						var share := _market_view(int(id))
+						if share != null:
+							_throw_coin_onto(_capital_anchor(seat), share, d)
+						else:
+							var at := _market_slot_coin_spot(int(id))
+							if at == Vector2.INF:
+								continue
+							_coin_flight(_capital_anchor(seat), at, d)
+						d = minf(d + 0.04, 0.12)
 					await get_tree().create_timer(COIN_TIME + d).timeout
 				_action_note = "" if mine else "%s draws from the supply%s." % [_seat_name(seat), " and pays %d capital onto the Market" % cost if cost > 0 else ""]
 				sfx.play("deal")
@@ -1807,20 +2213,33 @@ func _play_events_then_render() -> void:
 				var company := int(card.get("company", 0))
 				sfx.play("coin" if coins > 0 else "deal")
 				var from := _market_card_anchor(int(card.get("id", -1)))
+				# The coins peel off the share's coin badge, the mirror of how
+				# they landed there.
+				var coins_from := from
 				# The share leaves the Market as it flies, and the rest close up.
 				for cv in _market_row.get_children():
 					if cv is CardView and cv.card_id == int(card.get("id", -1)):
+						if cv.coins > 0:
+							coins_from = cv.coin_spot()
 						cv.visible = false
 				_market_ids.erase(int(card.get("id", -1)))
 				_slide_market()
 				_action_note = "" if mine else "%s takes a %s share from the Market%s." % [_seat_name(seat), Companies.name_of(company), " with %d capital on it" % coins if coins > 0 else ""]
 				for i in mini(coins, 8):
-					_fly_coin(from, _seat_anchor(seat), false, i * 0.07)
+					# WHY deferred: the share's flying ghost is added this frame;
+					# coins added after it peel off above it, not from beneath.
+					_coin_flight.call_deferred(coins_from, _capital_anchor(seat), i * 0.07)
 				var market_k := _felt_scale(_market_pos(0, 1), MARKET_CARD)
 				if mine:
 					await _fly_to_hand(from, market_k)
 				else:
 					await _fly_card(from, _seat_anchor(seat), company, true, market_k, small_k)
+				# WHY: the count ticks on the next render; let the last coin
+				# land on the coin first.
+				if coins > 1:
+					var last := COIN_TIME + (mini(coins, 8) - 1) * 0.07
+					if last > FLY_TIME:
+						await get_tree().create_timer(last - FLY_TIME).timeout
 			"played":
 				var card: Dictionary = e.get("card", {})
 				var company := int(card.get("company", 0))
@@ -1833,6 +2252,7 @@ func _play_events_then_render() -> void:
 					# WHY its own slot in the view: the card lands where the
 					# render draws it, and the shares already there make room.
 					_market_ids.append(int(card.get("id", -1)))
+					_sold_companies[int(card.get("id", -1))] = company
 					var p := _market_pos(_market_ids.size() - 1, _market_ids.size())
 					to = _board.get_global_transform() * _board.project(p)
 					to_k = _felt_scale(p, MARKET_CARD)
@@ -1862,6 +2282,9 @@ func _play_events_then_render() -> void:
 				if mine:
 					Sfx.buzz(25)
 			"token_moved":
+				var moved := int(e.get("company", 0))
+				if moved >= 0 and moved < _shown_tokens.size():
+					_shown_tokens[moved] = int(e.get("to", 0))
 				# WHY: not awaited, so the stamp lands while play carries on
 				# instead of holding up the next view.
 				_stamp_token(int(e.get("to", 0)), int(e.get("company", 0)))
@@ -2059,15 +2482,9 @@ func _end_play_choice(note: String) -> void:
 
 ## A bronze (or gold) coin hops from one point to another after `delay`.
 func _fly_coin(from: Vector2, to: Vector2, gold: bool = false, delay: float = 0.0) -> void:
-	var coin := Panel.new()
+	var coin := Control.new()
 	var r := 9.0 * _s
-	var face := StyleBoxFlat.new()
-	face.bg_color = Companies.GOLD if gold else Companies.BRONZE
-	face.border_color = Companies.INK
-	face.set_border_width_all(2)
-	face.border_width_bottom = 4
-	face.set_corner_radius_all(int(r) + 2)
-	coin.add_theme_stylebox_override("panel", face)
+	coin.draw.connect(func() -> void: CapitalChip.coin(coin, Vector2(r, r), r, gold))
 	coin.size = Vector2(r, r) * 2.0
 	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	coin.visible = delay <= 0.0
@@ -2084,6 +2501,54 @@ func _fly_coin(from: Vector2, to: Vector2, gold: bool = false, delay: float = 0.
 	tw.tween_callback(coin.queue_free)
 
 
+## A coin paid onto a Market share lands on its coin badge, and the share
+## counts it the moment it lands.
+func _throw_coin_onto(from: Vector2, share: CardView, delay: float = 0.0) -> void:
+	var cap := -1
+	for slot in view.get("market", []):
+		var card: Dictionary = slot.get("card", {})
+		if int(card.get("id", -1)) == share.card_id:
+			cap = int(slot.get("coins", 0))
+	_coin_flight(from, share.coin_spot(), delay, share.coin_spot_radius(), func() -> void:
+		if is_instance_valid(share):
+			share.add_coin(cap))
+
+
+## A bronze coin thrown at a spot on the felt (or off it, to a seat). WHY a
+## curve bent over the target and ease-out: the coin heads for its own spot
+## from the start and drops onto it from above, instead of swooping across
+## the shares beside it, and it settles rather than vanishing at full speed
+## (quad, not cubic: a cubic tail parks the coin on the badge before it counts).
+## `land_r`: the on-screen radius of what it lands on, to match its size.
+func _coin_flight(from: Vector2, to: Vector2, delay: float = 0.0, land_r: float = 0.0, on_land: Callable = Callable()) -> void:
+	var coin := Control.new()
+	var r := 9.0 * _s
+	coin.draw.connect(func() -> void: CapitalChip.coin(coin, Vector2(r, r), r, false))
+	coin.size = Vector2(r, r) * 2.0
+	coin.pivot_offset = Vector2(r, r)
+	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coin.visible = delay <= 0.0
+	_fx_layer.add_child(coin)
+	var a := from - Vector2(r, r)
+	var b := to - Vector2(r, r)
+	coin.global_position = a
+	var lift := minf(40.0 * _s, a.distance_to(b) * 0.25)
+	var c := Vector2(b.x, minf(a.y, b.y) - lift)
+	var grow := land_r / r if land_r > 0.0 else 1.0
+	var tw := create_tween()
+	if delay > 0.0:
+		tw.tween_interval(delay)
+		tw.tween_callback(func() -> void: coin.visible = true)
+	tw.tween_method(func(t: float) -> void:
+		var u := 1.0 - t
+		coin.global_position = a * u * u + c * 2.0 * u * t + b * t * t
+		coin.scale = Vector2.ONE * lerpf(1.0, grow, t), 0.0, 1.0, COIN_TIME).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_callback(func() -> void:
+		if on_land.is_valid():
+			on_land.call()
+		coin.queue_free())
+
+
 ## Dividend day: for each company, coins fly from every payer to the
 ## majority holder, flipping to gold on arrival.
 func _animate_dividends(result: Dictionary) -> void:
@@ -2095,16 +2560,15 @@ func _animate_dividends(result: Dictionary) -> void:
 		var company := int(div.get("company", 0))
 		# The payout, told where there is room for a sentence.
 		_prompt.text = "%s pays out to %s." % [Companies.name_of(company), seats[int(majority)].get("name", "?")]
-		var to := _seat_anchor(int(majority))
+		var to := _capital_anchor(int(majority), true)
 		var any := false
 		if not div.get("payments", []).is_empty():
 			sfx.play("gold")
 		for p in div.get("payments", []):
 			for i in mini(int(p.get("coins", 0)), 8):
-				_fly_coin(_seat_anchor(int(p.get("from", 0))), to, true)
+				_fly_coin(_capital_anchor(int(p.get("from", 0))), to, true)
 				any = true
 				await get_tree().create_timer(0.05).timeout
 		if any:
 			await get_tree().create_timer(0.45).timeout
-	_status.text = "Dividend day!"
 	sfx.play("fanfare")

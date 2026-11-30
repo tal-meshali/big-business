@@ -88,6 +88,7 @@ Decisions made by the project owner on 2026-09-27, after the research in `docs/r
 
 - **Decision:** a friend gift is 5 points on the free cosmetic track: one a day to each mutual friend, ten sends a day, five collected a day, kept 7 days. Watching is for mutual friends only: the friend's match grants a short pass and the watcher joins with no seat, seeing what a player without a seat sees (no hands) and sending nothing the game acts on; at most 8 watch a game, and never the tutorial.
 - **Why:** the research's "gift free currency" does not fit D5 (real money only, no virtual currency), so the gift is the one free thing players already earn. Small daily caps keep a ring of spare accounts from buying the track. Friends only matches the invite rule (D4): a stranger cannot find a child's game, and watching shows nothing a seat at the table would not.
+- **Changed by D23 (2026-11-23):** track points are retired; a gift is now 15 XP, with the same caps.
 - **Implies:** gifts and the `playing` rows are server-only storage. Nobody can be watched by a stranger, but friends can watch without asking; if players ask for it, add a setting to turn watching off. A watcher sees emotes but cannot send one.
 
 
@@ -99,7 +100,7 @@ Decisions made by the project owner on 2026-09-27, after the research in `docs/r
 
 ## D16. "Play vs bots" instead of waiting, on the server (2026-10-02)
 
-- **Decision:** the lobby offers "Play vs bots now" (a one-player game with two bots and the normal timer that starts as soon as you join) and, while waiting in a lobby, "Start now with bots" (bots fill the empty seats at once). In a public lobby anyone waiting may start it; in a private room only the host may. These are real games: they count for XP, quests and stats like a quick play game that bots filled.
+- **Decision:** the lobby offers "Play vs bots now" (a one-player game with two bots, now 2 to 4, see D28, and the normal timer that starts as soon as you join) and, while waiting in a lobby, "Start now with bots" (bots fill the empty seats at once). In a public lobby anyone waiting may start it; in a private room only the host may. These are real games: they count for XP, quests and stats like a quick play game that bots filled.
 - **Why:** waiting 20 seconds for players who are not there is the worst part of a quiet server. The rules engine runs only on the server (TypeScript in `server/src/engine`), so a truly offline game would need a second engine in GDScript; the bot game reuses the server's bots and anti-cheat for free.
 - **Implies:** a bot game is labelled `solo`, so quick play never lists it, and only its creator may join it. Playing with no network at all still needs a client-side engine; the browser table (web/) is that for now.
 
@@ -116,7 +117,50 @@ Decisions made by the project owner on 2026-09-27, after the research in `docs/r
 - **Why:** the owner's call on how the game should play; it departs from most rules summaries, which restrict after a draw too.
 - **Implies:** draw-then-sell cycling is bounded only by the draw cost and the finite Supply (rules-spec section 9). `tookCompany` in the state and view is set only by a Market take. Numbered D22 because D17 to D21 are taken by open PRs.
 
-## D23. Founder: your own companies in the rooms you host (2026-11-23)
+## D23. One reward, XP, and it follows capital (2026-11-21)
+
+- **Decision:** players earn XP only; there is no spendable game currency. XP after a game is linear in the capital the player ends with (proposed: 20 for finishing plus 2 per coin of final score). Quests, gifts and the daily reward pay XP, and the cosmetic track reads XP; track points are retired.
+- **Why:** the owner wants the coins a player ends with to matter beyond the result. One number keeps D5 (no virtual currency) and needs no economy to balance.
+- **Implies:** season points stay based on finishing place. D14's gift becomes XP with the same caps. The full plan is `docs/design/engagement-plan.md`.
+- **Away seats (2026-11-24):** a seat whose player timed out three turns running is played by a bot. If a bot is still playing it when the game ends, the game is recorded like a forfeit: it counts as played and pays no XP, quest credit, season points or win, and for the others at the table that seat was a bot (as after a forfeit), so nothing can be earned by leaving an account idle. Playing a turn or rejoining before the end makes the seat the player's again, and the game then pays in full. The standings tell an away player why there is no earnings report.
+
+## D24. Retention is kind, not aggressive (2026-11-21)
+
+- **Decision:** nothing a player earned is taken away, nothing is "last chance", a day's goals fit in 15 to 20 minutes, reminders are opt-in and rare, and nobody is shamed. The streak is forgiving: rewards sit on a calendar that never moves back.
+- **Why:** the owner asked for it in those words, and D4 (every age) already rules out pressure tactics.
+- **Implies:** no streak reminders, no rank demotion, no expiring rewards, no countdown offers. A feature that breaks one of the seven rules in the plan is redesigned or dropped.
+
+## D25. A monthly season with ranks (2026-11-21)
+
+- **Decision:** the cosmetic track restarts each month with about 6 free rewards, on the existing season reset. Season points also give a rank, Bronze to Blue Chip, that only goes up within a season.
+- **Why:** the leaderboard already resets monthly and Plus already promises a monthly skin (D12); the owner asked for ranks.
+- **Implies:** about 6 new cosmetics a month. A missed season's rewards return later. Thresholds are fixed numbers, not percentiles, while the player base is small.
+
+## D26. Tags, special roles and swag (2026-11-21)
+
+- **Decision:** the server grants tags shown beside a player's name: Owner (the owner's account only), Team, Founding Investor (every account created before the public launch, plus anyone the owner adds), and earned ones such as Top Recruiter and Season Champion. "Swag" is what shows on a player at the table to display prestige: frame, rank emblem, tag, nameplate, card back, win effect. The store sorts cosmetics into categories.
+- **Why:** the owner asked for ranks, special roles for himself and for veterans, store categories and swag.
+- **Implies:** tags, titles, rank emblems and rank frames are never sold. Tags live in server-only storage and are set by operator RPC. Swag never covers game information.
+
+## D27. Growth inside the app, with an invite tournament (2026-11-21)
+
+- **Decision:** this plan covers invite rewards, a shareable result card and an invite tournament the owner can start by operator command; the top inviter earns a tag after the owner approves the board. Store page and soft-launch planning are separate.
+- **Why:** the owner chose in-app growth and asked for the tournament.
+- **Implies:** an invite counts only when a new account on a new device reaches level 3. The tournament is hidden from players under 13.
+
+## D28. The player picks 2, 3 or 4 bots (2026-11-26)
+
+- **Decision:** "Vs bots" opens a small sheet with three table sizes: 2, 3 or 4 bots (3 to 5 players). A tap starts that game at once; there is no confirm step. The size played last is remembered on the device and shown gold; a new player sees 2 gold. `quick_play` takes `botCount` (clamped 2 to 4, default 2) and answers with the count it used.
+- **Why:** Tal asked to choose how many bots to play against. A bigger table plays differently: the share supply is fixed, so each player gets fewer turns (bot-only simulation: about 17 turns each at 3 seats, 11 at 4, 7.5 at 5) and a win is harder.
+- **Implies:** an older client sends no count and gets 2 bots, as before. The server must be deployed before a client that sends `botCount`; until then the client is told 2 and remembers 2.
+
+## D29. Players can write to the team from the app (2026-11-26)
+
+- **Decision:** More has "Send feedback or report a bug". The sheet picks Bug, Idea or Other, takes up to 1000 characters, and has a switch for device details (app version, system, phone model, screen size), on for bugs and off otherwise, with the exact line shown under it. Two optional fields take a name and an email so the team can answer (Tal's request, 2026-11-28), and the sheet opens with "Anything you want to tell us, please feel free, and we will answer as soon as we can 😊". The email is used only to answer. The fields show only to players 13 or older: when the app has no age answer yet, the sheet asks the same neutral age question as Designer (and saves it); a player under 13 sees a kind line instead ("ask a grown-up to write to us"), and the server also drops a name or email from an account whose saved bracket is under 13 (COPPA). The server keeps each message as a server-only row in the `feedback` collection (account id, game name, the optional contact name and email, category, text, details when sent, time). The operator reads them with `home\feedback.ps1` on the server PC (or the `feedback_list` RPC, or the console) and clears handled ones with `-Done`. Limits: 3 a minute and 20 in 24 hours per account.
+- **Why:** Tal asked for a way for players to send bug reports or anything else to the team. Storing on our own server needs no new account or service and keeps the words between the player and the team. Free text is allowed for every age here because no other player sees it (D4 keeps free text away from what players show each other; contact with the team is something D4 asks for). No log, location or account detail is attached.
+- **Implies:** the server must be deployed before the client build (an older server refuses `send_feedback`, and the sheet says it could not send). Answers go by email from Tal's own address; there is no reply channel inside the app. Messages are kept at most 90 days: each listing with `home\feedback.ps1` deletes older ones (`feedback_done {olderThanDays}`), and `-Player <id>` deletes everything one player sent, for a deletion request. Possible later steps: a notice to Tal when one arrives (email or push, needs an account), and recent client errors attached to bug reports.
+
+## D30. Founder: your own companies in the rooms you host (2026-11-23)
 
 - **Decision:** a one-time unlock "Founder" (`bb_founder`, entitlement `founder`; Plus includes it) lets a player give any of the six companies their own name, a colour from a fixed palette of twelve and a logo: one of eighteen drawn logos, or for players 13 and older (16 in the EEA, as for Designer) their own logo picture. Each custom company keeps its slot's share count, so only the look changes. The six at a table must differ in name, in the name on the colour band, and in colour and logo, where too-alike pairs count as one (green and lime, blue and navy, orange and brown, red and pink; pine and mountain, bolt and globe), because chips on the felt show only the colour. With "Use my companies in rooms I host" on, every seat of a private room the player hosts sees them; quick play, the tutorial and other hosts' rooms keep the standard six. Logo pictures go through the Designer art store and review; until one is approved others see the drawn logo. Names follow fixed rules (2 to 18 characters, letters, digits, spaces and `& ' - .`, a word filter); players report them from the report menu, and the operator can reset a player's companies with a strike that counts with picture strikes.
 - **Why:** the owner asked for it ("create your own companies with logo, color and name, and use it for games you invite too"), and chose both drawn logos and uploaded pictures (2026-11-23). Reskinning the fixed six keeps the rules engine untouched; fixed colours and drawn silhouettes keep the companies apart for colourblind players and keep text readable on the band; private rooms only keeps typed names among people who chose to play together (the same scope as D11).

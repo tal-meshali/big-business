@@ -5,7 +5,7 @@ extends SceneTree
 ##   xvfb-run -a godot --rendering-driver opengl3 --path client --script res://tests/screenshot_panels.gd -- out_dir
 ## Output: quests.png, quests_looks.png, shop.png, clubs_start.png, clubs_member.png,
 ## friends.png, friend_menu.png, designer.png, designer_editor.png,
-## stats.png, season.png, season_full.png, join.png, more.png, room.png,
+## stats.png, season.png, season_full.png, join.png, more.png, feedback*.png, room.png,
 ## waiting.png, notice.png, emotes.png, reconnect.png, seat_menu.png,
 ## long_names.png, friends_long.png, notch.png.
 ## After the folder: a locale ("en" is the default; the layout stays left
@@ -104,7 +104,7 @@ func _run() -> void:
 		{"userId": "u-cara", "name": "Cara-with-a-long-name", "online": false, "state": 2},
 		{"userId": "u-dev", "name": "Dev", "online": false, "state": 1},
 	])
-	main._friends_panel.set_extras({"waiting": 2, "names": ["Cara", "Dev"], "claimLeft": 5, "sentToday": [], "sendLeft": 9, "points": 5}, ["u-bo"])
+	main._friends_panel.set_extras({"waiting": 2, "names": ["Cara", "Dev"], "claimLeft": 5, "sentToday": [], "sendLeft": 9, "xp": 15}, ["u-bo"])
 	main._friends_panel.show_invite("Cara", "XYZ789")
 	main._friends_panel._status.text = "Request sent to Dev. You're friends once they add you back."
 	await _shot(out_dir, "friends")
@@ -143,12 +143,49 @@ func _run() -> void:
 	await _shot(out_dir, "join")
 	main._join_sheet.visible = false
 
+	main._set_online_buttons(true)
+	root.get_node("Net").bot_count = 3
+	main._open_bots_sheet()
+	await _shot(out_dir, "bots")
+	main._bots_sheet.visible = false
+	main._set_online_buttons(false)
+
 	main._more_sheet.visible = true
 	main._link_row.visible = true
 	main._link_apple_button.visible = true
 	main._link_google_button.visible = true
 	await _shot(out_dir, "more")
 	main._more_sheet.visible = false
+
+	# Send feedback: empty bug form, an idea with text, the keyboard up, the thank-you.
+	main._open_feedback_sheet()
+	await _shot(out_dir, "feedback")
+	var fp = main._feedback_panel
+	fp._kinds._pick(1)
+	fp._edit.text = "A way to see how much each company paid out over the whole game would be great. Maybe a little chart at the end?"
+	fp._on_text_changed()
+	fp.age_bracket = "16plus"
+	fp._show_age()
+	fp._name_edit.text = "Dana"
+	fp._email_edit.text = "dana@example.com"
+	await _shot(out_dir, "feedback_idea")
+	fp._note.text = load("res://scripts/net/feedback_api.gd").OFFLINE
+	fp._note.visible = true
+	fp._email_edit.grab_focus()
+	main.keyboard_override = main.get_viewport_rect().size.y * 0.4
+	await _shot(out_dir, "feedback_keyboard")
+	main.keyboard_override = -1.0
+	fp._email_edit.release_focus()
+	fp.age_bracket = "under13"
+	fp._show_age()
+	fp._note.visible = false
+	await _shot(out_dir, "feedback_kid")
+	fp._thanks_line.text = fp.THANKS_EMAIL
+	fp._form.visible = false
+	fp._thanks.visible = true
+	await _shot(out_dir, "feedback_sent")
+	main._feedback_sheet.visible = false
+	fp.reset_view()
 
 	# Waiting in a private room.
 	main._room_code = "ABC123"
@@ -246,23 +283,23 @@ func _shot(out_dir: String, name: String) -> void:
 
 func _profile() -> Dictionary:
 	return {
-		"trackPoints": 40,
+		"trackXp": 480,
 		"unlocked": ["back_classic", "table_green", "back_midnight"],
 		"equipped": {"cardBack": "back_classic", "table": "table_green"},
 		"track": [
-			{"points": 30, "cosmeticId": "back_midnight"}, {"points": 70, "cosmeticId": "table_navy"},
-			{"points": 120, "cosmeticId": "back_sunrise"}, {"points": 200, "cosmeticId": "table_burgundy"},
-			{"points": 300, "cosmeticId": "back_pinstripe"},
+			{"xp": 360, "cosmeticId": "back_midnight"}, {"xp": 840, "cosmeticId": "table_navy"},
+			{"xp": 1440, "cosmeticId": "back_sunrise"}, {"xp": 2400, "cosmeticId": "table_burgundy"},
+			{"xp": 3600, "cosmeticId": "back_pinstripe"},
 		],
 		"quests": {
 			"daily": [
-				{"id": "d_play_3", "text": "Play 3 games", "target": 3, "points": 10, "progress": 3, "claimable": true, "claimed": false},
-				{"id": "d_win_1", "text": "Win a game", "target": 1, "points": 15, "progress": 0, "claimable": false, "claimed": false},
-				{"id": "d_people", "text": "Play a game with other people", "target": 1, "points": 10, "progress": 1, "claimable": false, "claimed": true},
+				{"id": "d_play_3", "text": "Play 3 games", "target": 3, "xp": 30, "progress": 3, "claimable": true, "claimed": false},
+				{"id": "d_win_1", "text": "Win a game", "target": 1, "xp": 45, "progress": 0, "claimable": false, "claimed": false},
+				{"id": "d_people", "text": "Play a game with other people", "target": 1, "xp": 30, "progress": 1, "claimable": false, "claimed": true},
 			],
 			"weekly": [
-				{"id": "w_win_3", "text": "Win 3 games this week", "target": 3, "points": 40, "progress": 1, "claimable": false, "claimed": false},
-				{"id": "w_coins_25", "text": "Collect 25 coins from Market shares", "target": 25, "points": 30, "progress": 25, "claimable": true, "claimed": false},
+				{"id": "w_win_3", "text": "Win 3 games this week", "target": 3, "xp": 160, "progress": 1, "claimable": false, "claimed": false},
+				{"id": "w_coins_25", "text": "Collect 25 coins from Market shares", "target": 25, "xp": 120, "progress": 25, "claimable": true, "claimed": false},
 			],
 		},
 	}

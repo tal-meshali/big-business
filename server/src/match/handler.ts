@@ -7,7 +7,7 @@
  * actions and decoding client messages live in actions.ts and emotes.ts.
  */
 import { autoAction, botAction, createGame, type SeatDef } from '../engine';
-import { BOT_NAMES, clampStepSeconds, DEFAULT_PARAMS, OP_ACTION, OP_ERROR, OP_LOBBY, type MatchParams } from './protocol';
+import { BOT_NAMES, clampStepSeconds, DEFAULT_PARAMS, OP_ACTION, OP_ERROR, OP_LOBBY, soloSeatCount, type MatchParams } from './protocol';
 import { apply, handleActions } from './actions';
 import { awardProgress } from './awards';
 import { handleEmotes } from './emotes';
@@ -15,7 +15,7 @@ import { handleForfeits } from './forfeit';
 import { botThinkMs, GET_READY_MS, label, lobbyJoinError, lobbyMessage, nowMs, readLobbyMessages, send, type MatchState } from './state';
 import { chooseRoomDeck, sendDeck } from './room_deck';
 import { pushTurnIfAway } from './turn_push';
-import { sendViews } from './views';
+import { sendEarnings, sendViews } from './views';
 import { answerSignal, mayWatch, recordPlaying } from './watch';
 
 const TICK_RATE = 4; // ticks per second
@@ -81,9 +81,10 @@ export const matchInit: nkruntime.MatchInitFunction<MatchState> = (ctx, logger, 
     p.lobbyWaitSeconds = 0;
   }
   if (p.solo && !p.tutorial) {
-    // One human against bots with the normal timer; it starts when they join.
+    // One human against 2 to 4 bots with the normal timer; it starts when
+    // they join. The bots fill the table up to minSeats (startGame).
     p.isPrivate = false;
-    p.minSeats = DEFAULT_PARAMS.minSeats;
+    p.minSeats = soloSeatCount(params['minSeats']);
     p.maxSeats = 1;
   }
   const state: MatchState = {
@@ -100,6 +101,7 @@ export const matchInit: nkruntime.MatchInitFunction<MatchState> = (ctx, logger, 
     endedAt: 0,
     botActAt: 0,
     awarded: false,
+    earnings: {},
     lastEmoteAt: {},
     log: [],
     pushTurnKey: '',
@@ -164,6 +166,8 @@ export const matchJoin: nkruntime.MatchJoinFunction<MatchState> = (ctx, logger, 
   state.lastActivity = nowMs();
   if (state.game) {
     sendViews(state, dispatcher);
+    // A player who comes back while the result is up gets their receipt again.
+    sendEarnings(state, dispatcher, presences);
   } else {
     // Public lobbies count down from the first human's arrival.
     if (!state.params.isPrivate && state.lobby.length > 0 && state.startsAt === 0) {
@@ -237,7 +241,7 @@ export const matchLoop: nkruntime.MatchLoopFunction<MatchState> = (ctx, logger, 
 
   // ---- Ended -------------------------------------------------------------
   if (state.game.phase === 'ended') {
-    awardProgress(state, nk, logger);
+    if (awardProgress(state, nk, logger)) sendEarnings(state, dispatcher);
     if (now - state.endedAt > END_LINGER_MS || Object.keys(state.presences).length === 0) return null;
     return { state };
   }

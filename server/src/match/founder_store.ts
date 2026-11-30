@@ -5,7 +5,7 @@
  * shared art store (designer_store.ts).
  */
 import { normalizeCompaniesRow, type CompaniesRow } from './founder';
-import { SYSTEM_USER } from './protocol';
+import { SYSTEM_USER } from './rooms';
 import { readOwned } from './purchases';
 import { FOUNDER, PLUS } from './store';
 
@@ -56,4 +56,13 @@ export function enqueueCompanies(nk: nkruntime.Nakama, owner: string, names: str
 
 export function dequeueCompanies(nk: nkruntime.Nakama, owner: string): void {
   nk.storageDelete([{ collection: COMPANY_QUEUE_COLLECTION, key: owner, userId: SYSTEM_USER }]);
+}
+
+/** Collections only the server reads or writes (reports.ts SERVER_COLLECTIONS). */
+export const FOUNDER_COLLECTIONS = [COMPANIES_COLLECTION, COMPANY_QUEUE_COLLECTION];
+
+/** One page of reported company names, oldest owner keys first. */
+export function listCompanyQueue(nk: nkruntime.Nakama, limit: number, cursor: string): { objects: nkruntime.StorageObject[]; cursor: string } {
+  const page = nk.storageList(SYSTEM_USER, COMPANY_QUEUE_COLLECTION, limit, cursor || undefined);
+  return { objects: page.objects || [], cursor: page.cursor || '' };
 }

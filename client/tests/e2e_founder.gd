@@ -61,6 +61,9 @@ func _seed_owned(user_id: String, owned: Array) -> int:
 ## so every run and both players would be one account.
 func _sign_in(device_id: String, display: String) -> bool:
 	net.display_name = display
+	# A test run before this one (reconnect.gd) may have saved its proxy's
+	# port in user://net.cfg; always talk to the real server.
+	net.set_server_address("127.0.0.1:7350")
 	net._make_client()
 	net.session = await net.client.authenticate_device_async(device_id, display, true)
 	if net.session.is_exception():

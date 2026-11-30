@@ -115,8 +115,8 @@ jobs:
           ./godot --headless --path client --script res://tests/e2e_client.gd
           ./godot --headless --path client --script res://tests/e2e_tutorial.gd
           ./godot --headless --path client --script res://tests/e2e_designer.gd
-          ./godot --headless --path client --script res://tests/reconnect.gd
           ./godot --headless --path client --script res://tests/e2e_founder.gd
+          ./godot --headless --path client --script res://tests/reconnect.gd
       - name: Nakama log on failure
         if: failure()
         run: tail -n 200 nakama.log

@@ -1,0 +1,24 @@
+{
+ "games": [
+  "3p-bot-bot-bot-1.json",
+  "3p-bot-bot-bot-2.json",
+  "4p-bot-bot-bot-bot-1.json",
+  "4p-bot-bot-bot-bot-2.json",
+  "5p-bot-bot-bot-bot-bot-1.json",
+  "5p-bot-bot-bot-bot-bot-2.json",
+  "6p-bot-bot-bot-bot-bot-bot-1.json",
+  "6p-bot-bot-bot-bot-bot-bot-2.json",
+  "7p-bot-bot-bot-bot-bot-bot-bot-1.json",
+  "7p-bot-bot-bot-bot-bot-bot-bot-2.json",
+  "3p-auto-auto-auto-1.json",
+  "3p-auto-auto-auto-2.json",
+  "4p-auto_tie-auto_tie-auto_tie-auto_tie-1.json",
+  "4p-auto_tie-auto_tie-auto_tie-auto_tie-2.json",
+  "3p-timeout-bot-bot-1.json",
+  "3p-timeout-bot-bot-2.json",
+  "5p-timeout-auto-bot-auto_tie-bot-1.json",
+  "5p-timeout-auto-bot-auto_tie-bot-2.json",
+  "4p-clock.json"
+ ],
+ "dividends": "dividends.json"
+}

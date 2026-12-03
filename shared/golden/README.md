@@ -23,7 +23,7 @@ Do not edit these files by hand. `server/src/engine/golden.ts` writes them.
   - Seats with policy `bot` or `auto` get ids `bot:<i>` and are bots.
   - Seats with `timeout` or `flaky` get `p<i>` and stand in for humans.
   - The game shuffles the seats. To find a seat's policy, match `state.seats[k].id` to `seats[i].id` and take `spec.policies[i]`.
-- `start` is what `createGame` returns.
+- `start` is what `createGame(seats, seed, { stepSeconds }, clockStart)` returns.
 - `steps` has one line per move. Every step carries:
   - `n`, `now` (the clock passed to `applyAction`, 0 without a clock) and `seat`.
   - `legal` and `drawCost`: the active seat's view of them before the move.
@@ -32,10 +32,11 @@ Do not edit these files by hand. `server/src/engine/golden.ts` writes them.
   - `auto`: what `autoAction(state, 0)` picks.
   - `action` and `auto_move`: the move applied, and the flag passed to `applyAction`.
   - `events` returned by `applyAction`.
-  - `after`: a summary of the state after the move:
-    - `active`, `phase`, `turn`, `seq`, `tookCompany`, `deadline`, supply count and `tokens`.
-    - Per seat: `[bronze, gold, autoMoves, hand size, portfolio size]`.
-    - The coins on each Market share.
+  - `after`: a summary of the state after the move, with keys:
+    - `active`, `phase`, `turn`, `seq`, `tookCompany`, `deadline` and `tokens`, as in the state.
+    - `supply`: the number of shares left in the Supply.
+    - `seats`: per seat, `[bronze, gold, autoMoves, hand size, portfolio size]`.
+    - `market`: the coins on each Market share, in Market order.
 
   Every 7th step and the last step also carry:
   - `view`: the active seat's whole view before the move.
@@ -68,7 +69,7 @@ The first 3 take-step and 3 play-step checkpoints of each game, in these variant
 
 - `as_played`: the position as it happened.
 - `stalled`: the turn number pushed 40 turns later, which triggers the bot's stall guard (it never fires in natural games). A stalled bot draws when it takes, and keeps the Market from growing when it plays.
-- `crowded` (take steps only): Supply shares moved onto the Market until there are 7, for draw costs above 3.
+- `crowded` (take steps only): shares moved from the top of the Supply onto the Market (share `k` of the Market gets `k mod 3` coins) until there are 7, or one share is left in the Supply. This covers draw costs above 3.
 
 Each case gives `state`, the active seat's `legal` and `drawCost`, `rngSeed`, the bot's pick `bot`, and `botDraws`. The bot decides from `playerView(state, state.active)`, using its own stream, `makeRng(rngSeed)`.
 

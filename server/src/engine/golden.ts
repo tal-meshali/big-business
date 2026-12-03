@@ -322,7 +322,7 @@ export interface GoldenBotCase {
   /** That view's legal moves and draw cost. */
   legal: Action[];
   drawCost: number | null;
-  /** First number of the bot stream for this case: makeRng(rngSeed). */
+  /** Seed of this case's own bot stream: makeRng(rngSeed). */
   rngSeed: number;
   bot: Action;
   botDraws: number;

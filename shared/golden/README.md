@@ -64,11 +64,11 @@ Random dividend-day positions. Each case gives `seats` (portfolio, bronze, gold)
 
 ### `bot_cases.json`
 
-Up to 4 take-step checkpoints from each game, each in three variants:
+The first 3 take-step and 3 play-step checkpoints of each game, in these variants:
 
 - `as_played`: the position as it happened.
-- `stalled`: the turn number pushed 40 turns later, which triggers the bot's stall guard (it never fires in natural games).
-- `crowded`: Supply shares moved onto the Market until there are 7, for draw costs above 3.
+- `stalled`: the turn number pushed 40 turns later, which triggers the bot's stall guard (it never fires in natural games). A stalled bot draws when it takes, and keeps the Market from growing when it plays.
+- `crowded` (take steps only): Supply shares moved onto the Market until there are 7, for draw costs above 3.
 
 Each case gives `state`, the active seat's `legal` and `drawCost`, `rngSeed`, the bot's pick `bot`, and `botDraws`. The bot decides from `playerView(state, state.active)`, using its own stream, `makeRng(rngSeed)`.
 
@@ -83,3 +83,4 @@ The bot draws one number for each move in its scored list, in list order. It dra
 - mulberry32 needs 32-bit unsigned arithmetic. GDScript ints are 64-bit, so mask with `& 0xFFFFFFFF` and emulate `Math.imul`.
 - Keep the bot's sums in the same order. The bot uses `exp` and `pow`, which can differ in the last bit between platforms. The noise term keeps near-ties about 1e-11 apart, so a flip is unlikely, but it would show up as a differing `bot` pick with the same `botDraws`.
 - Godot parses every JSON number as a float. Compare numbers by value.
+- `autoAction`'s `tieBreak` argument is always 0 in the game and cannot change a pick (it adds the same amount to every option), so a port may leave it out.

@@ -110,7 +110,10 @@ export interface GoldenGame {
   endViews: PlayerView[];
 }
 
-/** Bump when the file layout changes (not when the rules do). */
+/**
+ * Bump when the file layout changes (not when the rules do), once the
+ * GDScript port reads these files; until then the layout may still change.
+ */
 export const GOLDEN_FORMAT = 1;
 
 /**
@@ -326,8 +329,8 @@ export interface GoldenBotCase {
 }
 
 /**
- * Bot decisions from every take-step checkpoint of the recorded games, as
- * played and in two altered forms. WHY: the bot's stall guard (draw when the
+ * Bot decisions from the first checkpoints of each recorded game (take and
+ * play steps), as played and altered. WHY: the bot's stall guard (draw when the
  * table keeps cycling Market shares) never fires in natural games, so
  * `stalled` pushes the turn number STALL_PUSH turns later; `crowded` covers
  * draw costs above 3. Each view also checks a port's playerView.
@@ -336,12 +339,15 @@ export function recordBotCases(games: GoldenGame[]): GoldenBotCase[] {
   const out: GoldenBotCase[] = [];
   let rngSeed = 1;
   for (const g of games) {
-    let taken = 0;
+    const taken = { take: 0, play: 0 };
     for (const step of g.steps) {
       const state = step.state;
-      if (!state || state.phase !== 'take' || taken >= BOT_CASES_PER_GAME) continue;
-      taken++;
-      for (const variant of ['as_played', 'stalled', 'crowded']) {
+      if (!state || state.phase === 'ended' || taken[state.phase] >= BOT_CASES_PER_GAME) continue;
+      taken[state.phase]++;
+      // WHY play steps too: a stalled bot also plays differently (it keeps the
+      // Market from growing); crowding only matters for a take.
+      const variants = state.phase === 'take' ? ['as_played', 'stalled', 'crowded'] : ['as_played', 'stalled'];
+      for (const variant of variants) {
         const pushed = cloneState(state);
         if (variant === 'stalled') pushed.turn += STALL_PUSH;
         // WHY crowded: real games rarely hold more than 3 Market shares, so
@@ -369,5 +375,5 @@ export function recordBotCases(games: GoldenGame[]): GoldenBotCase[] {
 
 const STALL_PUSH = 40;
 const CROWDED_MARKET = 7;
-/** Take-step checkpoints used per game (from its start), to keep the file small. */
-const BOT_CASES_PER_GAME = 4;
+/** Checkpoints used per game and phase (from its start), to keep the file small. */
+const BOT_CASES_PER_GAME = 3;

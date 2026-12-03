@@ -152,6 +152,7 @@ describe('golden games', () => {
       shortfall: 0,
       sharedRank: 0,
       drawCostAbove3: 0,
+      botStallPlay: 0,
     };
     for (const g of games) {
       seatCounts.add(g.seats.length);
@@ -169,7 +170,10 @@ describe('golden games', () => {
         }
         if (prev.phase === 'take') {
           if (prev.supply.length > 0 && !s.legal.some((a) => a.type === 'take_supply')) seen.drawUnaffordable++;
-          if (prev.market.some((m) => prev.tokens[m.card.company] === s.seat)) seen.takeBarredByOwnToken++;
+          const barredTake = prev.market.some(
+            (m) => prev.tokens[m.card.company] === s.seat && !s.legal.some((a) => a.type === 'take_market' && a.cardId === m.card.id),
+          );
+          if (barredTake) seen.takeBarredByOwnToken++;
         } else {
           if (s.action.type === 'play_market' && prev.tookCompany === null) seen.soldAfterDraw++;
           const barred = me.hand.some(
@@ -185,6 +189,7 @@ describe('golden games', () => {
     }
     for (const b of botCases) {
       if (b.botDraws === 0 && b.legal.length > 1) seen.botStallReturn++;
+      if (b.variant === 'stalled' && b.state.phase === 'play') seen.botStallPlay++;
       if ((b.drawCost ?? 0) > 3) seen.drawCostAbove3++;
     }
     for (const d of dividends) {

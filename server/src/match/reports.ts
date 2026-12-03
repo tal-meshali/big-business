@@ -8,10 +8,11 @@ import { PUSH_COLLECTION } from './push';
 import { CONFIG_COLLECTION } from './remote_config';
 import { ROOM_COLLECTION, SYSTEM_USER } from './rooms';
 import { PURCHASE_COLLECTION } from './store';
-import { ART_COLLECTION, ART_QUEUE_COLLECTION, DECK_COLLECTION, STANDING_COLLECTION } from './designer_store';
+import { DESIGNER_COLLECTIONS } from './designer_store';
 import { STATS_COLLECTION } from './stats';
 import { GIFT_COLLECTION } from './gifts';
 import { PLAYING_COLLECTION } from './watch';
+import { FOUNDER_COLLECTIONS } from './founder_store';
 import { FEEDBACK_COLLECTION } from './feedback';
 
 export const REPORT_COLLECTION = 'reports';
@@ -110,13 +111,11 @@ export const SERVER_COLLECTIONS = [
   COHORT_COLLECTION,
   CONFIG_COLLECTION,
   PUSH_COLLECTION,
-  DECK_COLLECTION,
-  STANDING_COLLECTION,
-  ART_COLLECTION,
-  ART_QUEUE_COLLECTION,
+  ...DESIGNER_COLLECTIONS,
   STATS_COLLECTION,
   GIFT_COLLECTION,
   PLAYING_COLLECTION,
+  ...FOUNDER_COLLECTIONS,
   FEEDBACK_COLLECTION,
 ];
 

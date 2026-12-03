@@ -47,8 +47,8 @@ describe('ownedFromSubscriber', () => {
 
 describe('normalizeOwned', () => {
   it('keeps known skins once and drops track items or junk', () => {
-    expect(normalizeOwned({ owned: ['back_gilded', 'back_gilded', 'back_midnight', 7, 'nope'], syncedAt: 5 })).toEqual({ owned: ['back_gilded'], syncedAt: 5, expires: {} });
-    expect(normalizeOwned('x')).toEqual({ owned: [], syncedAt: 0, expires: {} });
+    expect(normalizeOwned({ owned: ['back_gilded', 'back_gilded', 'back_midnight', 7, 'nope'], syncedAt: 5 })).toEqual({ owned: ['back_gilded'], syncedAt: 5, expires: {}, granted: [] });
+    expect(normalizeOwned('x')).toEqual({ owned: [], syncedAt: 0, expires: {}, granted: [] });
   });
 });
 

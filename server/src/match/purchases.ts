@@ -8,7 +8,7 @@
  * `configured: false` and the owned list stays as stored (empty).
  */
 import { trackMilestone } from './metrics';
-import { activeOwned, entitlementsFromSubscriber, newlyOwned, normalizeOwned, PURCHASE_COLLECTION, PURCHASE_KEY, type OwnedRow } from './store';
+import { activeOwned, entitlementsFromSubscriber, isKnownProduct, newlyOwned, normalizeOwned, PURCHASE_COLLECTION, PURCHASE_KEY, type OwnedRow } from './store';
 
 const REVENUECAT_API = 'https://api.revenuecat.com/v1/subscribers/';
 const HTTP_TIMEOUT_MS = 5000;
@@ -43,12 +43,32 @@ export function syncOwned(nk: nkruntime.Nakama, logger: nkruntime.Logger, env: {
   const res = nk.httpRequest(REVENUECAT_API + encodeURIComponent(userId), 'get', { Authorization: 'Bearer ' + key, Accept: 'application/json' }, undefined, HTTP_TIMEOUT_MS);
   if (res.code !== 200) throw new Error('revenuecat answered ' + res.code);
   const now = Date.now();
-  const { owned, expires } = entitlementsFromSubscriber(JSON.parse(res.body), now);
-  nk.storageWrite([{ collection: PURCHASE_COLLECTION, key: PURCHASE_KEY, userId, value: { owned, syncedAt: now, expires }, permissionRead: 1, permissionWrite: 0 }]);
+  const bought = entitlementsFromSubscriber(JSON.parse(res.body), now);
+  // Operator grants are kept: RevenueCat knows nothing about them.
+  const row = { owned: bought.owned, syncedAt: now, expires: bought.expires, granted: before.granted };
+  nk.storageWrite([{ collection: PURCHASE_COLLECTION, key: PURCHASE_KEY, userId, value: row, permissionRead: 1, permissionWrite: 0 }]);
+  const owned = activeOwned(row, now);
   const added = newlyOwned(before.owned, owned);
   if (added.length > 0) {
     logger.info('purchases for %s: +%s', userId, added.join(','));
     trackMilestone(nk, logger, userId, 'purchase', now);
   }
   return { configured: true, owned };
+}
+
+/**
+ * Gives `userId` the skin or unlock `id` without a purchase, or takes a
+ * grant back (`revoke`). Returns what the account owns afterwards. Bought
+ * entitlements are left alone, so revoking a grant never takes away
+ * something the player paid for.
+ */
+export function setGranted(nk: nkruntime.Nakama, userId: string, id: string, revoke: boolean): string[] {
+  if (!isKnownProduct(id)) throw new Error('unknown id');
+  const raw = nk.storageRead([{ collection: PURCHASE_COLLECTION, key: PURCHASE_KEY, userId }])[0];
+  const stored = normalizeOwned(raw && raw.permissionWrite === 0 ? raw.value : null);
+  const granted = stored.granted.filter((g) => g !== id);
+  if (!revoke) granted.push(id);
+  const row: OwnedRow = { ...stored, granted };
+  nk.storageWrite([{ collection: PURCHASE_COLLECTION, key: PURCHASE_KEY, userId, value: row, permissionRead: 1, permissionWrite: 0, version: raw ? raw.version : '*' }]);
+  return activeOwned(row, Date.now());
 }

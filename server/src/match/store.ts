@@ -56,9 +56,16 @@ export const DESIGNER = 'designer';
  * owned row keeps the expiry and readers drop it once passed.
  */
 export const PLUS = PLUS_OWNED_ID;
+/**
+ * Founder: the player's own companies (name, colour, logo) in the private
+ * rooms they host (founder.ts). A one-time unlock like Designer; Plus
+ * includes it.
+ */
+export const FOUNDER = 'founder';
 export const UNLOCKS: ReadonlyArray<Unlock> = [
   { id: DESIGNER, name: 'Designer', productId: 'bb_designer', entitlement: 'designer' },
   { id: PLUS, name: 'Plus', productId: 'bb_plus_monthly', entitlement: 'plus' },
+  { id: FOUNDER, name: 'Founder', productId: 'bb_founder', entitlement: 'founder' },
 ];
 
 /** Every product the server reads from RevenueCat: skins, then unlocks. */
@@ -76,17 +83,19 @@ export interface OwnedRow {
   syncedAt: number;
   /** Expiry (epoch ms) of owned ids that expire, such as Plus; lifetime ids are absent. */
   expires: { [id: string]: number };
+  /**
+   * Ids the operator gave this account without a purchase (grant_unlock,
+   * rpc_grant.ts), such as the owner's own account. A RevenueCat sync never
+   * touches them, and they never expire.
+   */
+  granted: string[];
 }
 
 /** Keeps only known skin and unlock ids, once each; anything else in a stored row is dropped. */
 export function normalizeOwned(raw: unknown): OwnedRow {
-  const obj = (typeof raw === 'object' && raw !== null ? raw : {}) as { owned?: unknown; syncedAt?: unknown; expires?: unknown };
-  const owned: string[] = [];
-  if (Array.isArray(obj.owned)) {
-    for (const id of obj.owned) {
-      if (typeof id === 'string' && isProductId(id) && owned.indexOf(id) < 0) owned.push(id);
-    }
-  }
+  const obj = (typeof raw === 'object' && raw !== null ? raw : {}) as { owned?: unknown; syncedAt?: unknown; expires?: unknown; granted?: unknown };
+  const owned = knownIds(obj.owned);
+  const granted = knownIds(obj.granted);
   const syncedAt = typeof obj.syncedAt === 'number' && isFinite(obj.syncedAt) && obj.syncedAt > 0 ? obj.syncedAt : 0;
   const expires: { [id: string]: number } = {};
   const rawExpires = (typeof obj.expires === 'object' && obj.expires !== null ? obj.expires : {}) as { [id: string]: unknown };
@@ -94,12 +103,29 @@ export function normalizeOwned(raw: unknown): OwnedRow {
     const t = rawExpires[id];
     if (typeof t === 'number' && isFinite(t)) expires[id] = t;
   }
-  return { owned, syncedAt, expires };
+  return { owned, syncedAt, expires, granted };
+}
+
+function knownIds(raw: unknown): string[] {
+  const ids: string[] = [];
+  if (Array.isArray(raw)) {
+    for (const id of raw) {
+      if (typeof id === 'string' && isProductId(id) && ids.indexOf(id) < 0) ids.push(id);
+    }
+  }
+  return ids;
 }
 
 /** Owned ids still active at `nowMs`: an expired subscription drops out without waiting for a sync. */
 export function activeOwned(row: OwnedRow, nowMs: number): string[] {
-  return row.owned.filter((id) => !(id in row.expires) || (row.expires[id] as number) > nowMs);
+  const active = row.owned.filter((id) => !(id in row.expires) || (row.expires[id] as number) > nowMs);
+  for (const id of row.granted) if (active.indexOf(id) < 0) active.push(id);
+  return active;
+}
+
+/** True for a skin or unlock id the store knows (grant_unlock checks with it). */
+export function isKnownProduct(id: string): boolean {
+  return isProductId(id);
 }
 
 /**

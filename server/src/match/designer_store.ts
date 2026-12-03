@@ -19,6 +19,8 @@ export const STANDING_COLLECTION = 'standing';
 export const STANDING_KEY = 'account';
 export const ART_COLLECTION = 'card_art';
 export const ART_QUEUE_COLLECTION = 'art_queue';
+/** Collections only the server reads or writes (reports.ts SERVER_COLLECTIONS). */
+export const DESIGNER_COLLECTIONS = [DECK_COLLECTION, STANDING_COLLECTION, ART_COLLECTION, ART_QUEUE_COLLECTION];
 
 export interface ArtRow {
   /** User who first uploaded this picture. */

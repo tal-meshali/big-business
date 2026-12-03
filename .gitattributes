@@ -1,3 +1,4 @@
 # Shell scripts run inside Linux containers: keep LF even on Windows checkouts.
 *.sh text eol=lf
-shared/golden/*.json linguist-generated=true
+# The golden-games test compares these byte for byte: keep LF everywhere.
+shared/golden/*.json text eol=lf linguist-generated=true

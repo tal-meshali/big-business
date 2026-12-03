@@ -1,7 +1,7 @@
 // The few Node APIs the golden-games test uses to read and write shared/golden/.
-// WHY not @types/node: it would declare all of Node for the runtime code too,
-// which runs in Nakama's goja. These few names are all the test needs; runtime
-// code that used them would still fail at once in goja and in the e2e run.
+// WHY not @types/node: these few names are all the tests need. tsconfig.json
+// leaves this file and the tests out, so runtime code (which runs in Nakama's
+// goja, with no Node) cannot use them; tsconfig.test.json adds them back.
 declare module 'node:fs' {
   export function existsSync(path: string): boolean;
   export function mkdirSync(path: string, options?: { recursive?: boolean }): void;

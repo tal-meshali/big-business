@@ -7,10 +7,10 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "build": "esbuild src/main.ts --bundle --target=es2016 --format=esm --outfile=build/index.js --log-level=warning",
     "check": "npm run typecheck && npm test && npm run build",
-    "golden": "GOLDEN_WRITE=1 vitest run src/engine/golden.test.ts"
+    "golden": "node ../tools/golden.mjs"
   },
   "devDependencies": {
     "@heroiclabs/nakama-js": "^2.8.0",

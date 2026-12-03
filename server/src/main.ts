@@ -15,6 +15,7 @@ import { beforeAddFriends, beforeDeleteStorageObjects, beforeWriteStorageObjects
 import {
   guardedAnalyticsReport,
   guardedGetRemoteConfig,
+  guardedGrantUnlock,
   guardedRegisterPushToken,
   guardedRevenueCatWebhook,
   guardedSetRemoteConfig,
@@ -53,6 +54,7 @@ import {
 // function name in the bundle (which Nakama needs), while the graph sees one
 // dependency instead of one per RPC, keeping main.ts under the god-node limit.
 import * as social from './match/guarded_social';
+import * as founder from './match/guarded_founder';
 import { beforeChannelJoin, beforeGroupChange } from './match/rpc_clubs';
 import * as names from './match/rpc_names';
 import * as feedback from './match/guarded_feedback';
@@ -96,6 +98,11 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('get_card_art', guardedGetCardArt);
   initializer.registerRpc('report_card_art', guardedReportCardArt);
   initializer.registerRpc('get_stats', guardedGetStats);
+  initializer.registerRpc('founder_state', founder.guardedFounderState);
+  initializer.registerRpc('save_company', founder.guardedSaveCompany);
+  initializer.registerRpc('upload_company_logo', founder.guardedUploadCompanyLogo);
+  initializer.registerRpc('set_companies_active', founder.guardedSetCompaniesActive);
+  initializer.registerRpc('report_companies', founder.guardedReportCompanies);
   initializer.registerRpc('club_state', social.guardedClubState);
   initializer.registerRpc('club_list', social.guardedClubList);
   initializer.registerRpc('club_create', social.guardedClubCreate);
@@ -111,9 +118,12 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   // Server-to-server only (runtime http_key; they refuse player sessions).
   initializer.registerRpc('revenuecat_webhook', guardedRevenueCatWebhook);
   initializer.registerRpc('set_remote_config', guardedSetRemoteConfig);
+  initializer.registerRpc('grant_unlock', guardedGrantUnlock);
   initializer.registerRpc('analytics_report', guardedAnalyticsReport);
   initializer.registerRpc('moderation_queue', guardedModerationQueue);
   initializer.registerRpc('moderate_card_art', guardedModerateCardArt);
+  initializer.registerRpc('company_queue', founder.guardedCompanyQueue);
+  initializer.registerRpc('moderate_companies', founder.guardedModerateCompanies);
   initializer.registerRpc('feedback_list', feedback.guardedFeedbackList);
   initializer.registerRpc('feedback_done', feedback.guardedFeedbackDone);
   initializer.registerBeforeAddFriends(beforeAddFriends);

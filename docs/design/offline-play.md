@@ -1,6 +1,6 @@
 # Offline play: plan
 
-Status: being built. Slice 1 (golden games) is in progress. Decision: D31 in `docs/decisions.md` (D30 is taken by the Founder PR).
+Status: being built. Slice 1 (golden games) is in progress. Decision: D31 in `docs/decisions.md`.
 
 Goal: a player with no connection (plane, subway, the home server down) can still play a full game against bots on their phone. A later step adds pass-and-play: several people sharing one phone.
 

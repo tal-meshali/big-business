@@ -4,12 +4,12 @@
  * player owns (store.ts, purchases.ts).
  */
 import { availableCosmetics, dropUnavailable } from './cosmetics';
-import { isClientError, isUserId, reject, requireServer, requireUser } from './input';
+import { isClientError, isUserId, parseBody, readString, refuse, reject, requireServer, requireUser } from './input';
 import { loadProfile, saveProfile } from './profile';
-import { readOwned, revenueCatKey, syncOwned } from './purchases';
+import { readOwned, revenueCatKey, setGranted, syncOwned } from './purchases';
 import { checkRate } from './ratelimit';
 import { readRemoteConfig } from './rpc_config';
-import { catalog, PLUS, unlockCatalog, webhookUserIds } from './store';
+import { catalog, isKnownProduct, PLUS, unlockCatalog, webhookUserIds } from './store';
 
 /** RevenueCat webhook bodies run to a few KB; anything far larger is not one. */
 const WEBHOOK_MAX_BYTES = 65536;
@@ -105,4 +105,36 @@ export const rpcRevenueCatWebhook: nkruntime.RpcFunction = (ctx, logger, nk, pay
     }
   }
   return JSON.stringify({ ok: true, synced: users.length });
+};
+
+/**
+ * Operator grants: give an account a skin or unlock without a purchase,
+ * such as the owner's own account or a tester. Server-to-server with the
+ * runtime http_key; a player session is refused. The grant sits beside the
+ * bought entitlements in the purchases row (purchases.ts setGranted), so a
+ * RevenueCat sync keeps it.
+ *
+ * RPC grant_unlock {userId? | username?, id, revoke?}: `id` is a store id
+ * such as "founder" or "designer". Answers {userId, username, owned}.
+ */
+export const rpcGrantUnlock: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
+  requireServer(ctx);
+  const req = parseBody(payload);
+  const id = readString(req, 'id', 64);
+  refuse(isKnownProduct(id) ? '' : 'unknown id');
+  let userId = req['userId'];
+  let username = '';
+  if (userId === undefined) {
+    const name = readString(req, 'username', 64);
+    // Names are unique in any letter case (rpc_names.ts), so "tal" finds "Tal".
+    const found = name ? nk.sqlQuery('SELECT id, username FROM users WHERE lower(username) = lower($1) LIMIT 1', [name]) : [];
+    refuse(found.length === 1 ? '' : 'no player with that name');
+    userId = String(found[0]!['id']);
+    username = String(found[0]!['username']);
+  }
+  refuse(isUserId(userId) ? '' : 'invalid user');
+  const revoke = req['revoke'] === true;
+  const owned = setGranted(nk, userId as string, id, revoke);
+  logger.info('grant_unlock %s %s %s', revoke ? 'revoked' : 'granted', id, userId as string);
+  return JSON.stringify({ userId, username, owned });
 };

@@ -1,6 +1,6 @@
 # Offline play: plan
 
-Status: plan only, nothing built yet. Decision: D30 in `docs/decisions.md`.
+Status: being built. Slice 1 (golden games) is in progress. Decision: D31 in `docs/decisions.md` (D30 is taken by the Founder PR).
 
 Goal: a player with no connection (plane, subway, the home server down) can still play a full game against bots on their phone. A later step adds pass-and-play: several people sharing one phone.
 
@@ -63,12 +63,13 @@ Same local host with 2 to 7 human seats (bots optional to fill). Before each hum
 
 The risk of option A is drift: a rule change made in TypeScript and forgotten in GDScript. The guard is a set of recorded games both engines must replay identically, checked in CI on every push.
 
-1. **Recorder** (`server/src/engine/golden.ts`, run by `npm run golden`): plays N full games (all seat counts 3 to 7, both bot policies, a few timeouts) from fixed seeds, with the bot rng also seeded, and writes `shared/golden/*.json`: seed, seat list, and for every step the action, the resulting events, every seat's `playerView`, the `legalActions` list and the bot's chosen action.
-2. **TypeScript check** (in `npm test`): replays each file and fails if anything differs. A rule change that alters games forces a re-record, and the diff shows up in review.
-3. **GDScript check** (`client/tests/golden.gd`, a new CI step next to the smoke test): replays the same files through the ported engine and compares every view, event, legal list and bot choice. Any difference fails CI with the game, step and field.
-4. **CI ties them**: like the existing "browser table bundles the current engine" step, CI re-records and fails if the committed golden files are stale. So a TypeScript rule change cannot merge without new golden files, and new golden files cannot pass without the GDScript port matching.
+1. **Recorder** (`server/src/engine/golden.ts`, `npm run golden` writes the files): plays 19 full games from fixed seeds, covering every seat count from 3 to 7, the heuristic bot, the tutorial bot, tie-broken auto moves, humans who time out (and so turn into bots), and a running clock. The bot rng is its own seeded stream. For every step it stores the legal moves, the draw cost, the heuristic bot's pick, the timeout pick, the move applied and its events. Every 8th step and the last one also carry the whole view and state. A separate file holds 150 random dividend-day positions with their results, because full games rarely reach shared ranks or deep shortfalls. Format: `shared/golden/README.md`.
+2. **TypeScript check** (part of `npm test`, so CI runs it on every push): re-records everything in memory and fails if a committed file differs, naming the first differing field. That one check proves the engine still plays the games as recorded, and that the recordings are current. A test also fails if the set stops covering token moves, barred sales, timeouts, deadlines, majority ties, shortfalls or shared ranks.
+3. **GDScript check** (`client/tests/golden.gd`, a new CI step next to the smoke test, in slice 2): replays the same files through the ported engine and compares every legal list, bot choice, event, checkpoint view and state. Any difference fails CI with the game, step and field.
 
-What it catches: rule changes, scoring, dividend ties, bot decisions (since the bot rng is fixed), shuffle order, view fields. What it does not catch: timing in the local host (covered by its own smoke test) and rules no recorded game reaches (mitigation: the recorder also plays crafted edge cases from `game.test.ts`).
+So a TypeScript rule change cannot merge without new recordings, and new recordings cannot pass without the GDScript port matching.
+
+What it catches: rule changes, scoring, dividend ties and shortfalls, bot decisions (since the bot rng is fixed), shuffle order, view fields. What it does not catch: timing in the local host (covered by its own smoke test). There is also a small risk that the bot's `Math.exp` and `Math.pow` round differently in GDScript on a near tie; the recordings would show it as a differing bot pick.
 
 ## 5. PR slices
 
@@ -87,9 +88,9 @@ Rough size: slices 1 to 3 are one large feature, about the size of the profile o
 - **Number types** — JSON round-trip in the host (3.2).
 - **The engine changes during the port** — land slice 1 first so any rule PR merged meanwhile updates the golden files the port is checked against.
 - **Bot strength on old phones** — the bot is simple heuristics; a profile on a low-end Android in slice 3 confirms think time is not CPU-bound.
-- **Cheating** — the phone owns the whole game offline, so nothing from it is trusted. That is why offline games award nothing (D30).
+- **Cheating** — the phone owns the whole game offline, so nothing from it is trusted. That is why offline games award nothing (D31).
 
-## 7. Open decisions (recommended defaults in D30)
+## 7. Open decisions (recommended defaults in D31)
 
 1. Offline games earn no XP, quests, stats or season points: practice only. *(Alternative: queue results and send them later. Rejected: the server cannot check a game it did not run, so it would be a free XP button for a modified client.)*
 2. Online "Vs bots" stays on the server, so it keeps counting. The local engine only runs when there is no connection. *(Alternative: always play bots locally for instant start and less server load, at the cost of those games no longer counting.)*

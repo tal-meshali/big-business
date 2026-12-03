@@ -29,6 +29,14 @@ const FOOT_H := 14.0
 var card_id: int = -1
 var company: int = 0
 var coins: int = 0
+## Radius of the coin badge on a Market share, in card units.
+const COIN_BADGE_R := 22.0
+## How far the coin badge swells after a coin lands (0 = at rest).
+var _badge_pop := 0.0:
+	set(value):
+		_badge_pop = value
+		queue_redraw()
+var _badge_tween: Tween
 var face_up: bool = true
 var selectable: bool = true:
 	set(value):
@@ -246,7 +254,7 @@ func _draw() -> void:
 	_draw_centered_text(String(comp["name"]), Vector2(size.x / 2.0, name_y + 7), 11, Companies.INK, text)
 	draw_line(Vector2(INSET, name_y + 16), Vector2(size.x - INSET, name_y + 16), Companies.INK, 1.2)
 	# Art window: the only area a custom design may replace.
-	var art := Rect2(INSET, name_y + 20, size.x - INSET * 2, size.y - name_y - 20 - FOOT_H - INSET)
+	var art := _art_rect()
 	var art_box := StyleBoxFlat.new()
 	art_box.bg_color = color.lerp(Color.WHITE, 0.78)
 	art_box.border_color = Companies.INK
@@ -266,7 +274,7 @@ func _draw() -> void:
 	if coins > 0:
 		if custom == null:
 			_draw_icon(art.get_center() - Vector2(0, art.size.y * 0.12), minf(art.size.x, art.size.y) * 0.55, color)
-		_draw_coin_badge(coins, art.get_center() + Vector2(0, art.size.y * 0.16))
+		_draw_coin_badge(coins, _coin_spot_local())
 	if blocked:
 		_draw_blocked_stripes(rect)
 
@@ -467,7 +475,56 @@ func _ink_polygon(points: Array, fill: Color, width: float) -> void:
 
 
 func _draw_coin_badge(n: int, c: Vector2) -> void:
-	CapitalChip.badge(self, c, 22, n)
+	# WHY scale the drawing, not the radius: the count's font size is a whole
+	# number of pixels, so a growing radius would make the digit jitter.
+	draw_set_transform(c, 0.0, Vector2.ONE * (1.0 + CapitalChip.COIN_POP * _badge_pop))
+	CapitalChip.badge(self, Vector2.ZERO, COIN_BADGE_R, n)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _art_rect() -> Rect2:
+	var name_y := INSET + BAND_H + 4
+	return Rect2(INSET, name_y + 20, size.x - INSET * 2, size.y - name_y - 20 - FOOT_H - INSET)
+
+
+func _coin_spot_local() -> Vector2:
+	return size / 2.0 + coin_offset()
+
+
+## Where the coin badge sits on screen (canvas coordinates), so a coin
+## thrown at this share lands exactly on it.
+func coin_spot() -> Vector2:
+	return get_global_transform() * _coin_spot_local()
+
+
+## The badge's radius on screen, for sizing a coin that lands on it.
+func coin_spot_radius() -> float:
+	return COIN_BADGE_R * get_global_transform().get_scale().x
+
+
+## Where the coin badge sits relative to the card's centre, in card units
+## (for a share that has no card view yet).
+static func coin_offset() -> Vector2:
+	var name_y := INSET + BAND_H + 4
+	var art := Rect2(INSET, name_y + 20, W - INSET * 2, H - name_y - 20 - FOOT_H - INSET)
+	return art.get_center() + Vector2(0, art.size.y * 0.16) - Vector2(W, H) / 2.0
+
+
+## A coin landed: count it now and swell the badge, so the coin and the
+## number read as one thing instead of the number appearing later. `cap` is
+## the count the newest view gives this share: a render of that view may
+## already include this coin, and the count must never run past it.
+func add_coin(cap: int = -1) -> void:
+	coins = coins + 1 if cap < 0 else mini(coins + 1, cap)
+	queue_redraw()
+	if UiTheme.reduce_motion():
+		return
+	if _badge_tween != null and _badge_tween.is_valid():
+		_badge_tween.kill()
+	# Same feel as the capital chips' tick (SeatView POP_UP / POP_DOWN).
+	_badge_tween = create_tween()
+	_badge_tween.tween_property(self, "_badge_pop", 1.0, 0.08).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_badge_tween.tween_property(self, "_badge_pop", 0.0, 0.22).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 
 
 ## A share you may not take (you hold its regulator token): diagonal hatching.

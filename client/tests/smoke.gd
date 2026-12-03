@@ -115,6 +115,7 @@ func _run() -> void:
 	failures += await _hand_fit_checks()
 	failures += await _get_ready_checks()
 	failures += await _forfeit_checks()
+	failures += await _earnings_checks()
 	failures += await _peek_checks()
 	failures += await _draw_landing_checks()
 	failures += await _play_leaves_hand_checks()
@@ -122,6 +123,7 @@ func _run() -> void:
 	failures += await _friends_checks()
 	failures += await _quests_checks()
 	failures += await _account_checks()
+	failures += await _send_feedback_checks()
 	failures += await _shop_checks()
 	failures += await _designer_checks()
 	failures += await _plus_checks()
@@ -948,12 +950,27 @@ func _get_ready_checks() -> int:
 	if table._ready_ends_msec != ends:
 		push_error("latency jitter should not move the countdown's end")
 		failures += 1
-	# Reconnecting shows above the shade.
+	# Reconnecting shows above the shade (a reconnect with no match is the
+	# lobby's quiet one, which the table leaves alone).
+	var net_match: String = net.match_id
+	net.match_id = "m"
 	table._on_reconnecting(1)
 	if table._reconnect_overlay.get_index() < table._ready_overlay.get_index():
 		push_error("Reconnecting should show above the get-ready shade")
 		failures += 1
+	# A rejoin hides it; a game that could not be rejoined keeps the table
+	# dimmed with Back to lobby in gold.
 	table._on_reconnected()
+	if table._reconnect_overlay.visible:
+		push_error("a rejoin should hide the Reconnecting panel")
+		failures += 1
+	net.match_id = ""
+	table._on_reconnected()
+	if not table._reconnect_overlay.visible or table._reconnect_title.text != "Connection lost" or table._reconnect_leave.theme_type_variation != "PrimaryButton":
+		push_error("a game that cannot be rejoined should say so, with Back to lobby in gold")
+		failures += 1
+	net.match_id = net_match
+	table._reconnect_overlay.visible = false
 	# My turn comes first in this deal: no chime until the countdown ends.
 	v["active"] = 1
 	table._on_view(v.duplicate(true))
@@ -1067,6 +1084,241 @@ func _forfeit_checks() -> int:
 	if table._leave_button.text != "Leave":
 		push_error("after dividend day the button is Leave")
 		failures += 1
+	table.queue_free()
+	return failures
+
+
+## The server's receipt for a won five-seat game that levels the player up.
+func _receipt() -> Dictionary:
+	return {
+		"rank": 1, "seats": 5, "capital": 21, "rate": 2.0, "botsOnly": false,
+		"lines": [{"kind": "capital", "xp": 42}, {"kind": "finish", "xp": 20}, {"kind": "quest", "xp": 45, "text": "Win a game"}],
+		"xp": 107, "xpBefore": 740, "xpAfter": 847, "levelBefore": 4, "levelAfter": 5, "seasonPoints": 12,
+		"quests": [
+			{"id": "d_play_3", "text": "Play 3 games", "progress": 2, "target": 3, "xp": 30, "weekly": false},
+			{"id": "w_win_3", "text": "Win 3 games this week", "progress": 2, "target": 3, "xp": 160, "weekly": true},
+		],
+		"unlocked": ["table_navy"],
+	}
+
+
+## After Dividend day the standings lead on to the earnings report.
+func _earnings_checks() -> int:
+	var failures := 0
+	var report_script = load("res://scripts/ui/earnings_report.gd")
+	if report_script.grouped(999) != "999" or report_script.grouped(1250) != "1,250" or report_script.grouped(1234567) != "1,234,567":
+		push_error("grouped() should set thousands apart with commas")
+		failures += 1
+	var places := [1, 2, 3, 4, 11, 12, 13, 21, 22].map(func(n: int) -> String: return report_script.ordinal(n))
+	if places != ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd"]:
+		push_error("ordinal() wrong: %s" % [places])
+		failures += 1
+	if Leveling.span(5) != Vector2i(800, 1250):
+		push_error("level maths should match the server (level 5 starts at 800 XP, level 6 at 1,250)")
+		failures += 1
+
+	var net: Node = root.get_node("Net")
+	var table = load("res://scenes/table.tscn").instantiate()
+	root.add_child(table)
+	await process_frame
+	var v := _live_view()
+	v["startsInMs"] = 0
+	v["phase"] = "ended"
+	v["legal"] = []
+	v["result"] = {"companies": [], "scores": [{"seat": 0, "bronze": 9, "gold": 4, "score": 21, "rank": 1}]}
+	table._on_view(v.duplicate(true))
+	await process_frame
+	if table._result_continue.visible or not table._result_again.visible or not table._result_leave.visible:
+		push_error("without a receipt the standings keep Play again and Leave")
+		failures += 1
+	table._on_result_continue()
+	if table._earnings_report.visible:
+		push_error("Continue does nothing without a receipt")
+		failures += 1
+	# Play again from the standings closes a report that never opened.
+	table._earnings_report.modulate.a = 0.5
+	table._close_report()
+	if table._earnings_report.visible or not table._result_panel.visible or table._earnings_report.modulate.a != 1.0 or table._report_open:
+		push_error("closing a report that never opened leaves the standings as they were")
+		failures += 1
+	# The receipt arrives after the standings are up: the buttons follow it.
+	net.last_earnings = _receipt()
+	net.earnings_received.emit(net.last_earnings)
+	if not table._result_continue.visible or table._result_again.visible or not table._result_leave.visible:
+		push_error("with a receipt the standings offer Continue, and Leave stays one tap away")
+		failures += 1
+	net.tutorial_mode = true
+	table._sync_result_buttons()
+	if table._result_continue.visible:
+		push_error("the tutorial has no earnings report")
+		failures += 1
+	net.tutorial_mode = false
+	table._sync_result_buttons()
+	await process_frame
+	failures += _check_button_sizes(table._result_panel, "dividend day with Continue")
+
+	table._earnings_report.animate = false
+	table._result_continue.pressed.emit()
+	for i in 4:
+		await process_frame
+	var report = table._earnings_report
+	if not report.visible or table._result_panel.visible or not table._result_backdrop.visible:
+		push_error("Continue swaps the standings for the earnings report")
+		failures += 1
+	var texts := _texts(report)
+	for want in ["Earnings report", "You won the game", "21 capital, 5 players", "21 capital × 2 XP", "+42", "Finished the game", "Quest: Win a game", "+107 XP", "Level 5", "403 XP to level 6", "Season points", "+12", "New look: Navy felt", "Choose it in Quests, on the Looks tab.", "Play 3 games", "2 of 3  ·  +30 XP", "Play again", "Leave"]:
+		if not texts.has(want):
+			push_error("the earnings report should say '%s', got %s" % [want, texts])
+			failures += 1
+	if texts.has("Win 3 games this week"):
+		push_error("the report shows one open quest, the first the server lists")
+		failures += 1
+	if report._level_chip.modulate.a != 1.0 or report._level_box.border_color != UiTheme.GOLD:
+		push_error("a level-up ends on the bright plate with its LEVEL UP chip")
+		failures += 1
+	if report._level_count.text != "847 / 1,250" or report._bar.min_value != 800 or report._bar.max_value != 1250 or report._bar.value != 847:
+		push_error("the level bar shows the XP after the game, got %s at %s" % [report._level_count.text, report._bar.value])
+		failures += 1
+	failures += _check_button_sizes(report, "earnings report")
+	var screen: Vector2 = root.get_visible_rect().size
+	var box: Rect2 = report.get_global_rect()
+	if box.position.x < 0 or box.position.y < 0 or box.end.x > screen.x or box.end.y > screen.y:
+		push_error("the earnings report must fit the screen, got %s in %s" % [box, screen])
+		failures += 1
+	# The server resends the ended view (a rejoin, a resize): the report stays.
+	table._on_view(v.duplicate(true))
+	await process_frame
+	if not report.visible or table._result_panel.visible:
+		push_error("a repeated ended view must not close the earnings report")
+		failures += 1
+
+	# The fill: from the XP before the game, through the level-up, to the end.
+	report.animate = true
+	report.show_report(_receipt())
+	if report._total.text != "+0 XP" or report._level_title.text != "Level 4" or report._level_count.text != "740 / 800" or report._level_sub.text != "60 XP to level 5" or report._bar.value != 740:
+		push_error("the fill starts from the level before the game, got %s, %s, %s, %s" % [report._total.text, report._level_title.text, report._level_count.text, report._level_sub.text])
+		failures += 1
+	if report._level_chip.modulate.a != 0.0 or report._level_box.border_color == UiTheme.GOLD:
+		push_error("the level-up dressing waits for the bar to cross over")
+		failures += 1
+	# A tap on the sheet skips to the end.
+	var tap := InputEventMouseButton.new()
+	tap.button_index = MOUSE_BUTTON_LEFT
+	tap.pressed = true
+	tap.position = report.get_global_rect().get_center()
+	report._input(tap)
+	if report._total.text != "+107 XP" or report._level_title.text != "Level 5" or report._level_sub.text != "403 XP to level 6" or report._level_chip.modulate.a != 1.0 or report._tween != null:
+		push_error("a tap lands the report on its final numbers, got %s, %s" % [report._total.text, report._level_title.text])
+		failures += 1
+	# Two levels in one game end in the last one.
+	var leap := _receipt()
+	leap.merge({"xp": 250, "xpBefore": 0, "xpAfter": 250, "levelBefore": 1, "levelAfter": 3, "unlocked": ["table_navy", "back_sunrise"]}, true)
+	report.animate = false
+	report.show_report(leap)
+	texts = _texts(report)
+	if report._level_title.text != "Level 3" or report._level_count.text != "250 / 450" or not texts.has("New looks: Navy felt, Sunrise") or not texts.has("Choose one in Quests, on the Looks tab."):
+		push_error("a two-level game with two looks reads Level 3 and names both, got %s" % [texts])
+		failures += 1
+
+	# A lost game against bots: half pay, said plainly, no level-up dressing.
+	var quiet := _receipt()
+	quiet.merge({"rank": 3, "seats": 4, "capital": 9, "rate": 1.0, "botsOnly": true, "xp": 19, "xpBefore": 500, "xpAfter": 519, "levelBefore": 4, "levelAfter": 4, "seasonPoints": 0, "unlocked": [],
+		"lines": [{"kind": "capital", "xp": 9}, {"kind": "finish", "xp": 10}]}, true)
+	report.animate = false
+	report.show_report(quiet)
+	await process_frame
+	texts = _texts(report)
+	for want in ["You finished 3rd", "9 capital, 4 players", "9 capital × 1 XP", "+19 XP", "Level 4", "281 XP to level 5", "Games with other people pay double.", "Play 3 games"]:
+		if not texts.has(want):
+			push_error("a bots-only receipt should say '%s', got %s" % [want, texts])
+			failures += 1
+	if report._level_chip.modulate.a != 0.0 or texts.has("Season points"):
+		push_error("no level-up chip and no season row when the game gave neither")
+		failures += 1
+	# A rate that is not a whole number (or none at all) drops the "× n".
+	for odd in [1.5, 0.0]:
+		quiet["rate"] = odd
+		report.show_report(quiet)
+		if not _texts(report).has("9 capital"):
+			push_error("a rate of %s shows the capital without a multiplier, got %s" % [odd, _texts(report)])
+			failures += 1
+	# Four finished quests fold into one line.
+	var busy := _receipt()
+	busy["lines"] = [{"kind": "capital", "xp": 42}, {"kind": "finish", "xp": 20}]
+	for i in 4:
+		busy["lines"].append({"kind": "quest", "xp": 30, "text": "Quest %d" % i})
+	report.show_report(busy)
+	if not _texts(report).has("4 quests completed") or not _texts(report).has("+120"):
+		push_error("more than two finished quests fold into one line, got %s" % [_texts(report)])
+		failures += 1
+
+	# A sheet of its own, centred like the table's, to watch it move.
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(center)
+	var solo = report_script.new()
+	solo.setup()
+	solo.custom_minimum_size.x = 600
+	center.add_child(solo)
+	var presses := [0]
+	solo.play_again.connect(func() -> void: presses[0] += 1)
+	solo.leave.connect(func() -> void: presses[0] += 1)
+	solo.show_report(_receipt())
+	# A second tap meant for Continue lands on Play again: it must not count.
+	solo._again.pressed.emit()
+	solo._leave.pressed.emit()
+	if presses[0] != 0:
+		push_error("the report's buttons take no press in its first moments")
+		failures += 1
+	await process_frame
+	await process_frame
+	# The container sorts as the sheet appears; the settle must survive it.
+	if solo._enter_tween != null and solo._enter_tween.is_running() and solo.scale.x >= 1.0:
+		push_error("the sheet should arrive a little small and settle, got scale %s" % solo.scale)
+		failures += 1
+	# The level-up lands as the bar crosses over, not at the end of the fill.
+	var waited := 0
+	while solo._level_chip.modulate.a == 0.0 and solo._tween != null and waited < 600:
+		await process_frame
+		waited += 1
+	if solo._level_title.text != "Level 5" or solo._level_sub.text != "403 XP to level 6" or solo._level_chip.modulate.a <= 0.0 or solo._pop_tween == null:
+		push_error("at the crossover the plate reads Level 5 with its chip coming in, got %s, %s, chip %s" % [solo._level_title.text, solo._level_sub.text, solo._level_chip.modulate.a])
+		failures += 1
+	solo.finish_motion()
+	if solo._level_badge.pop != 1.0 or solo._level_box.border_color != UiTheme.GOLD or solo._level_chip.modulate.a != 1.0 or solo.scale != Vector2.ONE:
+		push_error("skipping mid level-up lands the badge, the plate and the chip")
+		failures += 1
+	solo._armed_at = 0
+	solo._again.pressed.emit()
+	if presses[0] != 1:
+		push_error("once armed, Play again answers")
+		failures += 1
+	center.queue_free()
+
+	# A seat a bot had to finish: the standings say why there is no report.
+	if table._result_away.visible:
+		push_error("the away note is for a seat a bot finished only")
+		failures += 1
+	var idle := v.duplicate(true)
+	idle["seats"][table._my_seat]["isBot"] = true
+	net.last_earnings = {}
+	table._on_view(idle)
+	await process_frame
+	if not table._result_away.visible or table._result_continue.visible or not table._result_again.visible:
+		push_error("a seat a bot finished gets the away note and Play again, no Continue")
+		failures += 1
+	table._on_view(v.duplicate(true))
+	await process_frame
+
+	# The next game starts from the standings again.
+	v["phase"] = "take"
+	v["result"] = null
+	table._on_view(v.duplicate(true))
+	await process_frame
+	if report.visible or not table._result_panel.visible or table._result_backdrop.visible:
+		push_error("a new game hides the report and resets the standings")
+		failures += 1
+	net.last_earnings = {}
 	table.queue_free()
 	return failures
 
@@ -1500,13 +1752,13 @@ func _friends_checks() -> int:
 		failures += 1
 	panel._row_menu.hide()
 	bo_row = panel._list.get_child(0).get_child(0)
-	panel.set_extras({"waiting": 2, "names": ["Cara", "Dev"], "claimLeft": 5, "sentToday": [bo_id], "sendLeft": 9, "points": 5}, [bo_id])
+	panel.set_extras({"waiting": 2, "names": ["Cara", "Dev"], "claimLeft": 5, "sentToday": [bo_id], "sendLeft": 9, "xp": 15}, [bo_id])
 	await process_frame
 	bo_row = panel._list.get_child(0).get_child(0)
 	if bo_row.get_child(3).text != "Watch" or bo_row.get_child(4).text != "Sent" or not bo_row.get_child(4).disabled:
 		push_error("a friend in a game offers Watch; a gift sent today reads Sent")
 		failures += 1
-	if not panel._gift_row.visible or panel._gift_label.text != "2 gifts from Cara, Dev (+5 track points each)" or panel._collect_button.custom_minimum_size.y < 48:
+	if not panel._gift_row.visible or panel._gift_label.text != "2 gifts from Cara, Dev (+15 XP each)" or panel._collect_button.custom_minimum_size.y < 48:
 		push_error("waiting gifts show with Collect, got '%s'" % panel._gift_label.text)
 		failures += 1
 	panel.set_extras({}, [])
@@ -1594,23 +1846,23 @@ func _quests_checks() -> int:
 	root.add_child(panel)
 	await process_frame
 	var profile := {
-		"trackPoints": 40,
+		"trackXp": 480,
 		"unlocked": ["back_classic", "table_green", "back_midnight"],
 		"equipped": {"cardBack": "back_classic", "table": "table_green"},
 		"track": [
-			{"points": 30, "cosmeticId": "back_midnight"}, {"points": 70, "cosmeticId": "table_navy"},
-			{"points": 120, "cosmeticId": "back_sunrise"}, {"points": 200, "cosmeticId": "table_burgundy"},
-			{"points": 300, "cosmeticId": "back_pinstripe"},
+			{"xp": 360, "cosmeticId": "back_midnight"}, {"xp": 840, "cosmeticId": "table_navy"},
+			{"xp": 1440, "cosmeticId": "back_sunrise"}, {"xp": 2400, "cosmeticId": "table_burgundy"},
+			{"xp": 3600, "cosmeticId": "back_pinstripe"},
 		],
 		"quests": {
 			"daily": [
-				{"id": "d_play_3", "text": "Play 3 games", "target": 3, "points": 10, "progress": 3, "claimable": true, "claimed": false},
-				{"id": "d_win_1", "text": "Win a game", "target": 1, "points": 15, "progress": 0, "claimable": false, "claimed": false},
-				{"id": "d_people", "text": "Play a game with other people", "target": 1, "points": 10, "progress": 1, "claimable": false, "claimed": true},
+				{"id": "d_play_3", "text": "Play 3 games", "target": 3, "xp": 30, "progress": 3, "claimable": true, "claimed": false},
+				{"id": "d_win_1", "text": "Win a game", "target": 1, "xp": 45, "progress": 0, "claimable": false, "claimed": false},
+				{"id": "d_people", "text": "Play a game with other people", "target": 1, "xp": 30, "progress": 1, "claimable": false, "claimed": true},
 			],
 			"weekly": [
-				{"id": "w_win_3", "text": "Win 3 games this week", "target": 3, "points": 40, "progress": 1, "claimable": false, "claimed": false},
-				{"id": "w_coins_25", "text": "Collect 25 coins from Market shares", "target": 25, "points": 30, "progress": 25, "claimable": true, "claimed": false},
+				{"id": "w_win_3", "text": "Win 3 games this week", "target": 3, "xp": 160, "progress": 1, "claimable": false, "claimed": false},
+				{"id": "w_coins_25", "text": "Collect 25 coins from Market shares", "target": 25, "xp": 120, "progress": 25, "claimable": true, "claimed": false},
 			],
 		},
 	}
@@ -1648,39 +1900,43 @@ func _quests_checks() -> int:
 	var by_id := {}
 	for r in panel.rows:
 		by_id[r["id"]] = r
-	if by_id["d_play_3"]["button"].disabled or by_id["d_play_3"]["button"].text != "Claim":
-		push_error("a completed quest must offer Claim")
+	if not by_id["d_play_3"]["button"].visible or by_id["d_play_3"]["button"].disabled or by_id["d_play_3"]["button"].text != "Collect" or by_id["d_play_3"]["done"].visible:
+		push_error("a completed quest must offer Collect")
 		failures += 1
-	if not by_id["d_win_1"]["button"].disabled:
-		push_error("an unfinished quest must not be claimable")
+	if by_id["d_win_1"]["button"].visible or by_id["d_win_1"]["done"].visible:
+		push_error("an unfinished quest shows no button and no tick")
 		failures += 1
-	if not by_id["d_people"]["button"].disabled or by_id["d_people"]["button"].text != "Claimed":
-		push_error("a claimed quest shows Claimed and stays disabled")
+	if by_id["d_people"]["button"].visible or not by_id["d_people"]["done"].visible:
+		push_error("a collected quest shows the Collected tick, not a button")
+		failures += 1
+	# The word stays on one line: the row is no taller than its neighbours.
+	if by_id["d_people"]["done"].get_combined_minimum_size().y > UiTheme.dp(44):
+		push_error("Collected should sit on one line, the tick's row is %s tall" % by_id["d_people"]["done"].get_combined_minimum_size().y)
 		failures += 1
 	if by_id["w_coins_25"]["bar"].value != 25 or by_id["w_coins_25"]["bar"].max_value != 25:
 		push_error("progress bar should mirror progress / target")
 		failures += 1
-	if not panel._track_label.text.contains("Navy felt") or not panel._track_label.text.contains("70"):
+	if not panel._track_label.text.contains("Navy felt") or not panel._track_label.text.contains("840") or by_id["d_win_1"]["count"].text != "0 of 1  ·  +45 XP":
 		push_error("track summary should name the next unlock, got %s" % panel._track_label.text)
 		failures += 1
-	if panel._track_bar.min_value != 30 or panel._track_bar.max_value != 70 or panel._track_bar.value != 40:
+	if panel._track_bar.min_value != 360 or panel._track_bar.max_value != 840 or panel._track_bar.value != 480:
 		push_error("track bar bounds wrong: %s %s %s" % [panel._track_bar.min_value, panel._track_bar.max_value, panel._track_bar.value])
 		failures += 1
 
 	# A claim flips the row and can unlock the next step.
-	panel._apply_claim("d_play_3", 70, ["back_classic", "table_green", "back_midnight", "table_navy"])
-	if not by_id["d_play_3"]["button"].disabled or by_id["d_play_3"]["button"].text != "Claimed":
-		push_error("claimed row should flip to Claimed")
+	panel._apply_claim("d_play_3", 840, ["back_classic", "table_green", "back_midnight", "table_navy"])
+	if by_id["d_play_3"]["button"].visible or not by_id["d_play_3"]["done"].visible:
+		push_error("a collected row should flip to the Collected tick")
 		failures += 1
-	if panel.track_points != 70 or panel._table_buttons["table_navy"].disabled:
-		push_error("claim should update track points and enable the new unlock")
+	if panel.track_xp != 840 or panel._table_buttons["table_navy"].disabled:
+		push_error("a collect should update the track XP and enable the new unlock")
 		failures += 1
 
 	# Picker: locked items disabled, unlocked ones enabled, current one pressed.
 	if panel._back_buttons["back_midnight"].disabled or not panel._back_buttons["back_sunrise"].disabled or not panel._back_buttons["back_pinstripe"].disabled:
 		push_error("card back picker should enable only unlocked backs")
 		failures += 1
-	if not panel._back_buttons["back_sunrise"].text.contains("120"):
+	if not panel._back_buttons["back_sunrise"].text.contains("1,440 XP"):
 		push_error("locked items show their unlock threshold, got %s" % panel._back_buttons["back_sunrise"].text)
 		failures += 1
 	if not panel._back_buttons["back_classic"].button_pressed:
@@ -1761,6 +2017,115 @@ func _quests_checks() -> int:
 
 ## Account linking: no token provider on Linux, so the lobby shows the guest
 ## label and hides both link buttons; the pure helpers behave.
+## Send feedback: the form's rules, the device details it may send, the
+## offline answer, and the More sheet's way in.
+func _send_feedback_checks() -> int:
+	var failures := 0
+	var api = load("res://scripts/net/feedback_api.gd")
+	if api.problem("  ok ") == "" or api.problem("Cards froze") != "":
+		push_error("feedback needs at least 3 characters after trimming")
+		failures += 1
+	var details: Dictionary = api.device_details()
+	for key in details.keys():
+		if not ["app", "os", "model", "screen"].has(key):
+			push_error("device details must not carry %s" % key)
+			failures += 1
+	if not api.describe(details).begins_with("Big Business "):
+		push_error("device details line should start with the app name and version")
+		failures += 1
+	# Offline: nothing is sent and the draft is kept.
+	if await api.send("bug", "Cards froze", true) != api.OFFLINE:
+		push_error("sending offline should answer the offline sentence")
+		failures += 1
+
+	var panel = load("res://scripts/ui/feedback_panel.gd").new()
+	panel.s = 1.0
+	root.add_child(panel)
+	await process_frame
+	if panel.category() != "bug" or not panel._details_switch.button_pressed or not panel._send.disabled:
+		push_error("feedback opens on Bug, details on, Send off until there is text")
+		failures += 1
+	panel._kinds._pick(1)
+	if panel.category() != "idea" or panel._details_switch.button_pressed:
+		push_error("an idea should not add device details by default")
+		failures += 1
+	panel._details_switch.button_pressed = true
+	panel._kinds._pick(2)
+	if not panel._details_switch.button_pressed:
+		push_error("the player's own details choice should stand across kinds")
+		failures += 1
+	panel._edit.text = "x".repeat(1200)
+	panel._on_text_changed()
+	if panel._edit.text.length() != 1000 or panel._count.text != "1000 / 1000":
+		push_error("feedback should stop at 1000 characters and show the count")
+		failures += 1
+	# A paste past the limit loses the pasted tail, never the player's own words after the caret.
+	panel._edit.text = "x".repeat(990) + "END"
+	panel._set_caret_index(990)
+	panel._edit.insert_text_at_caret("y".repeat(50))
+	panel._on_text_changed()
+	if panel._edit.text.length() != 1000 or not panel._edit.text.ends_with("END"):
+		push_error("a paste past the limit should keep the text after the caret")
+		failures += 1
+	if api.email_problem("") != "" or api.email_problem(" dana@example.com ") != "" or api.email_problem("dana at example") == "" or api.email_problem("dana@example") == "":
+		push_error("email is optional, and a typed one must look like an address")
+		failures += 1
+	for bad in ["da na@x.com", "dana" + String.chr(0xa0) + "@x.com", "dana@x", "dana@.com", "a@b@c.com", "dana" + String.chr(0x202e) + "@x.com"]:
+		if api.email_problem(bad) == "":
+			push_error("email %s should be refused, as the server does" % bad)
+			failures += 1
+	if api.email_problem("Dana.Q@Example.co.uk") != "":
+		push_error("an ordinary email should pass")
+		failures += 1
+	if await api.send("idea", "Dark mode please", false, "Dana", "dana@") != api.BAD_EMAIL:
+		push_error("a bad email should be caught before sending")
+		failures += 1
+	if api.problem(String.chr(0x200b).repeat(5)) == "":
+		push_error("invisible characters alone are not feedback")
+		failures += 1
+	panel._edit.text = "The market froze after I sold"
+	panel._on_text_changed()
+	if panel._send.disabled or panel._count.text != "":
+		push_error("Send should be on with text, and the count quiet below the limit")
+		failures += 1
+	await panel._on_send()
+	if not panel._note.visible or panel._note.text != api.OFFLINE or panel._edit.text.is_empty() or panel._thanks.visible:
+		push_error("a failed send should say why and keep the draft")
+		failures += 1
+	# Name and email only once the app knows the player is 13 or older.
+	panel.reset_view()
+	await process_frame
+	if not panel._age_box.visible or panel._contact_box.visible:
+		push_error("with no age answer the sheet should ask the age, not show name and email")
+		failures += 1
+	panel.age_bracket = "under13"
+	panel._show_age()
+	if panel._contact_box.visible or not panel._kid_line.visible or panel._age_box.visible:
+		push_error("a player under 13 should get the kind line, never name and email")
+		failures += 1
+	panel.age_bracket = "16plus"
+	panel._show_age()
+	if not panel._contact_box.visible or panel._kid_line.visible:
+		push_error("a player 13 or older should see name and email")
+		failures += 1
+	panel.queue_free()
+
+	var main = root.get_children().filter(func(n: Node) -> bool: return n.has_method("_open_feedback_sheet"))
+	if main.is_empty():
+		push_error("the lobby should offer Send feedback")
+		failures += 1
+	else:
+		main[0]._open_feedback_sheet()
+		if not main[0]._feedback_sheet.visible:
+			push_error("Send feedback should open its sheet")
+			failures += 1
+		main[0]._feedback_panel.closed.emit()
+		if main[0]._feedback_sheet.visible:
+			push_error("Close should hide the feedback sheet")
+			failures += 1
+	return failures
+
+
 func _account_checks() -> int:
 	var failures := 0
 	var avail: Dictionary = SocialTokens.available()
@@ -1882,7 +2247,7 @@ func _shop_checks() -> int:
 		failures += 1
 	# The quests picker labels paid skins instead of showing a points cost.
 	var quests = main._quests_panel
-	quests.apply_profile({"trackPoints": 0, "unlocked": ["back_classic", "table_green"], "track": [], "equipped": {}})
+	quests.apply_profile({"trackXp": 0, "unlocked": ["back_classic", "table_green"], "track": [], "equipped": {}})
 	var picker_text := ""
 	for b in quests.find_children("*", "Button", true, false):
 		if String(b.text).begins_with("Gilded"):

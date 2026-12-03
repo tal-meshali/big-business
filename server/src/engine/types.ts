@@ -96,7 +96,8 @@ export interface DividendResult {
 }
 
 export type GameEvent =
-  | { type: 'took_supply'; seat: number; cost: number }
+  /** `paid`: ids of the Market shares that took a coin, in Market order. */
+  | { type: 'took_supply'; seat: number; cost: number; paid: number[] }
   | { type: 'took_market'; seat: number; card: Card; coins: number }
   | { type: 'played'; seat: number; card: Card; to: 'portfolio' | 'market' }
   | { type: 'token_moved'; company: CompanyId; from: number | null; to: number }

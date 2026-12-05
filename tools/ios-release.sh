@@ -35,6 +35,10 @@ case $build in
 	''|*[!0-9]*) fail "application/version in $presets is '$build', expected a whole number" ;;
 esac
 
+[ -x "$godot" ] || fail "Godot not found at $godot (set GODOT=/path/to/Godot)"
+
+# A failed export after the bump leaves a skipped build number; that is fine,
+# App Store Connect only needs each upload to be higher than the last.
 if [ "${1:-}" != "--no-bump" ]; then
 	next=$((build + 1))
 	# Only the iOS preset's line: the Android presets use version/code.
@@ -43,7 +47,6 @@ if [ "${1:-}" != "--no-bump" ]; then
 	build=$next
 fi
 
-[ -x "$godot" ] || fail "Godot not found at $godot (set GODOT=/path/to/Godot)"
 rm -rf "$out"
 mkdir -p "$out"
 "$godot" --headless --path client --export-release "iOS" "../$out/BigBusiness.ipa"
@@ -54,10 +57,12 @@ problems=""
 if grep -A1 'UsageDescription</key>' "$plist" | grep -q '<string></string>'; then
 	problems="$problems\n- an empty privacy usage description (fill privacy/*_usage_description in the iOS preset)"
 fi
-grep -q 'ITSAppUsesNonExemptEncryption' "$plist" \
-	|| problems="$problems\n- ITSAppUsesNonExemptEncryption is missing (docs/testflight.md, section 5)"
+grep -A1 'ITSAppUsesNonExemptEncryption' "$plist" | grep -q '<false' \
+	|| problems="$problems\n- ITSAppUsesNonExemptEncryption is missing or not false (docs/testflight.md, section 5)"
 [ -n "$(opt application/app_store_team_id)" ] \
 	|| problems="$problems\n- application/app_store_team_id is empty (your paid team's Team ID)"
+[ "$(opt application/short_version)" = "$(sed -n 's/^config\/version="\(.*\)"$/\1/p' client/project.godot)" ] \
+	|| problems="$problems\n- application/short_version differs from config/version in client/project.godot"
 server=$(sed -n 's/^const SERVER_ADDRESS := "\(.*\)"$/\1/p' client/scripts/game/app_info.gd)
 [ -n "$server" ] || problems="$problems\n- SERVER_ADDRESS in client/scripts/game/app_info.gd is empty, so testers would connect to 127.0.0.1"
 privacy=$(sed -n 's/^const PRIVACY_URL := "\(.*\)"$/\1/p' client/scripts/game/app_info.gd)

@@ -3,6 +3,7 @@
 @font-face {
   font-family: "Archivo Black";
   src: url("fonts/archivo_black.ttf") format("truetype");
+  font-weight: 400;
   font-display: swap;
 }
 
@@ -15,6 +16,8 @@
   --ink-soft: #5b5578;
   --rule: #e8e1cc;
   --link: #4a2fc2;
+  --lip: #0b0720;
+  --tint: #f6f0de;
 }
 
 * { box-sizing: border-box; }
@@ -25,21 +28,26 @@ body {
   margin: 0;
   background: var(--night) radial-gradient(120% 60% at 50% 0%, var(--royal), var(--night) 70%) no-repeat;
   color: var(--ink);
-  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 1.0625rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 .band {
   max-width: 46rem;
   margin: 0 auto;
-  padding: 1.25rem 1.25rem 1rem;
+  padding: 1.25rem 0.75rem 1rem;
 }
 
 .brand {
   font-family: "Archivo Black", system-ui, sans-serif;
   font-size: 1.35rem;
   letter-spacing: 0.01em;
+  display: inline-block;
+  rotate: -3deg;
   color: var(--gold);
   text-decoration: none;
+  -webkit-text-stroke: 4px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 var(--lip);
 }
 
 main {
@@ -50,8 +58,8 @@ main {
 
 article {
   background: var(--cream);
-  border: 3px solid var(--ink);
   border-radius: 20px;
+  box-shadow: 0 6px 0 var(--lip), 0 20px 48px rgb(0 0 0 / 0.35);
   padding: 2rem 1.5rem 2.25rem;
 }
 
@@ -76,7 +84,7 @@ h2 {
   scroll-margin-top: 1rem;
 }
 
-h3 { font-size: 1.05rem; margin: 1.5rem 0 0.25rem; }
+h3 { font-size: 1.125rem; margin: 1.5rem 0 0.25rem; }
 
 p, ul { margin: 0 0 1rem; max-width: 65ch; }
 
@@ -88,10 +96,13 @@ li { margin-bottom: 0.4rem; }
 .lede { font-size: 1.15rem; line-height: 1.55; }
 
 a { color: var(--link); text-underline-offset: 0.15em; }
-a:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; border-radius: 3px; }
+a:hover { text-decoration-thickness: 2px; }
+a:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; border-radius: 3px; }
+.band a:focus-visible, .foot a:focus-visible { outline-color: var(--gold); }
+::selection { background: var(--gold); color: var(--ink); }
 
 .toc {
-  background: #f6f0de;
+  background: var(--tint);
   border-radius: 12px;
   padding: 1rem 1.25rem 0.5rem;
   margin: 1.5rem 0 0;
@@ -102,7 +113,7 @@ a:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; border-ra
 .foot {
   max-width: 46rem;
   margin: 0 auto;
-  padding: 1.5rem 1.25rem 3rem;
+  padding: 1.5rem 0.75rem 3rem;
   color: #b7aee6;
   font-size: 0.9rem;
 }

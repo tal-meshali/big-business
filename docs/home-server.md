@@ -31,7 +31,7 @@ The script is safe to run again, and every step skips what is already done. It:
 - **Server-to-server RPCs** (Remote Config, analytics, moderation in `docs/deploy.md`): use the public address with `NAKAMA_HTTP_KEY` from `.env.home`, or `http://127.0.0.1:7350` on the PC.
 - **Free unlocks** (your own account, testers): `home\grant.ps1 -Name <player name>` gives Founder; `-Id designer` (or another store id) gives that instead, `-Player <id>` picks by player id, and `-Revoke` takes a gift back without touching anything bought. It calls `grant_unlock`; the gift survives store syncs.
 - **Player feedback** (More > Send feedback, decision D29): `home\feedback.ps1` prints the newest 20 messages (`-Limit 50` for more); `home\feedback.ps1 -Done <key>,<key>` clears handled ones, `-Player <id>` deletes one player's messages, and every listing deletes messages older than 90 days. They are also in the console under Storage, collection `feedback`.
-- **Backups**: `home\backup.ps1` writes `home\backups\nakama-<date>.dump` and keeps the newest 14. Each run is logged in `home\backups\backup.log`. Copy one off the PC now and then. The dumps hold player data, so keep them private. Restore with `home\restore.ps1 -File <dump>`, which backs up the current database first.
+- **Backups**: `home\backup.ps1` writes `home\backups\nakama-<date>.dump` and keeps the newest 14. Each run is logged in `home\backups\backup.log`. Copy one off the PC now and then, and delete older copies after 14 days: the privacy policy (`site/privacy/index.html`) says deleted data leaves backups within 14 days. The dumps hold player data, so keep them private. Restore with `home\restore.ps1 -File <dump>`, which backs up the current database first.
 
 ## Moving players over from Fly
 

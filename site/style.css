@@ -1,0 +1,109 @@
+/* Big Business public pages (privacy policy, support). The game's night
+   purple frames a cream reading sheet, as in the app's panels. */
+@font-face {
+  font-family: "Archivo Black";
+  src: url("fonts/archivo_black.ttf") format("truetype");
+  font-display: swap;
+}
+
+:root {
+  --night: #120c2e;
+  --royal: #2b1d73;
+  --gold: #ffc83d;
+  --cream: #fffdf6;
+  --ink: #1a1238;
+  --ink-soft: #5b5578;
+  --rule: #e8e1cc;
+  --link: #4a2fc2;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--night) radial-gradient(120% 60% at 50% 0%, var(--royal), var(--night) 70%) no-repeat;
+  color: var(--ink);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.band {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1.25rem 1.25rem 1rem;
+}
+
+.brand {
+  font-family: "Archivo Black", system-ui, sans-serif;
+  font-size: 1.35rem;
+  letter-spacing: 0.01em;
+  color: var(--gold);
+  text-decoration: none;
+}
+
+main {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 0 0.75rem;
+}
+
+article {
+  background: var(--cream);
+  border: 3px solid var(--ink);
+  border-radius: 20px;
+  padding: 2rem 1.5rem 2.25rem;
+}
+
+@media (min-width: 40rem) {
+  article { padding: 2.75rem 3rem 3rem; }
+}
+
+h1, h2 {
+  font-family: "Archivo Black", system-ui, sans-serif;
+  font-weight: 400;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+h1 { font-size: clamp(1.9rem, 6vw, 2.5rem); margin: 0 0 0.25rem; }
+
+h2 {
+  font-size: 1.3rem;
+  margin: 2.5rem 0 0.75rem;
+  padding-top: 1.25rem;
+  border-top: 2px solid var(--rule);
+  scroll-margin-top: 1rem;
+}
+
+h3 { font-size: 1.05rem; margin: 1.5rem 0 0.25rem; }
+
+p, ul { margin: 0 0 1rem; max-width: 65ch; }
+
+ul { padding-left: 1.25rem; }
+li { margin-bottom: 0.4rem; }
+
+.meta { color: var(--ink-soft); margin-bottom: 1.5rem; font-size: 0.95rem; }
+
+.lede { font-size: 1.15rem; line-height: 1.55; }
+
+a { color: var(--link); text-underline-offset: 0.15em; }
+a:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; border-radius: 3px; }
+
+.toc {
+  background: #f6f0de;
+  border-radius: 12px;
+  padding: 1rem 1.25rem 0.5rem;
+  margin: 1.5rem 0 0;
+}
+.toc ol { margin: 0 0 0.5rem; padding-left: 1.25rem; columns: 2 14rem; column-gap: 2rem; }
+.toc li { break-inside: avoid; }
+
+.foot {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3rem;
+  color: #b7aee6;
+  font-size: 0.9rem;
+}
+.foot a { color: #fff0a0; }

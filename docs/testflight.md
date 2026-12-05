@@ -1,14 +1,15 @@
 # Getting the iOS build onto TestFlight
 
-From a Godot export to testers' phones. The Godot side is `client/export_presets.cfg` (preset "iOS") and `tools/ios-export.sh`; the rest happens in Xcode, the Apple Developer portal and App Store Connect. Apple renames menus from time to time; where this guide is unsure of a current name it says so.
+From a Godot export to testers' phones. The Godot side is `client/export_presets.cfg` (preset "iOS") and `tools/ios-release.sh`; the rest happens in Xcode, the Apple Developer portal and App Store Connect. Apple renames menus from time to time; where this guide is unsure of a current name it says so.
 
 ## 1. Prerequisites
 
 1. **Apple Developer Program**: a paid membership (99 USD a year), enrolled by you at developer.apple.com with your own Apple ID. The free personal team that runs debug builds on your iPhone cannot upload to App Store Connect. After enrolling, check the Team ID on the Membership page; it must match `application/app_store_team_id` in the iOS preset (`K6X8PQ2VZN` today).
 2. **Final bundle id**: `com.talmeshali.bigbusiness` is a placeholder. Pick the permanent one now; it cannot change after the first upload. Set it in both presets (`application/bundle_identifier` for iOS, `package/unique_name` for Android) and in the server's `APPLE_BUNDLE_ID` (`docs/deploy.md`, Social sign-in).
-3. **Deployed server**: done. The server runs at `https://big-business-server.fly.dev` (`docs/deploy.md`, Fly.io), and `SERVER_ADDRESS` / `SERVER_KEY` in `client/scripts/game/app_info.gd` already point at it, so testers connect there without typing anything.
-4. **Support email and privacy policy URL**: fill `SUPPORT_EMAIL` and `PRIVACY_URL` in `client/scripts/game/app_info.gd`. The Help screen shows them, and App Store Connect asks for a privacy policy URL and a feedback email for external testing.
-5. **Xcode** 26.6 is installed. In Xcode, Settings, Accounts, add the Apple ID that holds the paid membership.
+3. **Deployed server**: done. The server runs on the home Windows PC (`docs/home-server.md`) at `https://desktop-j5t74pv.taild5bda7.ts.net`, and `SERVER_ADDRESS` / `SERVER_KEY` in `client/scripts/game/app_info.gd` already point at it, so testers connect there without typing anything. Run `home\update.ps1` on the PC before each build so the server matches the client, and keep the PC on while people test (Beta App Review plays the game too).
+4. **Privacy policy page**: written in `site/privacy/index.html` and published by GitHub Pages at `https://tal-meshali.github.io/big-business/privacy/` (already in `PRIVACY_URL`). The page goes live only from the default branch (`claude/startups-mobile-card-game-c51fs4`), so the pull request that added it must be merged first. Then turn Pages on once: on GitHub, the repository's Settings, Pages, Build and deployment, Source: **GitHub Actions**. Then open Actions, "Public pages", Run workflow (it also runs by itself whenever `site/` changes on the default branch). If the run triggered by the merge failed because Pages was not on yet, that is expected: run it again after turning Pages on. The page should load at that address within a minute or two. The site's home page (`site/index.html`, `https://tal-meshali.github.io/big-business/`) works as the support URL App Store Connect asks for, and its "Delete your account" section (`#delete`) is the web deletion page Google Play asks for.
+5. **Support email**: pick the address players and Apple can write to and put it in three places: `SUPPORT_EMAIL` in `client/scripts/game/app_info.gd` (the Help screen shows an "Email support" button once it is set), and the commented spot in the Contact section of `site/privacy/index.html` and in `site/index.html`. App Store Connect asks for it as the feedback email for external testing. Until then the policy points people to the in-app feedback sheet.
+6. **Xcode** 26.6 is installed. In Xcode, Settings, Accounts, add the Apple ID that holds the paid membership.
 
 ## 2. App ID and app record
 
@@ -28,29 +29,31 @@ In `client/export_presets.cfg`, preset "iOS" (`[preset.1.options]`):
 
 1. `application/short_version` is the version players see (`CFBundleShortVersionString`, today `0.1.0`). Keep it equal to `config/version` in `client/project.godot`, which the app shows as its version.
 2. `application/version` is the build number (`CFBundleVersion`, today `1`).
-3. **Every upload needs a new build number** for the same version: App Store Connect refuses a duplicate. Bump `application/version` (2, 3, ...) before each export. When `short_version` goes up, the build number may restart, but always increasing is simplest.
+3. **Every upload needs a new build number** for the same version: App Store Connect refuses a duplicate. `tools/ios-release.sh` adds 1 to `application/version` on every run (`--no-bump` keeps it, for re-exporting the same build; a failed run can skip a number, which is fine); commit the change after the upload so the next one starts from it. When `short_version` goes up, the build number may restart, but always increasing is simplest.
+4. **iPhone only**: `application/targeted_device_family=0` (iPhone). The layout is drawn for tall phones, and an app that lists iPad needs iPad screenshots and is reviewed on an iPad; iPad support can be added in a later version but never removed once a version ships with it. iPads can still run the iPhone app in its phone-sized window, and Apple may review it that way, so open it on an iPad once before external review. Godot requires an A12 chip or newer (`iphone-ipad-minimum-performance-a12`), so iPhone XS / XR and later can install it; iPhone X and older cannot.
 
 ## 4. Export, archive and upload
 
-1. **Export a release project.** `tools/ios-export.sh` exports with `--export-debug`, which is right for running on your phone from Xcode but puts the debug engine library in the project. For TestFlight, run the same export as release:
+1. **Export a release project.** On the default branch (`git checkout claude/startups-mobile-card-game-c51fs4 && git pull`), run:
 
    ```
-   ~/Applications/Godot.app/Contents/MacOS/Godot --headless --path client --export-release "iOS" ../build/ios/BigBusiness.ipa
+   tools/ios-release.sh
    ```
 
-   With `export_project_only=true` this writes `build/ios/BigBusiness.xcodeproj` and does not build an `.ipa`. The script's x86_64 simulator `ARCHS` edit only affects simulator builds, so it is not needed here (and harmless if present).
-2. **Open** `build/ios/BigBusiness.xcodeproj` in Xcode.
+   It bumps the build number (section 3), exports the "iOS" preset with `--export-release` into a fresh `build/ios-release/` (`tools/ios-export.sh` stays for debug runs on your phone and the simulator: it uses the debug engine and the x86_64 simulator edit), and stops with a list if something App Store Connect would reject is wrong: an empty privacy usage description, an encryption key that is missing or not false, an empty team id, a version that differs from `config/version`, an empty server address or privacy URL. With `export_project_only=true` Godot writes the Xcode project, not an `.ipa`. Set `GODOT=/path/to/Godot` if Godot is not at `~/Applications/Godot.app`.
+2. **Open** `build/ios-release/BigBusiness.xcodeproj` in Xcode.
 3. **Signing**: select the BigBusiness project, target BigBusiness, Signing & Capabilities. Tick "Automatically manage signing", Team: your paid team (not "(Personal Team)"). Check the Bundle Identifier is the final one. Xcode creates the distribution certificate and provisioning profile itself.
 4. **Destination**: in the toolbar's run destination menu choose "Any iOS Device (arm64)". Archive is greyed out while a simulator is selected.
 5. **Archive**: Product, Archive. The Organizer opens with the new archive when it finishes.
 6. **Upload**: in the Organizer select the archive, Distribute App, choose App Store Connect (in recent Xcode versions the option may be labelled "App Store Connect" or "TestFlight & App Store"; pick the one that uploads), then Upload. Keep the defaults (upload symbols, automatic signing) and confirm.
 7. Re-exporting from Godot overwrites the Xcode project, so redo step 3 after every export unless the team is already right (the preset's team id carries over).
+8. **Commit the build number**: `git commit -m "iOS build N" client/export_presets.cfg`, then push (or let a Claude session do it), so the next export does not reuse it.
 
 ## 5. Export compliance
 
 Apple asks whether the app uses encryption. Big Business only uses HTTPS and WSS through the system's TLS, which is exempt, so the answer is "no non-exempt encryption".
 
-1. **Godot 4.6.3 already writes the key.** The exported `build/ios/BigBusiness/BigBusiness-Info.plist` contains `ITSAppUsesNonExemptEncryption` set to `false`, so App Store Connect should not show the question. Check that file after each export.
+1. **Godot 4.6.3 already writes the key.** The exported `build/ios-release/BigBusiness/BigBusiness-Info.plist` contains `ITSAppUsesNonExemptEncryption` set to `false`, so App Store Connect should not show the question. `tools/ios-release.sh` checks it after each export.
 2. Do **not** add the key again through `application/additional_plist_content`: the plist would then hold it twice. Only if a future Godot version stops writing it, append it to the existing value:
 
    ```
@@ -59,7 +62,31 @@ Apple asks whether the app uses encryption. Big Business only uses HTTPS and WSS
 
 3. If a build still shows "Missing Compliance" in TestFlight, open the build and answer the encryption question by hand (none / exempt standard encryption). It applies to that build only.
 
-## 6. TestFlight
+## 6. App privacy answers
+
+Apple asks two things about data, and the answers must match `site/privacy/index.html`.
+
+1. **Privacy manifest** (in the build): the iOS preset's `privacy/collected_data/*` options make Godot write `PrivacyInfo.xcprivacy` with the data the game collects, none of it used for tracking. Change them when the game starts collecting something new (sign-in, push, purchases) and update the policy at the same time.
+2. **App Privacy in App Store Connect** (your app, App Privacy; needed before the App Store, and for external TestFlight it does no harm to fill it now). Answer "Yes, we collect data", none of it used for tracking, all of it linked to the player's account:
+
+   | Category, type | Why (Apple's purpose) | Where it comes from |
+   |---|---|---|
+   | Contact Info, Name | App Functionality | the player name, and the optional name in feedback |
+   | Contact Info, Email Address | App Functionality | optional, only in feedback, 13 and older |
+   | User Content, Photos or Videos | App Functionality | Designer card art and Founder logos |
+   | User Content, Gameplay Content | App Functionality | progress, game results, stats |
+   | User Content, Customer Support | App Functionality | feedback messages |
+   | User Content, Other User Content | App Functionality | Founder company names, report reasons |
+   | Identifiers, User ID | App Functionality | the game account id |
+   | Identifiers, Device ID | App Functionality | the guest login (identifier for vendor) |
+   | Usage Data, Product Interaction | Analytics | first-30-day active days and first-session steps, on our own server |
+   | Diagnostics, Other Diagnostic Data | App Functionality | optional device details in feedback |
+   | Other Data, Other Data Types | App Functionality | age range and country code, for the upload age rules |
+
+   Not collected today: location, contacts, browsing, purchases (add Purchase History when RevenueCat is live), crash data, advertising data. Age rating: answer the questionnaire with no objectionable content; the app has no chat and no web browsing, but does have user-generated pictures and names that are reviewed and can be reported.
+3. **Account deletion**: Apple's guideline 5.1.1(v) asks apps that create accounts to let players delete them inside the app. The guest account is created automatically, so this applies before the App Store release (internal TestFlight does not check it, and Beta App Review usually does not). Until there is an in-app button, the policy and the support page tell players to ask through feedback. To delete by hand: in the Nakama console find the account and delete it (this removes its own storage, friends and leaderboard records), then run `home\feedback.ps1 -Player <user id>` for its feedback; rows the server keeps under the system user (reports, whose key contains the reporter and reported user ids, and the card art and company queues) can be found by the user id and removed in the console's Storage view. An in-app "Delete my account" button backed by a server RPC that does all of this is the proper fix before the App Store.
+
+## 7. TestFlight
 
 1. **Processing**: after the upload, the build appears in App Store Connect, your app, TestFlight, usually within 5 to 30 minutes (sometimes longer). Apple emails you when it is ready, or when it is rejected with an ITMS error.
 2. **Internal testers** (no review): people on your App Store Connect team, up to 100. Add them in Users and Access first (any role works; they accept an email invitation), then in TestFlight create an internal group, add them, and add the build to the group. "Automatic distribution" sends every new build to the group.
@@ -67,20 +94,13 @@ Apple asks whether the app uses encryption. Big Business only uses HTTPS and WSS
 4. **Installing**: testers install the TestFlight app from the App Store, then open the invitation email (or the public link) on the iPhone and tap Accept or Install. Updates arrive in the TestFlight app. Builds expire 90 days after upload.
 5. Testers send screenshots and comments from the TestFlight app; they appear under TestFlight, Feedback in App Store Connect.
 
-## 7. Common failures
+## 8. Common failures
 
 - **Missing or invalid 1024 icon**: the App Store icon must be 1024x1024 PNG with no alpha channel. `client/icons/icon_1024.png` is 1024 px and has no alpha today (`sips -g hasAlpha client/icons/icon_1024.png` prints `no`). If a new icon has alpha, flatten it: `sips -s format jpeg icon.png --out /tmp/i.jpg && sips -s format png /tmp/i.jpg --out icon_1024.png`. The preset's `icons/icon_1024x1024` must point at it.
 - **Missing Compliance** on a build: see section 5; answer it in the build's page or check the plist key.
 - **Invalid bundle id / no matching app record** at upload: the bundle id in Xcode must match the App ID and the app record exactly (case included). Fix `application/bundle_identifier`, re-export, re-archive.
 - **Signing or provisioning errors** ("No profiles for ... were found", "requires a development team"): in Signing & Capabilities pick the paid team, keep automatic signing on, and make sure Xcode, Settings, Accounts shows the membership. A profile left over from the personal team can be cleared with "Download Manual Profiles" or by removing and re-adding the account. "Communication with Apple failed" usually means the App ID is not registered under the paid team (section 2, step 1).
 - **Duplicate build number** ("bundle version must be higher"): bump `application/version` (section 3) and export again.
-- **ITMS-90683 missing purpose string**: Godot always writes `NSCameraUsageDescription` and `NSMicrophoneUsageDescription`, empty unless set, and Xcode warns about them. Leaving the preset options empty does not remove the keys; it only leaves them empty, which Apple can reject. Fill them in the iOS preset:
-
-  ```
-  privacy/camera_usage_description="Big Business does not use the camera."
-  privacy/microphone_usage_description="Big Business does not use the microphone."
-  ```
-
-  `privacy/photolibrary_usage_description` is already set for Designer. If a later feature uses the camera or microphone, replace the sentence with what it does.
+- **ITMS-90683 missing purpose string**: Godot always writes `NSCameraUsageDescription` and `NSMicrophoneUsageDescription`, empty unless set, and Apple can reject empty ones. The iOS preset now fills both ("Big Business does not use the camera/microphone.") and `privacy/photolibrary_usage_description` for Designer; `tools/ios-release.sh` stops if any is empty. If a later feature uses the camera or microphone, replace the sentence with what it does.
 - **Archive greyed out**: a simulator is selected; choose "Any iOS Device (arm64)".
 - **Testers cannot connect**: the build still points at the local default. Check `SERVER_ADDRESS` and `SERVER_KEY` in `app_info.gd` before exporting, and that `curl https://<domain>/` answers.

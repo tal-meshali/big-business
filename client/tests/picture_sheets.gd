@@ -62,6 +62,7 @@ func _run() -> void:
 	_blockers(sc, sc, stops)
 	_check(stops.is_empty(), "Founder: nothing in the sheet swallows a drag %s" % [stops])
 	_check(TouchScroll.keeps_touch(fp._name_edit, sc), "Founder: the Name box keeps its touch")
+	_check(sc.scroll_deadzone >= 8, "Founder: a tap that wobbles a little stays a tap (deadzone %d)" % sc.scroll_deadzone)
 
 	# Emptying the Name box with backspace, down to nothing.
 	var edit: LineEdit = fp._name_edit
@@ -76,11 +77,15 @@ func _run() -> void:
 	var dp = load("res://scripts/ui/designer_panel.gd").new()
 	dp.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dp)
+	# The parts list is built from state after the sheet is in the tree.
+	var empty_deck := {"back": null, "backStatus": null, "art": [null, null, null, null, null, null], "artStatus": [null, null, null, null, null, null]}
+	dp.apply_state({"enabled": true, "owned": true, "slots": 3, "blocker": "", "decks": [empty_deck, empty_deck, empty_deck], "active": 0})
 	await process_frame
 	var dsc := _scroll_of(dp._preview)
 	stops = []
 	_blockers(dsc, dsc, stops)
 	_check(stops.is_empty(), "Designer: nothing in the sheet swallows a drag %s" % [stops])
+	_check(dp._parts_list.get_child_count() > 0, "Designer: the parts list was built (so the check above covers it)")
 	dp.queue_free()
 
 	# Pictures by their first bytes.

@@ -15,8 +15,15 @@ class_name TouchScroll
 const KEEP := &"touch_scroll_keep"
 
 
+## How far (px) a finger may wander before a press becomes a scroll.
+## WHY: with the default 0, a tap that moved a single pixel scrolled the
+## sheet and the tap was lost; a real finger nearly always moves a little.
+const DEADZONE := 12
+
+
 ## Applies to everything under `scroll` now and to what is added later.
 static func watch(scroll: ScrollContainer) -> void:
+	scroll.scroll_deadzone = DEADZONE
 	if scroll.is_inside_tree():
 		_start(scroll)
 	scroll.tree_entered.connect(func() -> void: _start(scroll))

@@ -97,7 +97,7 @@ static func draw_medal(ci: CanvasItem, c: Vector2, r: float, u: float, tier: Str
 	if tier.is_empty():
 		return
 	var cols := ring_colors(tier)
-	var m := maxf(r * scale, 6.0 * u)
+	var m := maxf(r * scale, 6.5 * u)
 	var at := c + Vector2.from_angle(-PI / 4.0) * r * reach
 	var edge := maxf(1.0, 1.1 * u)
 	var ink := UiTheme.OUTLINE
@@ -107,13 +107,14 @@ static func draw_medal(ci: CanvasItem, c: Vector2, r: float, u: float, tier: Str
 	ci.draw_circle(at, m - edge, _tone(cols[1], dim), true, -1.0, true)
 	ci.draw_circle(at + Vector2(0, -0.3 * edge), m - edge * 1.4, _tone(cols[0], dim), true, -1.0, true)
 	var k := (m - edge) * 0.8
-	# WHY a size switch: small, the crown's jewels read as eyes; only the
-	# profile-sized medal (the investor card) gets them.
+	# WHY a size switch: small, the crown's jewels read as eyes and the
+	# brush's band and ink outline swallow its gold head; only the
+	# profile-sized medal (the investor card) gets those details.
 	var small := k < 7.5 * u
 	if tier == FOUNDER:
 		_draw_crown(ci, at + Vector2(0, 0.08 * k), k, small, dim)
 	else:
-		_draw_brush(ci, at, k, edge, dim)
+		_draw_brush(ci, at, k, edge, small, dim)
 
 
 ## Where seats put the medal: closer in and a little smaller, so the turn
@@ -149,20 +150,28 @@ static func _draw_crown(ci: CanvasItem, at: Vector2, k: float, small: bool, dim:
 ## A paint brush laid corner to corner: a thin ink handle, a metal band,
 ## and a fat gold head curving to a point. WHY this shape: a head much wider
 ## than the handle is what tells a brush from a pencil or a pen.
-static func _draw_brush(ci: CanvasItem, at: Vector2, k: float, edge: float, dim: bool) -> void:
+static func _draw_brush(ci: CanvasItem, at: Vector2, k: float, edge: float, small: bool, dim: bool) -> void:
 	var tilt := PI / 4.0
 	var top := at + Vector2(0, -0.95).rotated(tilt) * k
 	var low := at + Vector2(0, -0.02).rotated(tilt) * k
 	ci.draw_line(top, low, UiTheme.OUTLINE, maxf(1.5, 0.22 * k), true)
 	ci.draw_circle(top, maxf(0.75, 0.11 * k), UiTheme.OUTLINE, true, -1.0, true)
-	var band := _place(PackedVector2Array([Vector2(-0.2, -0.1), Vector2(0.2, -0.1), Vector2(0.22, 0.12), Vector2(-0.22, 0.12)]), at, k, tilt)
-	_outlined(ci, band, _tone(Color("#C9D3E6"), dim), edge * 0.8)
+	if not small:
+		var band := _place(PackedVector2Array([Vector2(-0.2, -0.1), Vector2(0.2, -0.1), Vector2(0.22, 0.12), Vector2(-0.22, 0.12)]), at, k, tilt)
+		_outlined(ci, band, _tone(Color("#C9D3E6"), dim), edge * 0.8)
 	var head := _place(PackedVector2Array([
 		Vector2(-0.24, 0.12), Vector2(0.24, 0.12), Vector2(0.34, 0.3), Vector2(0.36, 0.46),
 		Vector2(0.28, 0.66), Vector2(0.16, 0.84), Vector2(0.08, 1.0), Vector2(-0.06, 0.86),
 		Vector2(-0.24, 0.66), Vector2(-0.36, 0.44), Vector2(-0.34, 0.28),
 	]), at, k, tilt)
-	_outlined(ci, head, _tone(UiTheme.GOLD, dim), edge)
+	var gold := _tone(UiTheme.GOLD, dim)
+	if small:
+		# Gold on the blue enamel needs no ink line; at this size it would
+		# leave a dark nib with a speck of gold.
+		ci.draw_colored_polygon(head, gold)
+		_smooth_edge(ci, head, gold, 0.8)
+	else:
+		_outlined(ci, head, gold, edge)
 
 
 ## An anti-aliased line around a closed polygon.

@@ -94,6 +94,9 @@ var display_name: String = ""
 ## Set by the lobby from the account's answer and kept in the settings, so
 ## the next launch and an offline one know it too.
 var named: bool = false
+## The account's swag tier (SwagTier.FOUNDER, SwagTier.DESIGNER or ""), from
+## get_profile. Kept for the session only: the server is the source.
+var swag: String = ""
 ## True while the current match is the tutorial (coach overlay on).
 var tutorial_mode: bool = false
 ## Sign-in provider used last ("apple", "google" or "" for the device id),
@@ -659,6 +662,7 @@ func get_profile() -> Dictionary:
 		return {}
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	Cosmetics.apply_equipped(data.get("equipped", {}))
+	swag = SwagTier.normalize(String(data.get("swag", "")))
 	return data
 
 
@@ -1093,7 +1097,7 @@ func list_friends() -> Array:
 			continue
 		# WHY the username only: Nakama fills display_name from an Apple or
 		# Google profile, which the name rules never saw.
-		rows.append({"userId": f.user.id, "name": f.user.username, "online": f.user.online, "state": int(f.state)})
+		rows.append({"userId": f.user.id, "name": f.user.username, "online": f.user.online, "state": int(f.state), "swag": SwagTier.from_metadata(f.user.metadata)})
 	return rows
 
 
@@ -1371,6 +1375,7 @@ func _switch_to_social(name: String, token: String) -> bool:
 	_identity_stale = false
 	# Another account: whether it has a name is not known until it says.
 	named = false
+	swag = ""
 	provider = name
 	save_settings()
 	if not await _open_socket():

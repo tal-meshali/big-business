@@ -121,6 +121,7 @@ func _run() -> void:
 	failures += await _play_leaves_hand_checks()
 	failures += await _market_take_checks()
 	failures += await _friends_checks()
+	failures += _swag_checks()
 	failures += await _quests_checks()
 	failures += await _account_checks()
 	failures += await _send_feedback_checks()
@@ -1697,6 +1698,19 @@ func _play_once(select_id: int, play_id: int, to: String) -> int:
 	return failures
 
 
+## Swag: the tier from a friend's account metadata (Nakama hands it over as
+## a JSON string); anything the client cannot draw counts as none.
+func _swag_checks() -> int:
+	var failures := 0
+	var cases := {"": "", "not json": "", "[1]": "", "{\"swag\":\"king\"}": "", "{\"named\":true}": "",
+		"{\"named\":true,\"swag\":\"founder\"}": "founder", "{\"swag\":\"designer\"}": "designer"}
+	for meta in cases:
+		if Swag.from_metadata(meta) != cases[meta]:
+			push_error("Swag.from_metadata(%s) should be '%s'" % [meta, cases[meta]])
+			failures += 1
+	return failures
+
+
 ## Friends panel: rows render with the right buttons, the Invite button
 ## follows the room code, an invite row shows and its Join fires the signal.
 func _friends_checks() -> int:
@@ -1707,7 +1721,7 @@ func _friends_checks() -> int:
 	root.add_child(panel)
 	await process_frame
 	panel.set_friends([
-		{"userId": "u-bo", "name": "Bo", "online": true, "state": 0},
+		{"userId": "u-bo", "name": "Bo", "online": true, "state": 0, "swag": "founder"},
 		{"userId": "u-ada", "name": "Ada", "online": false, "state": 2},
 		{"userId": "u-cal", "name": "Cal", "online": false, "state": 1},
 	])
@@ -1719,8 +1733,12 @@ func _friends_checks() -> int:
 		panel.queue_free()
 		return failures
 	var bo_row: HBoxContainer = panel._list.get_child(0).get_child(0)
-	if bo_row.get_child(0).get_theme_color("font_color") != panel.ONLINE:
-		push_error("online friend should have a green dot")
+	var bo_avatar = bo_row.get_child(0)
+	if not bo_avatar is SwagAvatar or not bo_avatar.online or bo_avatar.tier != "founder" or bo_avatar.initial != "B":
+		push_error("a friend's avatar shows presence, initial and swag")
+		failures += 1
+	if panel._list.get_child(1).get_child(0).get_child(0).tier != "":
+		push_error("a friend without swag shows a plain avatar")
 		failures += 1
 	if bo_row.get_child(1).text != "Bo":
 		push_error("friend row should show the name")
@@ -1769,7 +1787,7 @@ func _friends_checks() -> int:
 	if not invite.visible:
 		push_error("Invite should show once the lobby is in a private room")
 		failures += 1
-	if panel._list.get_child(0).get_child(0).get_child(0).get_theme_color("font_color") != panel.ONLINE or panel._list.get_child(1).get_child(0).get_child(0).get_theme_color("font_color") != panel.OFFLINE:
+	if not panel._list.get_child(0).get_child(0).get_child(0).online or panel._list.get_child(1).get_child(0).get_child(0).online:
 		push_error("online dots wrong after re-render")
 		failures += 1
 	for b in [invite, panel._list.get_child(0).get_child(0).get_child(3), panel._add_button, panel._name_edit]:

@@ -13,8 +13,9 @@ describe('grant_unlock', () => {
     const { nk } = fakeNk();
     named(nk, { Tal: ALICE });
     expect(readOwned(nk, ALICE).owned).toEqual([]);
-    expect(call(rpcGrantUnlock, serverCtx, nk, { username: 'Tal', id: 'founder' })).toMatchObject({ userId: ALICE, username: 'Tal', owned: ['founder'] });
-    expect(readOwned(nk, ALICE).owned).toEqual(['founder']);
+    // Founder includes Designer and every paid skin.
+    expect(call(rpcGrantUnlock, serverCtx, nk, { username: 'Tal', id: 'founder' })).toMatchObject({ userId: ALICE, username: 'Tal' });
+    expect(readOwned(nk, ALICE).owned.sort()).toEqual(['back_blueprint', 'back_gilded', 'designer', 'founder', 'table_walnut']);
     expect(call(rpcGrantUnlock, serverCtx, nk, { username: 'tal', id: 'founder' }).username).toBe('Tal');
     call(rpcGrantUnlock, serverCtx, nk, { userId: BOB, id: 'designer' });
     expect(readOwned(nk, BOB).owned).toEqual(['designer']);
@@ -35,9 +36,9 @@ describe('grant_unlock', () => {
     named(nk, {});
     call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'founder' });
     const env = { REVENUECAT_API_KEY: 'sk_test' };
-    expect(syncOwned(nk, logger, env, ALICE).owned.sort()).toEqual(['designer', 'founder']);
-    expect(readOwned(nk, ALICE).owned.sort()).toEqual(['designer', 'founder']);
-    expect(call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'designer', revoke: true }).owned.sort()).toEqual(['designer', 'founder']);
+    expect(syncOwned(nk, logger, env, ALICE).owned.sort()).toEqual(['back_blueprint', 'back_gilded', 'designer', 'founder', 'table_walnut']);
+    expect(readOwned(nk, ALICE).owned.sort()).toEqual(['back_blueprint', 'back_gilded', 'designer', 'founder', 'table_walnut']);
+    expect(call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'designer', revoke: true }).owned.sort()).toEqual(['back_blueprint', 'back_gilded', 'designer', 'founder', 'table_walnut']);
     expect(call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'founder', revoke: true }).owned).toEqual(['designer']);
   });
 

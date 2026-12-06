@@ -164,6 +164,9 @@ func open(current: String, must_name: bool, level := 1) -> void:
 	_busy = false
 	_open = true
 	_opened_with = NamesApi.clean(current)
+	# The same card as the profile's, so it wears the same swag.
+	if _card != null:
+		_card.swag = Net.swag
 	_title.text = "Pick a name" if required or _opened_with.is_empty() else "Change your name"
 	_hint.text = "Other players see it at the table, so use a nickname, not your real name. You can change it later in your profile." if required \
 			else "Other players see it at the table, and friends add you by it. Use a nickname, not your real name."

@@ -51,7 +51,7 @@ func _init() -> void:
 	_designer_button.pressed.connect(_on_open_designer)
 	column.add_child(_designer_button)
 
-	_founder_button = _button("Founder: your own companies")
+	_founder_button = _button("Founder: your companies, Designer, all skins")
 	_founder_button.visible = RemoteConfig.companies_enabled
 	_founder_button.pressed.connect(_on_open_founder)
 	column.add_child(_founder_button)

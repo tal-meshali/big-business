@@ -216,8 +216,13 @@ func _draw() -> void:
 	var iw := display.get_string_size(initial, HORIZONTAL_ALIGNMENT_LEFT, -1, ipx).x
 	draw_string(display, c + Vector2(-iw / 2.0, ipx * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, ipx, UiTheme.OUTLINE)
 	# WHY before the timer arc: swag never covers the timer (engagement
-	# plan section 10); the arc runs over the medal's edge.
-	Swag.draw_medal(self, c, r, s, tier, not connected)
+	# plan section 10); the arc runs over the medal's edge. Plates pull the
+	# medal in so the arc leaves the crown whole; the strip's smaller avatar
+	# keeps it out, where it would otherwise hide the initial.
+	if strip:
+		Swag.draw_medal(self, c, r, s, tier, not connected)
+	else:
+		Swag.draw_medal(self, c, r, s, tier, not connected, Swag.SEAT_REACH, Swag.SEAT_SCALE)
 
 	# Timer arc around the avatar.
 	if is_active and deadline_ms > 0 and step_ms > 0:

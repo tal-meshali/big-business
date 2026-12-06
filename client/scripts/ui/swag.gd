@@ -90,13 +90,15 @@ static func draw_disc(ci: CanvasItem, c: Vector2, r: float, u: float, fill: Colo
 
 ## The medal on the avatar's upper right: the crown or the paint brush on
 ## an enamel disc in the ring's colour. Nothing for no tier. `dim` greys
-## every colour in it, as draw_disc does for an away seat.
-static func draw_medal(ci: CanvasItem, c: Vector2, r: float, u: float, tier: String, dim := false) -> void:
+## every colour in it, as draw_disc does for an away seat. `reach` is how
+## far out its centre sits and `scale` its radius, both as parts of `r`:
+## seats pull it in (SEAT_REACH, SEAT_SCALE) to stay inside the timer.
+static func draw_medal(ci: CanvasItem, c: Vector2, r: float, u: float, tier: String, dim := false, reach := 0.9, scale := 0.48) -> void:
 	if tier.is_empty():
 		return
 	var cols := ring_colors(tier)
-	var m := maxf(r * 0.48, 6.5 * u)
-	var at := c + Vector2.from_angle(-PI / 4.0) * r * 0.9
+	var m := maxf(r * scale, 6.0 * u)
+	var at := c + Vector2.from_angle(-PI / 4.0) * r * reach
 	var edge := maxf(1.0, 1.1 * u)
 	var ink := UiTheme.OUTLINE
 	# A drop of ink below, like the coins, so the medal sits on the avatar.
@@ -105,13 +107,20 @@ static func draw_medal(ci: CanvasItem, c: Vector2, r: float, u: float, tier: Str
 	ci.draw_circle(at, m - edge, _tone(cols[1], dim), true, -1.0, true)
 	ci.draw_circle(at + Vector2(0, -0.3 * edge), m - edge * 1.4, _tone(cols[0], dim), true, -1.0, true)
 	var k := (m - edge) * 0.8
-	# WHY a size switch: under about 9 points the details (jewels, ferrule)
-	# blur into a face or a pen; the bare silhouette reads.
-	var small := k < 9.0 * u
+	# WHY a size switch: small, the crown's jewels read as eyes; only the
+	# profile-sized medal (the investor card) gets them.
+	var small := k < 7.5 * u
 	if tier == FOUNDER:
 		_draw_crown(ci, at + Vector2(0, 0.08 * k), k, small, dim)
 	else:
-		_draw_brush(ci, at, k, edge, small, dim)
+		_draw_brush(ci, at, k, edge, dim)
+
+
+## Where seats put the medal: closer in and a little smaller, so the turn
+## timer around the avatar (r + 1.3 to r + 5.7 points) covers at most its
+## rim, never the crown or brush.
+const SEAT_REACH := 0.75
+const SEAT_SCALE := 0.42
 
 
 static func _tone(col: Color, dim: bool) -> Color:
@@ -122,38 +131,45 @@ static func _tone(col: Color, dim: bool) -> Color:
 ## a pale crown all but vanished at the seat size; the dark silhouette
 ## reads at a glance. Large medals add cream jewels on the tips.
 static func _draw_crown(ci: CanvasItem, at: Vector2, k: float, small: bool, dim: bool) -> void:
-	var tips := [Vector2(-0.78, -0.5), Vector2(0.0, -0.74), Vector2(0.78, -0.5)]
-	var pts := PackedVector2Array([
+	var tips := PackedVector2Array([Vector2(-0.78, -0.5), Vector2(0.0, -0.74), Vector2(0.78, -0.5)])
+	var pts := _place(PackedVector2Array([
 		Vector2(-0.64, 0.5), Vector2(0.64, 0.5), tips[2], Vector2(0.34, 0.04),
 		tips[1], Vector2(-0.34, 0.04), tips[0],
-	])
-	ci.draw_colored_polygon(_place(pts, at, k, 0.0), UiTheme.OUTLINE)
+	]), at, k, 0.0)
+	ci.draw_colored_polygon(pts, UiTheme.OUTLINE)
+	# WHY a thin outline in the same ink: polygons are not anti-aliased, and
+	# the line smooths the stair-steps on the large card.
+	_smooth_edge(ci, pts, UiTheme.OUTLINE, maxf(1.0, k * 0.06))
 	if small:
 		return
 	for tip in tips:
 		ci.draw_circle(at + tip * k, k * 0.13, _tone(UiTheme.CREAM, dim), true, -1.0, true)
 
 
-## A paint brush laid corner to corner, its tip dipped in gold paint. Small
-## medals draw one cream silhouette (handle and bristles) with one outline;
-## large ones add the metal ferrule.
-static func _draw_brush(ci: CanvasItem, at: Vector2, k: float, edge: float, small: bool, dim: bool) -> void:
+## A paint brush laid corner to corner: a thin ink handle, a metal band,
+## and a fat gold head curving to a point. WHY this shape: a head much wider
+## than the handle is what tells a brush from a pencil or a pen.
+static func _draw_brush(ci: CanvasItem, at: Vector2, k: float, edge: float, dim: bool) -> void:
 	var tilt := PI / 4.0
-	var hw := 0.2 if small else 0.14
-	var body := _place(PackedVector2Array([
-		Vector2(-hw, -0.98), Vector2(hw, -0.98), Vector2(hw + 0.04, 0.12), Vector2(0.26, 0.42),
-		Vector2(0.12, 0.76), Vector2(0.0, 0.98), Vector2(-0.12, 0.76), Vector2(-0.26, 0.42), Vector2(-hw - 0.04, 0.12),
+	var top := at + Vector2(0, -0.95).rotated(tilt) * k
+	var low := at + Vector2(0, -0.02).rotated(tilt) * k
+	ci.draw_line(top, low, UiTheme.OUTLINE, maxf(1.5, 0.22 * k), true)
+	ci.draw_circle(top, maxf(0.75, 0.11 * k), UiTheme.OUTLINE, true, -1.0, true)
+	var band := _place(PackedVector2Array([Vector2(-0.2, -0.1), Vector2(0.2, -0.1), Vector2(0.22, 0.12), Vector2(-0.22, 0.12)]), at, k, tilt)
+	_outlined(ci, band, _tone(Color("#C9D3E6"), dim), edge * 0.8)
+	var head := _place(PackedVector2Array([
+		Vector2(-0.24, 0.12), Vector2(0.24, 0.12), Vector2(0.34, 0.3), Vector2(0.36, 0.46),
+		Vector2(0.28, 0.66), Vector2(0.16, 0.84), Vector2(0.08, 1.0), Vector2(-0.06, 0.86),
+		Vector2(-0.24, 0.66), Vector2(-0.36, 0.44), Vector2(-0.34, 0.28),
 	]), at, k, tilt)
-	_outlined(ci, body, _tone(UiTheme.CREAM, dim), edge)
-	# The paint: the lower 40 percent of the brush, in gold.
-	var paint := _place(PackedVector2Array([
-		Vector2(-0.25, 0.2), Vector2(0.25, 0.2), Vector2(0.26, 0.42), Vector2(0.12, 0.76), Vector2(0.0, 0.94),
-		Vector2(-0.12, 0.76), Vector2(-0.26, 0.42),
-	]), at, k * 0.96, tilt)
-	ci.draw_colored_polygon(paint, _tone(UiTheme.GOLD, dim))
-	if not small:
-		var ferrule := _place(PackedVector2Array([Vector2(-0.19, -0.14), Vector2(0.19, -0.14), Vector2(0.2, 0.1), Vector2(-0.2, 0.1)]), at, k, tilt)
-		_outlined(ci, ferrule, _tone(Color("#C9D3E6"), dim), edge * 0.8)
+	_outlined(ci, head, _tone(UiTheme.GOLD, dim), edge)
+
+
+## An anti-aliased line around a closed polygon.
+static func _smooth_edge(ci: CanvasItem, pts: PackedVector2Array, col: Color, width: float) -> void:
+	var closed := pts.duplicate()
+	closed.append(pts[0])
+	ci.draw_polyline(closed, col, width, true)
 
 
 ## `pts` in unit space, scaled by `k`, turned by `angle`, moved to `at`.

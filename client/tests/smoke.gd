@@ -1698,8 +1698,6 @@ func _play_once(select_id: int, play_id: int, to: String) -> int:
 	return failures
 
 
-## Friends panel: rows render with the right buttons, the Invite button
-## follows the room code, an invite row shows and its Join fires the signal.
 ## Swag: the tier from a friend's account metadata (Nakama hands it over as
 ## a JSON string); anything the client cannot draw counts as none.
 func _swag_checks() -> int:
@@ -1713,6 +1711,8 @@ func _swag_checks() -> int:
 	return failures
 
 
+## Friends panel: rows render with the right buttons, the Invite button
+## follows the room code, an invite row shows and its Join fires the signal.
 func _friends_checks() -> int:
 	var failures := 0
 	# WHY: loaded by path, not by class_name: the panel uses the Net autoload,

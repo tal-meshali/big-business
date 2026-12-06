@@ -42,6 +42,7 @@ export function fakeWebp(width: number, height: number, totalBytes = 600): strin
 
 export const ALICE = '0f8fad5b-d9cb-469f-a165-70867728950e';
 export const BOB = '1f8fad5b-d9cb-469f-a165-70867728950e';
+export const CAROL = '6ec0bd7f-11c0-43da-975e-2a8ad9ebae0b';
 
 /** In-memory Nakama storage with versions, enough for the Designer RPCs. */
 export function fakeNk(visionAnswer: unknown = null) {

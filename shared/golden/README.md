@@ -71,7 +71,7 @@ The first 3 take-step and 3 play-step checkpoints of each game, in these variant
 
 - `as_played`: the position as it happened.
 - `stall_edge` and `stalled`: the turn number set so the Market takes so far (`turn - 1 - draws`) equal the bot's stall bound (`3 * draws + 15`, not stalled), or one more (stalled). The guard never fires in natural games. A stalled bot draws when it takes, and keeps the Market from growing when it plays.
-- `crowded`: shares moved from the top of the Supply onto the Market (share `k` of the Market gets `k mod 3` coins) until there are `4 + (rngSeed mod 4)` (4 to 7), or one share is left in the Supply. This covers draw costs above 3, and the timeout move keeping lone shares when the Market holds 4 or more.
+- `crowded`: shares moved from the top of the Supply onto the Market (share `k` of the Market gets `k mod 3` coins) until there are 4, 5, 6 or 7 (cycling through the crowded cases in file order), or one share is left in the Supply. This covers draw costs above 3, and the timeout move keeping lone shares when the Market holds 4 or more.
 
 Each case gives `state`, the active seat's `legal` and `drawCost`, `rngSeed`, the bot's pick `bot`, `botDraws`, and `auto`, what `autoAction(state, 0)` picks. The bot decides from `playerView(state, state.active)`, using its own stream, `makeRng(rngSeed)`.
 

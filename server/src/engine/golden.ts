@@ -347,6 +347,7 @@ export interface GoldenBotCase {
 export function recordBotCases(games: GoldenGame[]): GoldenBotCase[] {
   const out: GoldenBotCase[] = [];
   let rngSeed = 1;
+  let crowdedIndex = 0;
   for (const g of games) {
     const taken = { take: 0, play: 0 };
     for (const step of g.steps) {
@@ -362,6 +363,8 @@ export function recordBotCases(games: GoldenGame[]): GoldenBotCase[] {
         // WHY at the edge: the stall guard fires when Market takes exceed
         // STALL_RATIO * draws + STALL_SLACK (bot.ts). `stall_edge` sets the
         // turn so takes equal that bound (not stalled), `stalled` one past it.
+        // The turn number then no longer matches `active`; that is deliberate
+        // (the bot and the timeout move read `turn` only for these counts).
         if (variant === 'stall_edge' || variant === 'stalled') {
           const draws = TOTAL_SHARES - REMOVED_SHARES - pushed.seats.length * HAND_SIZE - pushed.supply.length;
           const takes = STALL_RATIO * draws + STALL_SLACK + (variant === 'stalled' ? 1 : 0);
@@ -373,7 +376,7 @@ export function recordBotCases(games: GoldenGame[]): GoldenBotCase[] {
         if (variant === 'crowded') {
           // WHY a varying size: the timeout move's rule changes at exactly 4
           // Market shares, so the cases cycle through 4, 5, 6 and 7.
-          const target = 4 + (rngSeed % 4);
+          const target = 4 + (crowdedIndex++ % 4);
           while (pushed.market.length < target && pushed.supply.length > 1) {
             pushed.market.push({ card: pushed.supply.pop() as Card, coins: pushed.market.length % 3 });
           }

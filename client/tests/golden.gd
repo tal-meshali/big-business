@@ -192,7 +192,7 @@ func _replay_game(file: String) -> void:
 			var seat_views := []
 			for i in state["seats"].size():
 				seat_views.append(RulesView.player_view(state, i))
-			ok = ok and _check(at + ".seatViews", s["seatViews"], seat_views)
+			ok = ok and _check(at + ".seatViews", s.get("seatViews"), seat_views)
 		var should_checkpoint: bool = int(s["n"]) % CHECKPOINT == 0 or state["phase"] == "ended"
 		ok = ok and _check(at + " has a checkpoint", should_checkpoint, s.has("state"))
 		if not ok:

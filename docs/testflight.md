@@ -40,6 +40,8 @@ In `client/export_presets.cfg`, preset "iOS" (`[preset.1.options]`):
    tools/ios-release.sh
    ```
 
+   Before the first export (and after `ios/photo_picker/src` changes), run `tools/ios-photo-picker.sh` once: it builds the Photos picker that Founder and Designer open for pictures (`ios/photo_picker/README.md`). Without it iOS shows Godot's own file browser instead.
+
    It bumps the build number (section 3), exports the "iOS" preset with `--export-release` into a fresh `build/ios-release/` (`tools/ios-export.sh` stays for debug runs on your phone and the simulator: it uses the debug engine and the x86_64 simulator edit), and stops with a list if something App Store Connect would reject is wrong: an empty privacy usage description, an encryption key that is missing or not false, an empty team id, a version that differs from `config/version`, an empty server address or privacy URL. With `export_project_only=true` Godot writes the Xcode project, not an `.ipa`. Set `GODOT=/path/to/Godot` if Godot is not at `~/Applications/Godot.app`.
 2. **Open** `build/ios-release/BigBusiness.xcodeproj` in Xcode.
 3. **Signing**: select the BigBusiness project, target BigBusiness, Signing & Capabilities. Tick "Automatically manage signing", Team: your paid team (not "(Personal Team)"). Check the Bundle Identifier is the final one. Xcode creates the distribution certificate and provisioning profile itself.

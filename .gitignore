@@ -9,3 +9,6 @@ home/backups/
 # Impeccable design skill: engine binary is downloaded on first run, never tracked.
 .claude/skills/impeccable/scripts/bin/
 .impeccable/config.local.json
+
+# iOS Photos picker: built on the Mac by tools/ios-photo-picker.sh.
+client/addons/bb_photo_picker/

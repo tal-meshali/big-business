@@ -62,6 +62,14 @@ jobs:
             echo "::error::The coin test hit a script error (see the log above)."
             exit 1
           fi
+      - name: Founder and Designer sheets scroll by touch, names empty, pictures load
+        run: |
+          set -o pipefail
+          ./godot --headless --path client --script res://tests/picture_sheets.gd 2>&1 | tee sheets.log
+          if grep -q "SCRIPT ERROR" sheets.log; then
+            echo "::error::The picture sheets test hit a script error (see the log above)."
+            exit 1
+          fi
 
   e2e:
     name: End-to-end (Nakama + Node client + Godot client)

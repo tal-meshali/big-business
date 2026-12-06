@@ -121,6 +121,7 @@ func _run() -> void:
 	failures += await _play_leaves_hand_checks()
 	failures += await _market_take_checks()
 	failures += await _friends_checks()
+	failures += _swag_checks()
 	failures += await _quests_checks()
 	failures += await _account_checks()
 	failures += await _send_feedback_checks()
@@ -1699,6 +1700,19 @@ func _play_once(select_id: int, play_id: int, to: String) -> int:
 
 ## Friends panel: rows render with the right buttons, the Invite button
 ## follows the room code, an invite row shows and its Join fires the signal.
+## Swag: the tier from a friend's account metadata (Nakama hands it over as
+## a JSON string); anything the client cannot draw counts as none.
+func _swag_checks() -> int:
+	var failures := 0
+	var cases := {"": "", "not json": "", "[1]": "", "{\"swag\":\"king\"}": "", "{\"named\":true}": "",
+		"{\"named\":true,\"swag\":\"founder\"}": "founder", "{\"swag\":\"designer\"}": "designer"}
+	for meta in cases:
+		if Swag.from_metadata(meta) != cases[meta]:
+			push_error("Swag.from_metadata(%s) should be '%s'" % [meta, cases[meta]])
+			failures += 1
+	return failures
+
+
 func _friends_checks() -> int:
 	var failures := 0
 	# WHY: loaded by path, not by class_name: the panel uses the Net autoload,

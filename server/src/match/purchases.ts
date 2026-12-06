@@ -64,7 +64,7 @@ export function syncOwned(nk: nkruntime.Nakama, logger: nkruntime.Logger, env: {
  * entitlements are left alone, so revoking a grant never takes away
  * something the player paid for.
  */
-export function setGranted(nk: nkruntime.Nakama, userId: string, id: string, revoke: boolean): string[] {
+export function setGranted(nk: nkruntime.Nakama, userId: string, id: string, revoke: boolean, logger: nkruntime.Logger | null = null): string[] {
   if (!isKnownProduct(id)) throw new Error('unknown id');
   const raw = nk.storageRead([{ collection: PURCHASE_COLLECTION, key: PURCHASE_KEY, userId }])[0];
   const stored = normalizeOwned(raw && raw.permissionWrite === 0 ? raw.value : null);
@@ -73,6 +73,6 @@ export function setGranted(nk: nkruntime.Nakama, userId: string, id: string, rev
   const row: OwnedRow = { ...stored, granted };
   nk.storageWrite([{ collection: PURCHASE_COLLECTION, key: PURCHASE_KEY, userId, value: row, permissionRead: 1, permissionWrite: 0, version: raw ? raw.version : '*' }]);
   const owned = activeOwned(row, Date.now());
-  publishSwag(nk, null, userId, owned);
+  publishSwag(nk, logger, userId, owned);
   return owned;
 }

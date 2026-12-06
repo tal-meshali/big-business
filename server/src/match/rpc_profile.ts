@@ -6,6 +6,7 @@ import { loadProfile, readProgress, saveProfile } from './profile';
 import { claimDaily, utcDate } from './progression';
 import { readOwned } from './purchases';
 import { profileExtras } from './rpc_quests';
+import { swagTier } from './store';
 import { publishSwag } from './swag';
 
 export const rpcGetProfile: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
@@ -17,8 +18,11 @@ export const rpcGetProfile: nkruntime.RpcFunction = (ctx, logger, nk, payload) =
   const stored = readProgress(nk, userId);
   const owned = readOwned(nk, userId).owned;
   // WHY here too: accounts granted or bought before swag existed get their
-  // mark the next time they open the lobby, with no sync needed.
-  const swag = publishSwag(nk, logger, userId, owned);
+  // mark the next time they open the lobby, with no sync needed. Only for
+  // owners: losing a tier is published by the sync or grant that removed it,
+  // so most players cost no extra account read.
+  const tier = swagTier(owned);
+  const swag = tier ? publishSwag(nk, logger, userId, owned) : tier;
   // A lapsed Plus (or a refund the webhook missed) shows the default skin.
   const p = { ...stored, equipped: dropUnavailable(stored.equipped, availableCosmetics(stored.trackXp, owned, now)) };
   return JSON.stringify({ progress: p, dailyAvailable: p.lastDailyClaim !== utcDate(now), swag, ...profileExtras(p, now, owned) });

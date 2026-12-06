@@ -111,7 +111,7 @@ The name step (`NamePrompt`) is an orange deed sheet that rises at the bottom of
 
 ## Swag on avatars
 
-Swag (decision D32) is drawn by `client/scripts/ui/swag.gd` for every avatar: the ring replaces the plain white ring (gold `#FFC83D` with a deeper lower band and a light upper arc for Founder, blue `#3D8BFF` for Designer, with an ink line between ring and fill), and a medal sits on the upper right at 45 degrees: an ink crown with cream jewels on gold, or a cream paint brush dipped in gold on blue. The lower left stays free for the presence dot (friends list, `SwagAvatar`) and the lower right for the level diamond (lobby). A disconnected seat greys the ring and medal with the rest of the avatar. Swag never animates: it is on screen all game. `client/tests/screenshot_swag.gd` renders every place it appears.
+Swag (decision D32) is drawn by `client/scripts/ui/swag.gd` for every avatar: the ring replaces the plain white ring (gold `#FFC83D` with a deeper lower band and a light upper arc for Founder, blue `#3D8BFF` for Designer, with an ink line between ring and fill), and a medal sits on the upper right at 45 degrees: an ink crown with cream jewels on gold, or a cream paint brush dipped in gold on blue. The lower left stays free for the presence dot (friends list, `SwagAvatar`) and the lower right for the level diamond (lobby). Under about 9 points the medal drops its details (crown jewels, brush ferrule) so the silhouette reads. At the table the medal is drawn under the turn timer, which must never be covered. A disconnected seat greys the ring and medal with the rest of the avatar. Swag never animates: it is on screen all game. `client/tests/screenshot_swag.gd` renders every place it appears.
 
 ## Regulator token
 

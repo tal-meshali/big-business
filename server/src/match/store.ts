@@ -59,7 +59,8 @@ export const PLUS = PLUS_OWNED_ID;
 /**
  * Founder: the player's own companies (name, colour, logo) in the private
  * rooms they host (founder.ts). A one-time unlock like Designer; Plus
- * includes it.
+ * includes its companies feature (not the Designer, skins or swag that
+ * Founder itself brings: founderIncludes).
  */
 export const FOUNDER = 'founder';
 export const UNLOCKS: ReadonlyArray<Unlock> = [

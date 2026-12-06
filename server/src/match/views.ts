@@ -30,6 +30,9 @@ export function sendViews(s: MatchState, dispatcher: nkruntime.MatchDispatcher):
 function addSwag(s: MatchState, view: ViewMessage): void {
   const swag = s.swag || {};
   for (const seat of view.seats as Array<{ id: string; isBot: boolean; swag?: string }>) {
+    // WHY not on a bot: a forfeited seat keeps its player's id while a bot
+    // plays it, and the crown is the player's, not the bot's.
+    if (seat.isBot) continue;
     const tier = swag[seat.id];
     if (tier) seat.swag = tier;
   }

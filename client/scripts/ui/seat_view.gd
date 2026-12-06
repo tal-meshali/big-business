@@ -215,6 +215,9 @@ func _draw() -> void:
 	var ipx := int((12.0 if strip else 14.0) * s * minf(1.0, inner / (r - 2.6 * s)))
 	var iw := display.get_string_size(initial, HORIZONTAL_ALIGNMENT_LEFT, -1, ipx).x
 	draw_string(display, c + Vector2(-iw / 2.0, ipx * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, ipx, UiTheme.OUTLINE)
+	# WHY before the timer arc: swag never covers the timer (engagement
+	# plan section 10); the arc runs over the medal's edge.
+	Swag.draw_medal(self, c, r, s, tier, not connected)
 
 	# Timer arc around the avatar.
 	if is_active and deadline_ms > 0 and step_ms > 0:
@@ -228,8 +231,6 @@ func _draw() -> void:
 	elif is_active:
 		draw_arc(c, r + 3.5 * s, 0, TAU, 40, UiTheme.OUTLINE, 4.4 * s, true)
 		draw_arc(c, r + 3.5 * s, 0, TAU, 40, UiTheme.GOLD_DEEP, 2.2 * s, true)
-	# WHY after the timer arc: the medal sits on top of it, like a pin.
-	Swag.draw_medal(self, c, r, s, tier, not connected)
 
 	var bronze := int(data.get("bronze", 0))
 	var gold := int(data.get("gold", 0))

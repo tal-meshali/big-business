@@ -7,6 +7,11 @@
  * server does not answer itself, such as Nakama's friends list, and only
  * the server can write metadata. The match reads ownership directly
  * (readSwag), so a table never depends on the copy being fresh.
+ *
+ * Known race: accountUpdateId has no version check, and set_name
+ * (rpc_names.ts) also rewrites the metadata. Both write rarely (here only
+ * when the tier changes), and a lost swag key comes back on the next
+ * get_profile; a lost name flag would need the two in the same moment.
  */
 import { readOwned } from './purchases';
 import { swagTier, type SwagTier } from './store';

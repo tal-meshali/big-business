@@ -13,6 +13,12 @@ describe('Founder includes Designer and the paid skins', () => {
     expect(owned).not.toContain('plus');
   });
 
+  it('Plus alone brings neither Founder\'s extras nor swag', () => {
+    const owned = activeOwned(normalizeOwned({ owned: ['plus'], expires: { plus: Date.now() + 86400000 } }), Date.now());
+    expect(owned).toEqual(['plus']);
+    expect(swagTier(owned)).toBe('');
+  });
+
   it('Designer alone stays Designer alone', () => {
     expect(activeOwned(normalizeOwned({ owned: ['designer'] }), Date.now())).toEqual(['designer']);
   });
@@ -56,5 +62,23 @@ describe('swag tier', () => {
     const { nk } = fakeNk();
     (nk as unknown as { accountUpdateId: () => void }).accountUpdateId = () => { throw new Error('down'); };
     expect(publishSwag(nk, logger, ALICE, ['founder'])).toBe('founder');
+  });
+});
+
+describe('swag at the table', () => {
+  it('puts the tier on human seats that have one, never on bots', async () => {
+    const { createGame } = await import('../engine');
+    const { sendViews } = await import('./views');
+    const game = createGame([{ id: ALICE, name: 'Tal', isBot: false }, { id: BOB, name: 'Bo', isBot: false }, { id: 'bot:0', name: 'Bot', isBot: true }], 1);
+    const sent: string[] = [];
+    const dispatcher = { broadcastMessage: (_op: number, data: string) => { sent.push(data); } } as unknown as nkruntime.MatchDispatcher;
+    const state = { game, presences: { [ALICE]: { userId: ALICE } }, seatByUser: {}, playStartsAt: 0, swag: { [ALICE]: 'founder', [BOB]: '', 'bot:0': 'founder' } };
+    sendViews(state as unknown as Parameters<typeof sendViews>[0], dispatcher);
+    // The engine may seat players in any order: find each by id.
+    const seats: Array<{ id: string; swag?: string }> = JSON.parse(sent[0]!).seats;
+    const by = (id: string) => seats.find((s) => s.id === id)!;
+    expect(by(ALICE).swag).toBe('founder');
+    expect('swag' in by(BOB)).toBe(false);
+    expect('swag' in by('bot:0')).toBe(false);
   });
 });

@@ -15,8 +15,7 @@ import { handleForfeits } from './forfeit';
 import { botThinkMs, GET_READY_MS, label, lobbyJoinError, lobbyMessage, nowMs, readLobbyMessages, send, type MatchState } from './state';
 import { chooseRoomDeck, sendDeck } from './room_deck';
 import { pushTurnIfAway } from './turn_push';
-import { sendEarnings, sendViews } from './views';
-import { readSwag } from './swag';
+import { noteSwag, sendEarnings, sendViews } from './views';
 import { answerSignal, mayWatch, recordPlaying } from './watch';
 
 const TICK_RATE = 4; // ticks per second
@@ -144,9 +143,7 @@ export const matchJoin: nkruntime.MatchJoinFunction<MatchState> = (ctx, logger, 
     // server has not noticed yet) takes over: views go to the newest socket.
     state.presences[p.userId] = p;
     delete state.pendingJoins[p.userId];
-    // Read on every join, so a crown bought between games shows at the next.
-    if (!state.swag) state.swag = {};
-    state.swag[p.userId] = readSwag(nk, p.userId);
+    noteSwag(state, nk, p.userId);
     if (state.game) {
       const seat = state.seatByUser[p.userId];
       if (seat !== undefined) {

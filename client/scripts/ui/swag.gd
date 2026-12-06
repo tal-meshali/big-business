@@ -10,8 +10,8 @@ extends RefCounted
 ## Everything is drawn with draw_* calls so one look serves every avatar,
 ## from a 32 px friend row to the profile card.
 
-const FOUNDER := "founder"
-const DESIGNER := "designer"
+const FOUNDER := SwagTier.FOUNDER
+const DESIGNER := SwagTier.DESIGNER
 
 ## Ring colours: [band, shade, highlight]. WHY three: one flat colour reads
 ## as a plain outline; a darker lower band and a light top arc read as metal
@@ -20,21 +20,13 @@ const GOLD_RING := [Color("#FFC83D"), Color("#E08A00"), Color("#FFF0A0")]
 const BLUE_RING := [Color("#3D8BFF"), Color("#1E56C7"), Color("#A9D0FF")]
 
 
-## The tier in an account's metadata JSON (Nakama ApiUser.metadata), "" for none.
+## See SwagTier.from_metadata.
 static func from_metadata(meta: String) -> String:
-	if meta.is_empty():
-		return ""
-	# WHY JSON.new(): parse_string logs an error on bad input; metadata is
-	# the server's, but a bad row must stay quiet and show no swag.
-	var json := JSON.new()
-	if json.parse(meta) != OK or typeof(json.data) != TYPE_DICTIONARY:
-		return ""
-	return normalize(String(json.data.get("swag", "")))
+	return SwagTier.from_metadata(meta)
 
 
-## Only the tiers this client can draw; anything else shows no swag.
 static func normalize(tier: String) -> String:
-	return tier if tier == FOUNDER or tier == DESIGNER else ""
+	return SwagTier.normalize(tier)
 
 
 static func ring_colors(tier: String) -> Array:

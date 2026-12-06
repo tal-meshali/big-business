@@ -3,7 +3,8 @@ import { readOwned, syncOwned } from './purchases';
 import { rpcGetProfile } from './rpc_profile';
 import { rpcGrantUnlock } from './rpc_store';
 import { activeOwned, normalizeOwned, swagTier } from './store';
-import { publishSwag, readSwag } from './swag';
+import { publishSwag } from './swag';
+import { noteSwag } from './views';
 import { ALICE, BOB, CAROL, call, fakeNk, logger, serverCtx, userCtx } from './test_support';
 
 describe('Founder includes Designer and the paid skins', () => {
@@ -55,7 +56,10 @@ describe('swag tier', () => {
     rows.set(`purchases/owned/${ALICE}`, { collection: 'purchases', key: 'owned', userId: ALICE, value: { owned: [], syncedAt: 0, expires: {}, granted: ['all'] }, version: '1', permissionRead: 1, permissionWrite: 0, createTime: 0, updateTime: 0 } as nkruntime.StorageObject);
     expect(call(rpcGetProfile, userCtx(ALICE), nk, {}).swag).toBe('founder');
     expect(metadata.get(ALICE)!.swag).toBe('founder');
-    expect(readSwag(nk, BOB)).toBe('');
+    const st = {} as Parameters<typeof noteSwag>[0];
+    noteSwag(st, nk, ALICE);
+    noteSwag(st, nk, BOB);
+    expect(st.swag).toEqual({ [ALICE]: 'founder', [BOB]: '' });
   });
 
   it('get_profile clears the mark of a timed unlock that lapsed', () => {

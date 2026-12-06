@@ -1,7 +1,9 @@
 /** Sends each connected player the view of the game its seat may see. */
 import { playerView } from '../engine';
 import { OP_EARNINGS, OP_VIEW, type ViewMessage } from './protocol';
+import { readOwned } from './purchases';
 import { nowMs, send, type MatchState } from './state';
+import { swagTier } from './store';
 
 export function sendViews(s: MatchState, dispatcher: nkruntime.MatchDispatcher): void {
   if (!s.game) return;
@@ -20,6 +22,20 @@ export function sendViews(s: MatchState, dispatcher: nkruntime.MatchDispatcher):
       view.drawCost = null;
     }
     send(dispatcher, OP_VIEW, view, [presence]);
+  }
+}
+
+/**
+ * Notes the swag tier (swag.ts) of a player who joins, read from what they
+ * own now, so a crown bought between games shows at the next. A row that
+ * cannot be read shows none.
+ */
+export function noteSwag(s: MatchState, nk: nkruntime.Nakama, userId: string): void {
+  if (!s.swag) s.swag = {};
+  try {
+    s.swag[userId] = swagTier(readOwned(nk, userId).owned);
+  } catch (e) {
+    s.swag[userId] = '';
   }
 }
 

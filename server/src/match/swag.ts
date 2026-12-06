@@ -6,26 +6,16 @@
  * WHY in the account metadata: other players read it from places the
  * server does not answer itself, such as Nakama's friends list, and only
  * the server can write metadata. The match reads ownership directly
- * (readSwag), so a table never depends on the copy being fresh.
+ * (views.ts noteSwag), so a table never depends on the copy being fresh.
  *
  * Known race: accountUpdateId has no version check, and set_name
  * (rpc_names.ts) also rewrites the metadata. Both write rarely (here only
  * when the tier changes), and a lost swag key comes back on the next
  * get_profile; a lost name flag would need the two in the same moment.
  */
-import { readOwned } from './purchases';
 import { swagTier, type SwagTier } from './store';
 
 export const SWAG_KEY = 'swag';
-
-/** The player's tier from what they own now; '' when the row cannot be read. */
-export function readSwag(nk: nkruntime.Nakama, userId: string): SwagTier {
-  try {
-    return swagTier(readOwned(nk, userId).owned);
-  } catch (e) {
-    return '';
-  }
-}
 
 /**
  * Keeps metadata.swag in step with `owned`. Writes only on a change, and

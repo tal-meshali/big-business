@@ -94,7 +94,7 @@ var display_name: String = ""
 ## Set by the lobby from the account's answer and kept in the settings, so
 ## the next launch and an offline one know it too.
 var named: bool = false
-## The account's swag tier (Swag.FOUNDER, Swag.DESIGNER or ""), from
+## The account's swag tier (SwagTier.FOUNDER, SwagTier.DESIGNER or ""), from
 ## get_profile. Kept for the session only: the server is the source.
 var swag: String = ""
 ## True while the current match is the tutorial (coach overlay on).
@@ -662,7 +662,7 @@ func get_profile() -> Dictionary:
 		return {}
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	Cosmetics.apply_equipped(data.get("equipped", {}))
-	swag = Swag.normalize(String(data.get("swag", "")))
+	swag = SwagTier.normalize(String(data.get("swag", "")))
 	return data
 
 
@@ -1097,7 +1097,7 @@ func list_friends() -> Array:
 			continue
 		# WHY the username only: Nakama fills display_name from an Apple or
 		# Google profile, which the name rules never saw.
-		rows.append({"userId": f.user.id, "name": f.user.username, "online": f.user.online, "state": int(f.state), "swag": Swag.from_metadata(f.user.metadata)})
+		rows.append({"userId": f.user.id, "name": f.user.username, "online": f.user.online, "state": int(f.state), "swag": SwagTier.from_metadata(f.user.metadata)})
 	return rows
 
 

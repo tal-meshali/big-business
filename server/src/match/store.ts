@@ -77,6 +77,12 @@ function isProductId(id: string): boolean {
 }
 
 /** The stored purchase row. */
+/**
+ * Granted id meaning "every skin and unlock, now and later": the owner's
+ * own account and the team (grant_unlock with id "all").
+ */
+export const ALL_UNLOCKS = 'all';
+
 export interface OwnedRow {
   owned: string[];
   /** Epoch ms of the last successful sync with RevenueCat; 0 when never. */
@@ -96,6 +102,7 @@ export function normalizeOwned(raw: unknown): OwnedRow {
   const obj = (typeof raw === 'object' && raw !== null ? raw : {}) as { owned?: unknown; syncedAt?: unknown; expires?: unknown; granted?: unknown };
   const owned = knownIds(obj.owned);
   const granted = knownIds(obj.granted);
+  if (Array.isArray(obj.granted) && obj.granted.indexOf(ALL_UNLOCKS) >= 0) granted.push(ALL_UNLOCKS);
   const syncedAt = typeof obj.syncedAt === 'number' && isFinite(obj.syncedAt) && obj.syncedAt > 0 ? obj.syncedAt : 0;
   const expires: { [id: string]: number } = {};
   const rawExpires = (typeof obj.expires === 'object' && obj.expires !== null ? obj.expires : {}) as { [id: string]: unknown };
@@ -119,13 +126,14 @@ function knownIds(raw: unknown): string[] {
 /** Owned ids still active at `nowMs`: an expired subscription drops out without waiting for a sync. */
 export function activeOwned(row: OwnedRow, nowMs: number): string[] {
   const active = row.owned.filter((id) => !(id in row.expires) || (row.expires[id] as number) > nowMs);
-  for (const id of row.granted) if (active.indexOf(id) < 0) active.push(id);
+  const gifts = row.granted.indexOf(ALL_UNLOCKS) >= 0 ? PRODUCTS.map((p) => p.id) : row.granted;
+  for (const id of gifts) if (active.indexOf(id) < 0) active.push(id);
   return active;
 }
 
-/** True for a skin or unlock id the store knows (grant_unlock checks with it). */
+/** True for a skin or unlock id the store knows, or "all" (grant_unlock checks with it). */
 export function isKnownProduct(id: string): boolean {
-  return isProductId(id);
+  return id === ALL_UNLOCKS || isProductId(id);
 }
 
 /**

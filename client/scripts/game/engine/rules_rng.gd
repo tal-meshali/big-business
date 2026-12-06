@@ -13,8 +13,8 @@ const TWO_32 := 4294967296.0
 var _a: int
 
 
-func _init(seed: int) -> void:
-	_a = seed & MASK
+func _init(rng_seed: int) -> void:
+	_a = rng_seed & MASK
 
 
 ## Float in [0, 1).

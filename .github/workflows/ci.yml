@@ -55,6 +55,7 @@ jobs:
         timeout-minutes: 3
         run: ./godot --headless --path client --script res://tests/silent_server.gd
       - name: Offline engine replays the server's golden games
+        timeout-minutes: 5
         # client/scripts/game/engine must play exactly like server/src/engine
         # (shared/golden/README.md). The test exits non-zero on a difference.
         run: |

@@ -18,7 +18,8 @@ func _init() -> void:
 	dir = ProjectSettings.globalize_path("res://").path_join("../shared/golden").simplify_path()
 	var started := Time.get_ticks_msec()
 	var index = _load("index.json")
-	if index == null:
+	if not (index is Dictionary and index.get("games") is Array and not index["games"].is_empty()):
+		_fail("index.json", "no games listed")
 		_finish()
 		return
 	for file in index["games"]:
@@ -26,6 +27,8 @@ func _init() -> void:
 	_replay_dividends(index["dividends"])
 	_replay_bot_cases(index["botCases"])
 	print("golden: %d checks in %d ms" % [checks, Time.get_ticks_msec() - started])
+	if checks == 0:
+		_fail("golden", "nothing was checked")
 	_finish()
 
 
@@ -45,7 +48,11 @@ func _load(file: String) -> Variant:
 	if text.is_empty():
 		_fail(file, "missing or empty at %s" % dir.path_join(file))
 		return null
-	return _ints(JSON.parse_string(text))
+	var data = JSON.parse_string(text)
+	if data == null:
+		_fail(file, "not valid JSON")
+		return null
+	return _ints(data)
 
 
 static func _ints(v: Variant) -> Variant:
@@ -95,11 +102,9 @@ static func _diff(want: Variant, got: Variant, path: String) -> String:
 			if d != "":
 				return d
 		return ""
-	var same: bool
-	if (want is int or want is float) and (got is int or got is float):
-		same = want == got
-	else:
-		same = typeof(want) == typeof(got) and want == got
+	# WHY strict types: the recordings hold only whole numbers, read as ints,
+	# so an engine that starts returning 3.0 for 3 fails here.
+	var same: bool = typeof(want) == typeof(got) and want == got
 	return "" if same else "%s: %s != %s" % [path, JSON.stringify(want), JSON.stringify(got)]
 
 
@@ -165,7 +170,16 @@ func _replay_game(file: String) -> void:
 		ok = ok and _check(at + ".auto_move", s["auto_move"], times_out)
 		if not ok:
 			return
-		var result := Rules.apply_action(state, seat, action, s["now"], times_out)
+		var before := var_to_str(state) if s.has("state") else ""
+		# WHY float card ids: the offline host gets actions back from JSON
+		# (as floats), and the engine must accept them as the server does.
+		var sent := action.duplicate()
+		if sent.has("cardId"):
+			sent["cardId"] = float(sent["cardId"])
+		var result := Rules.apply_action(state, seat, sent, s["now"], times_out)
+		if before != "" and var_to_str(state) != before:
+			_fail(name, "%s: apply_action changed its input state" % at)
+			return
 		if result.has("error"):
 			_fail(name, "%s: %s" % [at, result["error"]])
 			return

@@ -3,6 +3,8 @@ extends RefCounted
 ## What one seat may see (rules-spec section 10), a copy of
 ## server/src/engine/view.ts. The offline match host sends these to the
 ## table, and the bot decides from one, so hidden cards stay out of both.
+## A view shares card and result Dictionaries with the state: copy before
+## changing one.
 
 
 ## The view for a seat, or for a spectator when `viewer` is null.

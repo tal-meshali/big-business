@@ -1,3 +1,5 @@
+// Mirrored for offline play in client/scripts/game/engine/rules.gd (SHARES and the other constants): a rule change
+// goes into both, and client/tests/golden.gd checks they still agree.
 /** Company identities for Big Business. Index is the CompanyId. */
 export type CompanyId = 0 | 1 | 2 | 3 | 4 | 5;
 

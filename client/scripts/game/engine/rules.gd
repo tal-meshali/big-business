@@ -10,11 +10,16 @@ extends RefCounted
 ## games in shared/golden/ prove it (client/tests/golden.gd). A rule change
 ## goes into game.ts and here in the same pull request.
 ##
+## Events and views share card and result Dictionaries with the state they
+## came from (as on the server): copy before changing one.
+##
 ## WHY errors are returned, not thrown: GDScript has no exceptions. A call
 ## that the server answers with RulesError returns {"error": message}.
 
 const COMPANY_COUNT := 6
 ## Shares of each company, by company id (companies.ts).
+## WHY its own copy and not Companies.DATA: the engine mirrors the server's
+## engine file for file, and the golden games check these counts.
 const SHARES := [5, 6, 7, 8, 9, 10]
 const TOTAL_SHARES := 45
 const REMOVED_SHARES := 5
@@ -43,10 +48,10 @@ static func build_deck() -> Array:
 ## A new game from seat definitions ({id, name, isBot}). `options` may hold
 ## stepSeconds (default 30); `now` is epoch ms, 0 for no deadlines. Returns
 ## the state, or {"error": ...}.
-static func create_game(seat_defs: Array, seed: int, options: Dictionary = {}, now: int = 0) -> Dictionary:
+static func create_game(seat_defs: Array, game_seed: int, options: Dictionary = {}, now: int = 0) -> Dictionary:
 	if seat_defs.size() < MIN_SEATS or seat_defs.size() > MAX_SEATS:
 		return {"error": "need %d-%d seats, got %d" % [MIN_SEATS, MAX_SEATS, seat_defs.size()]}
-	var rng := RulesRng.new(seed)
+	var rng := RulesRng.new(game_seed)
 	var deck := RulesRng.shuffle(build_deck(), rng)
 	var removed := deck.slice(0, REMOVED_SHARES)
 	deck = deck.slice(REMOVED_SHARES)
@@ -69,7 +74,7 @@ static func create_game(seat_defs: Array, seed: int, options: Dictionary = {}, n
 		deck = deck.slice(HAND_SIZE)
 
 	var state := {
-		"seed": seed,
+		"seed": game_seed,
 		"options": {"stepSeconds": int(options.get("stepSeconds", 30))},
 		"supply": deck,
 		"removed": removed,

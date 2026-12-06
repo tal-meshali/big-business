@@ -211,10 +211,8 @@ func _build_studio(parent: Control) -> void:
 	rim.content_margin_left = 16
 	rim.content_margin_right = 16
 	_name_edit.add_theme_stylebox_override("normal", rim)
-	# The x empties the field in one tap; a tap on the field selects the
-	# whole name, so typing replaces it.
+	# The x empties the field in one tap.
 	_name_edit.clear_button_enabled = true
-	_name_edit.select_all_on_focus = true
 	_name_edit.text_changed.connect(_on_name_typed)
 	right.add_child(_name_edit)
 	_share_note = _text("", 17, UiTheme.LILAC)
@@ -446,7 +444,15 @@ func select_company(i: int) -> void:
 	selected = clampi(i, 0, 5)
 	draft = _draft_of(selected)
 	drafts[selected] = draft
+	# WHY let go of the field first: setting the text moves the caret to the
+	# start and does not tell the phone keyboard, which keeps the old name.
+	# iOS works out deletes from its own copy, so backspace then hit the
+	# start of the field and deleted nothing. The next tap on the field
+	# hands the keyboard the new name.
+	if _name_edit.has_focus():
+		_name_edit.release_focus()
 	_name_edit.text = draft["name"]
+	_name_edit.caret_column = _name_edit.text.length()
 	_editor_note.text = ""
 	_refresh_minis()
 	_refresh_editor()
@@ -530,21 +536,6 @@ func _on_name_typed(t: String) -> void:
 	draft["name"] = t
 	_editor_note.text = ""
 	_refresh_editor()
-	if OS.get_name() == "iOS" and _name_edit.has_focus():
-		_resync_keyboard.call_deferred()
-
-
-## WHY: Godot's iOS keyboard keeps its own copy of the text and sends Godot
-## only the difference. When that copy drifts (autocorrect, a held delete)
-## it can run empty while the field still shows a letter, and iOS sends no
-## change for a delete in an empty box, so the last letter would not go.
-## Handing the keyboard the field's text after each change keeps the two
-## the same.
-func _resync_keyboard() -> void:
-	if not _name_edit.has_focus():
-		return
-	DisplayServer.virtual_keyboard_show(_name_edit.text, _name_edit.get_global_rect(),
-			DisplayServer.KEYBOARD_TYPE_DEFAULT, _name_edit.max_length, _name_edit.caret_column)
 
 
 func _pick_color(id: String) -> void:

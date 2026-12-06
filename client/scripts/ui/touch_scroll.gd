@@ -35,8 +35,7 @@ static func _start(scroll: ScrollContainer) -> void:
 	var on_added := func(n: Node) -> void:
 		if n is Control and scroll.is_ancestor_of(n):
 			_pass(n, scroll)
-	if not tree.node_added.is_connected(on_added):
-		tree.node_added.connect(on_added)
+	tree.node_added.connect(on_added)
 	scroll.tree_exiting.connect(func() -> void:
 		if tree.node_added.is_connected(on_added):
 			tree.node_added.disconnect(on_added), CONNECT_ONE_SHOT)

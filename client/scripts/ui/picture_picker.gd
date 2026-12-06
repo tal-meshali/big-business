@@ -5,7 +5,7 @@ extends Node
 ## - iOS: the Photos picker, through the small BBPhotoPicker plugin
 ##   (ios/photo_picker; tools/ios-photo-picker.sh builds it on the Mac).
 ##   Godot has no native file dialog on iOS, and its own FileDialog cannot
-##   reach Photos, so without the plugin iOS falls back to that FileDialog.
+##   reach Photos, so an iOS build without the plugin says so instead.
 ## - Android: the system picker (Photos, Gallery, Files), asked for
 ##   pictures only through MIME types.
 ## - Desktop: the system's open-file dialog.
@@ -15,15 +15,22 @@ signal picked(image: Image)
 signal failed(message: String)
 
 ## Extensions for desktop dialogs; MIME types for Android's picker.
-const FILTER := "*.png, *.jpg, *.jpeg, *.webp ; Pictures ; image/png, image/jpeg, image/webp"
+# WHY no spaces: Android passes the MIME part on as is, and " image/png"
+# is not a MIME type.
+const FILTER := "*.png,*.jpg,*.jpeg,*.webp;Pictures;image/png,image/jpeg,image/webp"
 const IOS_SINGLETON := "BBPhotoPicker"
 ## Pictures are scaled down to this many pixels on their long side: a 48 MP
 ## camera photo would otherwise take ~200 MB as a Godot Image. The iOS
 ## plugin scales before handing the picture over.
 const MAX_SIDE := 2048
 const CANT_OPEN := "That picture could not be opened. Try a PNG or JPEG."
+const NO_PICKER := "Picking pictures needs a newer version of the app."
 
 var _file_dialog: FileDialog
+## True from `open` on iOS until the plugin answers. WHY: Founder and
+## Designer each have a picker, and both listen to the one iOS plugin;
+## only the one that asked takes the answer.
+var _waiting := false
 
 
 ## Shows the picker. `picked` or `failed` follows; nothing when cancelled.
@@ -33,7 +40,12 @@ func open(title: String) -> void:
 		if not ios.is_connected("picked", _on_ios_picked):
 			ios.connect("picked", _on_ios_picked)
 			ios.connect("failed", _on_ios_failed)
+			ios.connect("cancelled", _on_ios_cancelled)
+		_waiting = true
 		ios.call("pick", MAX_SIDE)
+		return
+	if OS.get_name() == "iOS":
+		failed.emit(NO_PICKER)
 		return
 	if DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
 		DisplayServer.file_dialog_show(title, "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
@@ -54,13 +66,23 @@ func open(title: String) -> void:
 
 
 func _on_ios_picked(path: String) -> void:
+	if not _waiting:
+		return
+	_waiting = false
 	_deliver(path)
 	# The plugin's copy lives in the app's temporary folder; it is read now.
 	DirAccess.remove_absolute(path)
 
 
 func _on_ios_failed(_reason: String) -> void:
+	if not _waiting:
+		return
+	_waiting = false
 	failed.emit(CANT_OPEN)
+
+
+func _on_ios_cancelled() -> void:
+	_waiting = false
 
 
 func _deliver(path: String) -> void:

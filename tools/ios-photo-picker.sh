@@ -36,10 +36,10 @@ sim_lib=$(ls "$cpp"/bin/libgodot-cpp.ios.template_release.x86_64*.a | head -n 1)
 build() {
 	mkdir -p "$5"
 	xcrun -sdk "$1" clang++ -std=c++17 -fobjc-arc -O2 -arch "$2" "$3" \
-		-dynamiclib -DTHREADS_ENABLED \
+		-dynamiclib -DTHREADS_ENABLED -DGDEXTENSION -DNDEBUG \
 		-I"$cpp/include" -I"$cpp/gen/include" -I"$cpp/gdextension" \
 		ios/photo_picker/src/photo_picker.mm "$4" \
-		-framework Foundation -framework UIKit -framework PhotosUI \
+		-framework Foundation -framework UIKit -framework PhotosUI -framework ImageIO -framework CoreGraphics \
 		-install_name "@rpath/$name.dylib" -o "$5/$name.dylib"
 }
 build iphoneos arm64 -miphoneos-version-min=14.0 "$device_lib" "$work/device"

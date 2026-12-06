@@ -11,8 +11,8 @@ a Founder logo or Designer card art.
   Godot's FileDialog (Android and desktop use the system dialog).
 - API: `pick(max_side)`, then the signal `picked(path)` (a PNG when the
   picture has see-through parts, else a JPEG, in the app's temporary folder,
-  scaled to `max_side` on its long side) or `failed(reason)`. Nothing comes
-  back when the player cancels.
+  scaled to `max_side` on its long side, in sRGB), `failed(reason)`, or
+  `cancelled()`.
 
 ## Build (on the Mac)
 

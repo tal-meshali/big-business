@@ -3,8 +3,11 @@
 ##   reaches the sheet's scroll (only text fields, sliders and the crop
 ##   boxes keep the touch);
 ## - the company Name box can be emptied to the last letter;
+## - switching company while typing lets go of the Name box (the phone
+##   keyboard would keep the old name, and deletes would do nothing);
 ## - PicturePicker reads PNG, JPEG and WebP by their first bytes, also from
-##   a path with no extension (Android's content:// addresses).
+##   a path with no extension (Android's content:// addresses), and with two
+##   pickers on the one iOS plugin only the one that asked gets the picture.
 ## Run: godot --headless --path client --script res://tests/picture_sheets.gd
 extends SceneTree
 
@@ -72,6 +75,10 @@ func _run() -> void:
 		await _key(KEY_BACKSPACE)
 	_check(edit.text == "" and fp.draft["name"] == "", "Founder: the last letter of the name can be deleted")
 	_check(fp._save_button.disabled, "Founder: an empty name cannot be saved")
+	edit.grab_focus()
+	fp.select_company(3)
+	_check(not edit.has_focus() and edit.caret_column == edit.text.length(),
+			"Founder: picking another share while typing lets go of the Name box")
 	fp.queue_free()
 
 	var dp = load("res://scripts/ui/designer_panel.gd").new()
@@ -104,5 +111,42 @@ func _run() -> void:
 	_check(from_file != null and from_file.get_width() == 8, "PicturePicker reads a path with no extension")
 	DirAccess.remove_absolute(path)
 
+	await _two_pickers(img)
+
 	print("PICTURE SHEETS " + ("OK" if fails == 0 else "FAILED (%d)" % fails))
 	quit(0 if fails == 0 else 1)
+
+
+## A stand-in for the iOS plugin: answers `pick` later, like Photos does.
+class FakePlugin extends Object:
+	signal picked(path: String)
+	signal failed(reason: String)
+	signal cancelled
+	var asked := 0
+	func pick(_max_side: int) -> void:
+		asked += 1
+
+
+func _two_pickers(img: Image) -> void:
+	var fake := FakePlugin.new()
+	Engine.register_singleton(PicturePicker.IOS_SINGLETON, fake)
+	var a := PicturePicker.new()
+	var b := PicturePicker.new()
+	root.add_child(a)
+	root.add_child(b)
+	var got := {"a": 0, "b": 0}
+	a.picked.connect(func(_i: Image) -> void: got["a"] += 1)
+	b.picked.connect(func(_i: Image) -> void: got["b"] += 1)
+	var path := OS.get_user_data_dir().path_join("ios_pick.png")
+	img.save_png(path)
+	a.open("A")
+	fake.cancelled.emit()
+	b.open("B")
+	fake.picked.emit(path)
+	_check(got["a"] == 0 and got["b"] == 1 and fake.asked == 2,
+			"PicturePicker: only the sheet that asked gets the iOS picture %s" % [got])
+	_check(not FileAccess.file_exists(path), "PicturePicker: the iOS copy is removed once read")
+	Engine.unregister_singleton(PicturePicker.IOS_SINGLETON)
+	a.queue_free()
+	b.queue_free()
+	fake.free()

@@ -4,7 +4,7 @@ class_name AppInfo
 ## policies). The Help screen shows them; fill both before any public build.
 
 ## Address players can write to about problems or other players.
-const SUPPORT_EMAIL := ""
+const SUPPORT_EMAIL := "meshalital@gmail.com"
 ## Public page with the privacy policy: site/privacy/index.html, published
 ## by .github/workflows/pages.yml (docs/testflight.md, section 1).
 const PRIVACY_URL := "https://tal-meshali.github.io/big-business/privacy/"

@@ -37,7 +37,7 @@ Emotes, mute, report and block exist. Tap the smiley in the top bar for the emot
 - [x] Emoji emotes render as placeholder glyphs with Godot's fallback font. *(Cloud: a 28 KB subset of Noto Color Emoji ships in `client/fonts/` as the UI font's fallback; emoji emotes are drawn larger. Verified with system fonts disabled, where they used to show as hex boxes.)*
 - [x] Check the seat tap target on a phone: the seat panel is 200x96 at design size; taps near the timer arc must still open the menu. *(Cloud: the smoke test taps the outer edge of the timer arc through the viewport and expects the seat menu.)*
 - [x] Confirm blocked players' emotes stay hidden after the app restarts. *(Cloud: they did not; mutes are now saved in `user://net.cfg` and blocks are reloaded from the Nakama friends list on connect.)*
-- [ ] Apple guideline 1.2 needs published contact info. The lobby's "Rules and help" screen (also "?" at the table) has Email support and Privacy policy buttons, disabled until you fill `SUPPORT_EMAIL` and `PRIVACY_URL` in `client/scripts/game/app_info.gd`.
+- [x] Apple guideline 1.2 needs published contact info. The lobby's "Rules and help" screen (also "?" at the table) shows Email support and Privacy policy buttons now that `SUPPORT_EMAIL` and `PRIVACY_URL` are set in `client/scripts/game/app_info.gd` (the policy goes live once GitHub Pages is on, `docs/testflight.md` section 1).
 - [ ] Review the 14 preset emotes and phrases with someone outside the project for tone; all-ages means no sarcastic or taunting phrases.
 - [ ] Decide the moderation routine: reports land in the Nakama console (storage collection `reports`); pick who checks it and how often (the store expectation is action within 24 hours).
 

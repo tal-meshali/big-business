@@ -13,7 +13,7 @@ describe('grant_unlock', () => {
     const { nk } = fakeNk();
     named(nk, { Tal: ALICE });
     expect(readOwned(nk, ALICE).owned).toEqual([]);
-    expect(call(rpcGrantUnlock, serverCtx, nk, { username: 'Tal', id: 'founder' })).toEqual({ userId: ALICE, username: 'Tal', owned: ['founder'] });
+    expect(call(rpcGrantUnlock, serverCtx, nk, { username: 'Tal', id: 'founder' })).toMatchObject({ userId: ALICE, username: 'Tal', owned: ['founder'] });
     expect(readOwned(nk, ALICE).owned).toEqual(['founder']);
     expect(call(rpcGrantUnlock, serverCtx, nk, { username: 'tal', id: 'founder' }).username).toBe('Tal');
     call(rpcGrantUnlock, serverCtx, nk, { userId: BOB, id: 'designer' });
@@ -32,11 +32,21 @@ describe('grant_unlock', () => {
   it('survives a RevenueCat sync, and revoking never takes a purchase away', () => {
     const bought = { subscriber: { entitlements: { designer: { expires_date: null } } } };
     const { nk } = fakeNk(bought);
+    named(nk, {});
     call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'founder' });
     const env = { REVENUECAT_API_KEY: 'sk_test' };
     expect(syncOwned(nk, logger, env, ALICE).owned.sort()).toEqual(['designer', 'founder']);
     expect(readOwned(nk, ALICE).owned.sort()).toEqual(['designer', 'founder']);
     expect(call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'designer', revoke: true }).owned.sort()).toEqual(['designer', 'founder']);
     expect(call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'founder', revoke: true }).owned).toEqual(['designer']);
+  });
+
+  it('"all" gives every skin and unlock, and keeps doing so', () => {
+    const { nk } = fakeNk();
+    named(nk, { Tal: ALICE });
+    const owned: string[] = call(rpcGrantUnlock, serverCtx, nk, { username: 'Tal', id: 'all' }).owned;
+    expect(owned).toEqual(expect.arrayContaining(['founder', 'designer', 'plus', 'back_gilded']));
+    expect(readOwned(nk, ALICE).owned).toEqual(expect.arrayContaining(['founder', 'designer']));
+    expect(call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'all', revoke: true }).owned).toEqual([]);
   });
 });

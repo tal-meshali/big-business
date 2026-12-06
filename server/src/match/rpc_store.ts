@@ -128,6 +128,8 @@ export const rpcGrantUnlock: nkruntime.RpcFunction = (ctx, logger, nk, payload) 
     const name = readString(req, 'username', 64);
     // Names are unique in any letter case (rpc_names.ts), so "tal" finds "Tal".
     const found = name ? nk.sqlQuery('SELECT id, username FROM users WHERE lower(username) = lower($1) LIMIT 1', [name]) : [];
+    // An old name or a typo is the usual reason a gift "does not work": say
+    // which account it went to so the operator can check it is the phone's.
     refuse(found.length === 1 ? '' : 'no player with that name');
     userId = String(found[0]!['id']);
     username = String(found[0]!['username']);
@@ -136,5 +138,9 @@ export const rpcGrantUnlock: nkruntime.RpcFunction = (ctx, logger, nk, payload) 
   const revoke = req['revoke'] === true;
   const owned = setGranted(nk, userId as string, id, revoke);
   logger.info('grant_unlock %s %s %s', revoke ? 'revoked' : 'granted', id, userId as string);
-  return JSON.stringify({ userId, username, owned });
+  const seen = nk.sqlQuery('SELECT username, create_time, update_time FROM users WHERE id = $1::uuid', [userId as string])[0];
+  return JSON.stringify({
+    userId, username: seen ? String(seen['username']) : username, owned,
+    created: seen ? String(seen['create_time']) : '', lastSeen: seen ? String(seen['update_time']) : '',
+  });
 };

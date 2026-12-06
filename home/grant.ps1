@@ -1,23 +1,24 @@
 <#
 .SYNOPSIS
-  Gives a player a shop unlock or skin without buying it (your own account,
-  a tester), or takes such a gift back. Run it on the server PC.
+  Gives a player shop unlocks and skins without buying them (your own
+  account, a tester), or takes such a gift back. Run it on the server PC.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Name Tal
-  powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Name Tal -Id designer
+  powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Name Sam -Id founder
   powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Player <player id> -Id founder
   powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Name Tal -Id founder -Revoke
 
-  -Name is the player's name exactly as the game shows it. -Id is a store
-  id: founder (custom companies, the default), designer (custom card art),
+  -Name is the player's name as the game shows it (any capitals). -Id is
+  all (the default: every unlock and skin, including ones added later),
+  or one store id: founder (custom companies), designer (custom card art),
   plus, or a skin such as back_gilded. A gift survives store syncs, and
   -Revoke never takes away something the player paid for.
 #>
 param(
     [string]$Name = '',
     [string]$Player = '',
-    [string]$Id = 'founder',
+    [string]$Id = 'all',
     [switch]$Revoke
 )
 $ErrorActionPreference = 'Stop'
@@ -40,11 +41,13 @@ try {
 } catch {
     $msg = $_.ErrorDetails.Message
     if ($msg -match 'no player with that name') { throw "No player is called '$Name'. Use the name exactly as the game shows it, or -Player <id>." }
-    if ($msg -match 'unknown id') { throw "'$Id' is not a store id (try founder or designer)." }
+    if ($msg -match 'unknown id') { throw "'$Id' is not a store id (try all, founder or designer)." }
     throw "The server refused: $msg (is it updated? run home\update.ps1)"
 }
 $res = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
 $who = if ($res.username) { $res.username } else { $res.userId }
 $verb = if ($Revoke) { 'took back' } else { 'gave' }
 Write-Host "Done: $verb '$Id' for $who. They now own: $(@($res.owned) -join ', ')" -ForegroundColor Green
-Write-Host 'In the game, open the Shop again (or Restore purchases) to see it.'
+Write-Host "Account $($res.userId), created $($res.created), last signed in $($res.lastSeen)."
+Write-Host 'If that is not the account on your phone, check the name on the phone (tap your profile) and run this again with it.' -ForegroundColor DarkGray
+Write-Host 'In the game, close and reopen the Shop to see it.'

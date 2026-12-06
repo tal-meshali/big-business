@@ -5,6 +5,7 @@ These are recorded games and positions from the server's rules engine (`server/s
 Do not edit these files by hand. `server/src/engine/golden.ts` writes them.
 
 - **Check:** `npm test` in `server/` records everything again in memory and fails if a file here differs. It names the game and the first field that changed. CI runs it on every push, so a rule or bot change cannot merge with stale recordings.
+- **The app's copy:** `client/tests/golden.gd` replays every file here through the GDScript engine in `client/scripts/game/engine` and fails on the first difference in each recording. CI runs it on every push, so a rule change has to land in `server/src/engine` and in the GDScript engine together.
 - **Re-record** after an intended rule or bot change: run `cd server && npm run golden`, then commit this folder together with the change. Each game that now plays differently fails on its own, so the test output lists them all.
 - Files are compared byte for byte, with keys sorted. They must keep LF line endings (`.gitattributes` makes sure of that).
 

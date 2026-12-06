@@ -54,6 +54,16 @@ jobs:
       - name: Silent server does not freeze the app
         timeout-minutes: 3
         run: ./godot --headless --path client --script res://tests/silent_server.gd
+      - name: Offline engine replays the server's golden games
+        # client/scripts/game/engine must play exactly like server/src/engine
+        # (shared/golden/README.md). The test exits non-zero on a difference.
+        run: |
+          set -o pipefail
+          ./godot --headless --path client --script res://tests/golden.gd 2>&1 | tee golden.log
+          if grep -q "SCRIPT ERROR" golden.log; then
+            echo "::error::The golden-games test hit a script error (see the log above)."
+            exit 1
+          fi
       - name: Supply-draw coins land only on shares that took one
         run: |
           set -o pipefail

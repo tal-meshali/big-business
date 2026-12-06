@@ -27,10 +27,11 @@ const CANT_OPEN := "That picture could not be opened. Try a PNG or JPEG."
 const NO_PICKER := "Picking pictures needs a newer version of the app."
 
 var _file_dialog: FileDialog
-## True from `open` on iOS until the plugin answers. WHY: Founder and
-## Designer each have a picker, and both listen to the one iOS plugin;
-## only the one that asked takes the answer.
-var _waiting := false
+## The picker that asked the iOS plugin last, until it answers. WHY:
+## Founder and Designer each have a picker, and both listen to the one
+## plugin; only the one that asked last takes the answer, even if an
+## earlier question never got one.
+static var _asking: PicturePicker = null
 
 
 ## Shows the picker. `picked` or `failed` follows; nothing when cancelled.
@@ -41,7 +42,7 @@ func open(title: String) -> void:
 			ios.connect("picked", _on_ios_picked)
 			ios.connect("failed", _on_ios_failed)
 			ios.connect("cancelled", _on_ios_cancelled)
-		_waiting = true
+		_asking = self
 		ios.call("pick", MAX_SIDE)
 		return
 	if OS.get_name() == "iOS":
@@ -66,23 +67,29 @@ func open(title: String) -> void:
 
 
 func _on_ios_picked(path: String) -> void:
-	if not _waiting:
+	if _asking != self:
 		return
-	_waiting = false
+	_asking = null
 	_deliver(path)
 	# The plugin's copy lives in the app's temporary folder; it is read now.
 	DirAccess.remove_absolute(path)
 
 
 func _on_ios_failed(_reason: String) -> void:
-	if not _waiting:
+	if _asking != self:
 		return
-	_waiting = false
+	_asking = null
 	failed.emit(CANT_OPEN)
 
 
 func _on_ios_cancelled() -> void:
-	_waiting = false
+	if _asking == self:
+		_asking = null
+
+
+func _exit_tree() -> void:
+	if _asking == self:
+		_asking = null
 
 
 func _deliver(path: String) -> void:

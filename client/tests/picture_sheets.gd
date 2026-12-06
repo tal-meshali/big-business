@@ -139,8 +139,8 @@ func _two_pickers(img: Image) -> void:
 	b.picked.connect(func(_i: Image) -> void: got["b"] += 1)
 	var path := OS.get_user_data_dir().path_join("ios_pick.png")
 	img.save_png(path)
+	# A asks and never hears back (a lost answer); then B asks.
 	a.open("A")
-	fake.cancelled.emit()
 	b.open("B")
 	fake.picked.emit(path)
 	_check(got["a"] == 0 and got["b"] == 1 and fake.asked == 2,

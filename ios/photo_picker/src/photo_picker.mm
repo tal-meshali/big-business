@@ -22,7 +22,7 @@ using namespace godot;
 
 class BBPhotoPicker;
 
-@interface BBPhotoPickerDelegate : NSObject <PHPickerViewControllerDelegate>
+@interface BBPhotoPickerDelegate : NSObject <PHPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate>
 @property(nonatomic, assign) BBPhotoPicker *owner;
 @property(nonatomic, assign) NSInteger maxSide;
 @end
@@ -70,13 +70,18 @@ public:
 			config.selectionLimit = 1;
 			PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:config];
 			picker.delegate = delegate;
+			// A swipe down closes the sheet without didFinishPicking on some iOS versions.
+			picker.presentationController.delegate = delegate;
 			UIViewController *top = top_controller();
 			if (top == nil) {
 				send_failed(@"no window");
 				return;
 			}
 			if ([top isKindOfClass:[PHPickerViewController class]]) {
-				return; // A second quick tap: the picker is already up.
+				// A second quick tap while a picker is up or still closing:
+				// answer, so the game does not wait for this one forever.
+				send_cancelled();
+				return;
 			}
 			[top presentViewController:picker animated:YES completion:nil];
 		} else {
@@ -138,6 +143,12 @@ public:
 											}
 										});
 									}];
+}
+
+- (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController {
+	if (self.owner != nullptr) {
+		self.owner->send_cancelled();
+	}
 }
 
 - (void)fail:(NSString *)reason {

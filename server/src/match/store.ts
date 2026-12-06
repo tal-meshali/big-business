@@ -123,12 +123,42 @@ function knownIds(raw: unknown): string[] {
   return ids;
 }
 
-/** Owned ids still active at `nowMs`: an expired subscription drops out without waiting for a sync. */
+/**
+ * What Founder includes (Tal, 2026-12-06: "founder gets designer and
+ * everything else"): the top one-time tier carries Designer and every paid
+ * skin, now and later. Plus stays its own subscription: its monthly skins
+ * and extra deck slots are not part of a one-time purchase.
+ */
+export function founderIncludes(): string[] {
+  return [DESIGNER].concat(SKINS.map((s) => s.id));
+}
+
+/**
+ * Owned ids still active at `nowMs`: an expired subscription drops out
+ * without waiting for a sync, and Founder brings what it includes.
+ */
 export function activeOwned(row: OwnedRow, nowMs: number): string[] {
   const active = row.owned.filter((id) => !(id in row.expires) || (row.expires[id] as number) > nowMs);
   const gifts = row.granted.indexOf(ALL_UNLOCKS) >= 0 ? PRODUCTS.map((p) => p.id) : row.granted;
   for (const id of gifts) if (active.indexOf(id) < 0) active.push(id);
+  if (active.indexOf(FOUNDER) >= 0) {
+    for (const id of founderIncludes()) if (active.indexOf(id) < 0) active.push(id);
+  }
   return active;
+}
+
+/**
+ * Swag: the prestige mark others see on a player's avatar. Founder (crown,
+ * gold ring) outranks Designer (paint brush, blue ring); '' for neither.
+ * WHY only the one-time unlocks: they are owned for good, so the mark never
+ * comes and goes with a subscription.
+ */
+export type SwagTier = 'founder' | 'designer' | '';
+
+export function swagTier(owned: ReadonlyArray<string>): SwagTier {
+  if (owned.indexOf(FOUNDER) >= 0) return 'founder';
+  if (owned.indexOf(DESIGNER) >= 0) return 'designer';
+  return '';
 }
 
 /** True for a skin or unlock id the store knows, or "all" (grant_unlock checks with it). */

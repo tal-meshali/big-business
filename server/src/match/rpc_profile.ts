@@ -6,6 +6,7 @@ import { loadProfile, readProgress, saveProfile } from './profile';
 import { claimDaily, utcDate } from './progression';
 import { readOwned } from './purchases';
 import { profileExtras } from './rpc_quests';
+import { publishSwag } from './swag';
 
 export const rpcGetProfile: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   void payload;
@@ -15,9 +16,12 @@ export const rpcGetProfile: nkruntime.RpcFunction = (ctx, logger, nk, payload) =
   trackActive(nk, logger, userId, now);
   const stored = readProgress(nk, userId);
   const owned = readOwned(nk, userId).owned;
+  // WHY here too: accounts granted or bought before swag existed get their
+  // mark the next time they open the lobby, with no sync needed.
+  const swag = publishSwag(nk, logger, userId, owned);
   // A lapsed Plus (or a refund the webhook missed) shows the default skin.
   const p = { ...stored, equipped: dropUnavailable(stored.equipped, availableCosmetics(stored.trackXp, owned, now)) };
-  return JSON.stringify({ progress: p, dailyAvailable: p.lastDailyClaim !== utcDate(now), ...profileExtras(p, now, owned) });
+  return JSON.stringify({ progress: p, dailyAvailable: p.lastDailyClaim !== utcDate(now), swag, ...profileExtras(p, now, owned) });
 };
 
 /** RPC claim_daily: once per UTC day; streak grows on consecutive days. */

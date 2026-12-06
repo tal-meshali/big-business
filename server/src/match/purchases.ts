@@ -8,6 +8,7 @@
  * `configured: false` and the owned list stays as stored (empty).
  */
 import { trackMilestone } from './metrics';
+import { publishSwag } from './swag';
 import { activeOwned, entitlementsFromSubscriber, isKnownProduct, newlyOwned, normalizeOwned, PURCHASE_COLLECTION, PURCHASE_KEY, type OwnedRow } from './store';
 
 const REVENUECAT_API = 'https://api.revenuecat.com/v1/subscribers/';
@@ -48,6 +49,7 @@ export function syncOwned(nk: nkruntime.Nakama, logger: nkruntime.Logger, env: {
   const row = { owned: bought.owned, syncedAt: now, expires: bought.expires, granted: before.granted };
   nk.storageWrite([{ collection: PURCHASE_COLLECTION, key: PURCHASE_KEY, userId, value: row, permissionRead: 1, permissionWrite: 0 }]);
   const owned = activeOwned(row, now);
+  publishSwag(nk, logger, userId, owned);
   const added = newlyOwned(before.owned, owned);
   if (added.length > 0) {
     logger.info('purchases for %s: +%s', userId, added.join(','));
@@ -70,5 +72,7 @@ export function setGranted(nk: nkruntime.Nakama, userId: string, id: string, rev
   if (!revoke) granted.push(id);
   const row: OwnedRow = { ...stored, granted };
   nk.storageWrite([{ collection: PURCHASE_COLLECTION, key: PURCHASE_KEY, userId, value: row, permissionRead: 1, permissionWrite: 0, version: raw ? raw.version : '*' }]);
-  return activeOwned(row, Date.now());
+  const owned = activeOwned(row, Date.now());
+  publishSwag(nk, null, userId, owned);
+  return owned;
 }

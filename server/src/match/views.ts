@@ -11,6 +11,7 @@ export function sendViews(s: MatchState, dispatcher: nkruntime.MatchDispatcher):
     if (!presence) continue;
     const seat = s.seatByUser[userId];
     const view = playerView(s.game, seat === undefined ? null : seat) as ViewMessage;
+    addSwag(s, view);
     view.startsInMs = startsInMs;
     // WHY: nobody may act during the get-ready countdown, so clients wait
     // on an empty legal list instead of sending moves that get rejected.
@@ -19,6 +20,18 @@ export function sendViews(s: MatchState, dispatcher: nkruntime.MatchDispatcher):
       view.drawCost = null;
     }
     send(dispatcher, OP_VIEW, view, [presence]);
+  }
+}
+
+/**
+ * Puts each human seat's swag tier (swag.ts) on the view, beside the
+ * engine's fields: the engine stays free of shop concepts.
+ */
+function addSwag(s: MatchState, view: ViewMessage): void {
+  const swag = s.swag || {};
+  for (const seat of view.seats as Array<{ id: string; isBot: boolean; swag?: string }>) {
+    const tier = swag[seat.id];
+    if (tier) seat.swag = tier;
   }
 }
 

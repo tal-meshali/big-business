@@ -204,13 +204,15 @@ func _draw() -> void:
 	var c := _avatar_local()
 	var r := (13.0 if strip else 15.0) * s
 	var fill: Color = avatar_color if connected else avatar_color.lerp(Color.GRAY, 0.6)
-	# Ink edge, white ring, then the avatar's own colour, as in the lobby.
-	draw_circle(c, r, UiTheme.OUTLINE, true, -1.0, true)
-	draw_circle(c, r - 1.3 * s, Color.WHITE if connected else UiTheme.LILAC, true, -1.0, true)
-	draw_circle(c, r - 2.6 * s, fill, true, -1.0, true)
+	# Ink edge, the ring (white, or the player's swag), then the avatar's
+	# own colour, as in the lobby.
+	var tier := Swag.normalize(String(data.get("swag", "")))
+	var inner := Swag.draw_disc(self, c, r, s, fill, tier, Color.WHITE if connected else UiTheme.LILAC, not connected)
 	var name_text := "You" if is_me else String(data.get("name", "?"))
 	var initial := name_text.substr(0, 1).to_upper()
-	var ipx := int((12.0 if strip else 14.0) * s)
+	# The initial keeps its size against the plain disc and shrinks with a
+	# swag ring's smaller fill, so it never touches the ring.
+	var ipx := int((12.0 if strip else 14.0) * s * minf(1.0, inner / (r - 2.6 * s)))
 	var iw := display.get_string_size(initial, HORIZONTAL_ALIGNMENT_LEFT, -1, ipx).x
 	draw_string(display, c + Vector2(-iw / 2.0, ipx * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, ipx, UiTheme.OUTLINE)
 
@@ -226,6 +228,8 @@ func _draw() -> void:
 	elif is_active:
 		draw_arc(c, r + 3.5 * s, 0, TAU, 40, UiTheme.OUTLINE, 4.4 * s, true)
 		draw_arc(c, r + 3.5 * s, 0, TAU, 40, UiTheme.GOLD_DEEP, 2.2 * s, true)
+	# WHY after the timer arc: the medal sits on top of it, like a pin.
+	Swag.draw_medal(self, c, r, s, tier, not connected)
 
 	var bronze := int(data.get("bronze", 0))
 	var gold := int(data.get("gold", 0))

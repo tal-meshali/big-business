@@ -46,6 +46,8 @@ export const BOB = '1f8fad5b-d9cb-469f-a165-70867728950e';
 /** In-memory Nakama storage with versions, enough for the Designer RPCs. */
 export function fakeNk(visionAnswer: unknown = null) {
   const rows = new Map<string, nkruntime.StorageObject>();
+  /** Account metadata by user id (swag.ts reads and writes it). */
+  const metadata = new Map<string, { [k: string]: unknown }>();
   let serial = 0;
   const id = (c: string, k: string, u: string) => `${c}/${k}/${u}`;
   const nk = {
@@ -75,8 +77,12 @@ export function fakeNk(visionAnswer: unknown = null) {
       return h;
     },
     httpRequest: () => ({ code: 200, body: JSON.stringify(visionAnswer), headers: {} }),
+    accountGetId: (userId: string) => ({ user: { userId, metadata: { ...(metadata.get(userId) || {}) } } }),
+    accountUpdateId: (userId: string, _u: unknown, _d: unknown, _t: unknown, _l: unknown, _g: unknown, _a: unknown, meta: { [k: string]: unknown } | null) => {
+      if (meta) metadata.set(userId, { ...meta });
+    },
   };
-  return { nk: nk as unknown as nkruntime.Nakama, rows };
+  return { nk: nk as unknown as nkruntime.Nakama, rows, metadata };
 }
 
 export const logger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } as unknown as nkruntime.Logger;

@@ -5,11 +5,12 @@ class_name AppInfo
 
 ## Address players can write to about problems or other players.
 const SUPPORT_EMAIL := ""
-## Public page with the privacy policy.
-const PRIVACY_URL := ""
+## Public page with the privacy policy: site/privacy/index.html, published
+## by .github/workflows/pages.yml (docs/testflight.md, section 1).
+const PRIVACY_URL := "https://tal-meshali.github.io/big-business/privacy/"
 
 ## The deployed server (docs/home-server.md: the home Windows PC through
-## Tailscale Funnel; Fly.io before that), for builds handed to players:
+## Tailscale Funnel), for builds handed to players:
 ## the address the lobby starts with until the player types another one,
 ## and its NAKAMA_SERVER_KEY from .env (embedded in the app, not a secret).
 ## Empty keeps the local default, 127.0.0.1 with "defaultkey". Editor runs and

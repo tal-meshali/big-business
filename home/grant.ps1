@@ -8,18 +8,23 @@
   powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Name Sam -Id founder
   powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Player <player id> -Id founder
   powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Name Tal -Id founder -Revoke
+  powershell -ExecutionPolicy Bypass -File home\grant.ps1 -Name Tal -ResetAge
 
   -Name is the player's name as the game shows it (any capitals). -Id is
   all (the default: every unlock and skin, including ones added later),
   or one store id: founder (custom companies), designer (custom card art),
-  plus, or a skin such as back_gilded. A gift survives store syncs, and
+  plus, or a skin such as back_gilded.
+  -ResetAge only forgets the player's age answer (for a wrong tap: the app
+  itself only accepts a younger age), so the app asks again; nothing is
+  granted. A gift survives store syncs, and
   -Revoke never takes away something the player paid for.
 #>
 param(
     [string]$Name = '',
     [string]$Player = '',
     [string]$Id = 'all',
-    [switch]$Revoke
+    [switch]$Revoke,
+    [switch]$ResetAge
 )
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
@@ -29,6 +34,23 @@ $EnvFile = Join-Path $Root '.env.home'
 if (-not (Test-Path $EnvFile)) { throw '.env.home not found; run home\setup.ps1 first.' }
 $httpKey = (Get-Content $EnvFile | Where-Object { $_ -match '^NAKAMA_HTTP_KEY=' } | Select-Object -First 1) -replace '^NAKAMA_HTTP_KEY=', ''
 if (-not $httpKey) { throw 'NAKAMA_HTTP_KEY is missing from .env.home.' }
+
+function Invoke-Rpc($name, $body) {
+    $json = $body | ConvertTo-Json -Compress
+    $uri = "http://127.0.0.1:7350/v2/rpc/${name}?http_key=$([uri]::EscapeDataString($httpKey))&unwrap"
+    $r = Invoke-WebRequest -Method Post -Uri $uri -Body ([Text.Encoding]::UTF8.GetBytes($json)) -ContentType 'application/json' -UseBasicParsing
+    return [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
+}
+
+if ($ResetAge) {
+    $who = @{}
+    if ($Player) { $who.userId = $Player } else { $who.username = $Name }
+    try { $res = Invoke-Rpc 'reset_age' $who }
+    catch { throw "The server refused: $($_.ErrorDetails.Message) (is it updated? run home\update.ps1)" }
+    $was = if ($res.was) { $res.was } else { 'no answer' }
+    Write-Host "Done: age answer cleared (it was: $was). Open Designer or Founder in the app and answer again." -ForegroundColor Green
+    exit 0
+}
 
 $body = @{ id = $Id; revoke = [bool]$Revoke }
 if ($Player) { $body.userId = $Player } else { $body.username = $Name }

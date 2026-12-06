@@ -6,7 +6,7 @@
  */
 import { guarded } from './input';
 import { rpcClearDeckPart, rpcDesignerState, rpcGetCardArt, rpcReportCardArt, rpcSelectDeck, rpcSetAgeBracket, rpcSetPublicDeck, rpcUploadCardArt } from './rpc_designer';
-import { rpcModerateCardArt, rpcModerationQueue } from './rpc_moderation';
+import { rpcModerateCardArt, rpcModerationQueue, rpcResetAge } from './rpc_moderation';
 import { rpcGetStats } from './rpc_stats';
 
 export const guardedDesignerState: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcDesignerState, ctx, logger, nk, payload);
@@ -20,3 +20,4 @@ export const guardedReportCardArt: nkruntime.RpcFunction = (ctx, logger, nk, pay
 export const guardedModerationQueue: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcModerationQueue, ctx, logger, nk, payload);
 export const guardedModerateCardArt: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcModerateCardArt, ctx, logger, nk, payload);
 export const guardedGetStats: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcGetStats, ctx, logger, nk, payload);
+export const guardedResetAge: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcResetAge, ctx, logger, nk, payload);

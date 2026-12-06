@@ -50,3 +50,22 @@ describe('grant_unlock', () => {
     expect(call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'all', revoke: true }).owned).toEqual([]);
   });
 });
+
+describe('reset_age', () => {
+  it('lets the operator undo a mistaken age, so the app asks again', async () => {
+    const { rpcSetAgeBracket } = await import('./rpc_designer');
+    const { rpcResetAge } = await import('./rpc_moderation');
+    const { readStanding } = await import('./designer_store');
+    const { nk } = fakeNk();
+    named(nk, { Tal: ALICE });
+    call(rpcSetAgeBracket, userCtx(ALICE), nk, { bracket: 'under13' });
+    expect(readStanding(nk, ALICE).standing.ageBracket).toBe('under13');
+    // The app itself never takes an older answer.
+    expect(() => call(rpcSetAgeBracket, userCtx(ALICE), nk, { bracket: '16plus' })).toThrow();
+    expect(() => call(rpcResetAge, userCtx(ALICE), nk, { userId: ALICE })).toThrow('forbidden');
+    expect(call(rpcResetAge, serverCtx, nk, { username: 'tal' })).toEqual({ userId: ALICE, was: 'under13' });
+    expect(readStanding(nk, ALICE).standing.ageBracket).toBe('');
+    call(rpcSetAgeBracket, userCtx(ALICE), nk, { bracket: '16plus' });
+    expect(readStanding(nk, ALICE).standing.ageBracket).toBe('16plus');
+  });
+});

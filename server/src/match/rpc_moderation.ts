@@ -7,7 +7,7 @@
  */
 import { isArtHash, STRIKES_TO_BAN, type ArtStatus } from './designer';
 import { ART_QUEUE_COLLECTION, dequeueArt, readArt, readStanding, writeArt, writeStanding } from './designer_store';
-import { parseBody, readInt, readString, reject, requireServer } from './input';
+import { isUserId, parseBody, readInt, readString, refuse, reject, requireServer } from './input';
 import { SYSTEM_USER } from './protocol';
 
 /** RPC moderation_queue {limit?, cursor?}: queued pictures, oldest first, with their image data. */
@@ -61,4 +61,28 @@ export const rpcModerateCardArt: nkruntime.RpcFunction = (ctx, logger, nk, paylo
   }
   logger.info('card art %s %s (%s); owner %s strikes %d', hash.slice(0, 12), status, readString(req, 'note', 200) || '-', found.art.owner, strikes);
   return JSON.stringify({ hash, status, strikes, banned: strikes >= STRIKES_TO_BAN });
+};
+
+/**
+ * RPC reset_age {userId? | username?}: forgets a player's age answer so the
+ * app asks again, for a player who tapped the wrong age (the app itself only
+ * accepts a younger answer, decision D4). Operator only, with the runtime
+ * http_key; strikes and region are kept.
+ */
+export const rpcResetAge: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
+  requireServer(ctx);
+  const req = parseBody(payload);
+  let userId = req['userId'];
+  if (userId === undefined) {
+    const name = readString(req, 'username', 64);
+    const found = name ? nk.sqlQuery('SELECT id FROM users WHERE lower(username) = lower($1) LIMIT 1', [name]) : [];
+    refuse(found.length === 1 ? '' : 'no player with that name');
+    userId = String(found[0]!['id']);
+  }
+  refuse(isUserId(userId) ? '' : 'invalid user');
+  const s = readStanding(nk, userId as string);
+  const was = s.standing.ageBracket;
+  writeStanding(nk, userId as string, { ...s.standing, ageBracket: '' }, s.version);
+  logger.info('reset_age %s (was %s)', userId as string, was || '-');
+  return JSON.stringify({ userId, was });
 };

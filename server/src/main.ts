@@ -42,6 +42,7 @@ import {
   guardedDesignerState,
   guardedGetCardArt,
   guardedModerateCardArt,
+  guardedResetAge,
   guardedModerationQueue,
   guardedReportCardArt,
   guardedGetStats,
@@ -122,6 +123,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('analytics_report', guardedAnalyticsReport);
   initializer.registerRpc('moderation_queue', guardedModerationQueue);
   initializer.registerRpc('moderate_card_art', guardedModerateCardArt);
+  initializer.registerRpc('reset_age', guardedResetAge);
   initializer.registerRpc('company_queue', founder.guardedCompanyQueue);
   initializer.registerRpc('moderate_companies', founder.guardedModerateCompanies);
   initializer.registerRpc('feedback_list', feedback.guardedFeedbackList);

@@ -13,5 +13,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "types/**/*.d.ts"]
+  "include": ["src/**/*.ts", "types/**/*.d.ts"],
+  "exclude": ["src/**/*.test.ts", "src/match/test_support.ts", "types/test-node.d.ts"]
 }

@@ -189,6 +189,10 @@ func _replay_game(file: String) -> void:
 		if ok and s.has("state"):
 			ok = _check(at + ".state", s["state"], state)
 			ok = ok and _check(at + ".spectator", s["spectator"], RulesView.player_view(state, null))
+			var seat_views := []
+			for i in state["seats"].size():
+				seat_views.append(RulesView.player_view(state, i))
+			ok = ok and _check(at + ".seatViews", s["seatViews"], seat_views)
 		var should_checkpoint: bool = int(s["n"]) % CHECKPOINT == 0 or state["phase"] == "ended"
 		ok = ok and _check(at + " has a checkpoint", should_checkpoint, s.has("state"))
 		if not ok:
@@ -241,5 +245,6 @@ func _replay_bot_cases(file: String) -> void:
 		ok = ok and _check(at + ".drawCost", c["drawCost"], view["drawCost"])
 		ok = ok and _check(at + ".bot", c["bot"], bot)
 		ok = ok and _check(at + ".botDraws", c["botDraws"], draws[0])
+		ok = ok and _check(at + ".auto", c["auto"], RulesAuto.auto_action(state, 0.0))
 		if not ok:
 			return

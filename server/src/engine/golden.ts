@@ -15,7 +15,7 @@
  */
 import { autoAction } from './auto';
 import { botAction, botActionFromView } from './bot';
-import { MAX_SEATS, MIN_SEATS } from './companies';
+import { HAND_SIZE, MAX_SEATS, MIN_SEATS, REMOVED_SHARES, TOTAL_SHARES } from './companies';
 import { applyAction, cloneState, computeDividends, createGame, type SeatDef } from './game';
 import { makeRng } from './rng';
 import type { Action, Card, DividendResult, GameEvent, GameState, PlayerView, Seat } from './types';
@@ -96,6 +96,12 @@ export interface GoldenStep {
   state?: GameState;
   /** A spectator's view after the move, on checkpoint steps only. */
   spectator?: PlayerView;
+  /**
+   * Every seat's view after the move, on checkpoint steps only. WHY: a
+   * waiting player sees a seat that is not active (own hand, no draw cost),
+   * which the active seat's view alone never shows.
+   */
+  seatViews?: PlayerView[];
 }
 
 export interface GoldenGame {
@@ -209,6 +215,7 @@ export function recordGame(spec: GoldenSpec): GoldenGame {
       step.view = view;
       step.state = state;
       step.spectator = playerView(state, null);
+      step.seatViews = state.seats.map((_, i) => playerView(state, i));
     }
     steps.push(step);
   }
@@ -317,6 +324,8 @@ export const DIVIDEND_CASES = 150;
 export interface GoldenBotCase {
   /** `as_played`, `stalled` (turn pushed later) or `crowded` (extra Market shares). */
   variant: string;
+  /** What autoAction(state, 0) picks here (timeouts and the tutorial bots). */
+  auto: Action;
   /** The position. The bot decides from playerView(state, state.active). */
   state: GameState;
   /** That view's legal moves and draw cost. */
@@ -332,7 +341,7 @@ export interface GoldenBotCase {
  * Bot decisions from the first checkpoints of each recorded game (take and
  * play steps), as played and altered. WHY: the bot's stall guard (draw when the
  * table keeps cycling Market shares) never fires in natural games, so
- * `stalled` pushes the turn number STALL_PUSH turns later; `crowded` covers
+ * `stall_edge` and `stalled` set the turn number on either side of it; `crowded` covers
  * draw costs above 3. Each view also checks a port's playerView.
  */
 export function recordBotCases(games: GoldenGame[]): GoldenBotCase[] {
@@ -344,17 +353,28 @@ export function recordBotCases(games: GoldenGame[]): GoldenBotCase[] {
       const state = step.state;
       if (!state || state.phase === 'ended' || taken[state.phase] >= BOT_CASES_PER_GAME) continue;
       taken[state.phase]++;
-      // WHY play steps too: a stalled bot also plays differently (it keeps the
-      // Market from growing); crowding only matters for a take.
-      const variants = state.phase === 'take' ? ['as_played', 'stalled', 'crowded'] : ['as_played', 'stalled'];
+      // WHY play steps too: a stalled bot plays differently (it keeps the
+      // Market from growing), and with 4 or more Market shares the timeout
+      // move keeps lone shares instead of selling them.
+      const variants = ['as_played', 'stall_edge', 'stalled', 'crowded'];
       for (const variant of variants) {
         const pushed = cloneState(state);
-        if (variant === 'stalled') pushed.turn += STALL_PUSH;
+        // WHY at the edge: the stall guard fires when Market takes exceed
+        // STALL_RATIO * draws + STALL_SLACK (bot.ts). `stall_edge` sets the
+        // turn so takes equal that bound (not stalled), `stalled` one past it.
+        if (variant === 'stall_edge' || variant === 'stalled') {
+          const draws = TOTAL_SHARES - REMOVED_SHARES - pushed.seats.length * HAND_SIZE - pushed.supply.length;
+          const takes = STALL_RATIO * draws + STALL_SLACK + (variant === 'stalled' ? 1 : 0);
+          pushed.turn = takes + draws + 1;
+        }
         // WHY crowded: real games rarely hold more than 3 Market shares, so
         // this moves Supply shares onto the Market to record draw costs and
         // legal lists with 4 to 7 of them.
         if (variant === 'crowded') {
-          while (pushed.market.length < CROWDED_MARKET && pushed.supply.length > 1) {
+          // WHY a varying size: the timeout move's rule changes at exactly 4
+          // Market shares, so the cases cycle through 4, 5, 6 and 7.
+          const target = 4 + (rngSeed % 4);
+          while (pushed.market.length < target && pushed.supply.length > 1) {
             pushed.market.push({ card: pushed.supply.pop() as Card, coins: pushed.market.length % 3 });
           }
         }
@@ -365,7 +385,7 @@ export function recordBotCases(games: GoldenGame[]): GoldenBotCase[] {
           botDraws++;
           return rng.next();
         });
-        out.push({ variant, state: pushed, legal: view.legal, drawCost: view.drawCost, rngSeed, bot, botDraws });
+        out.push({ variant, auto: autoAction(pushed, 0), state: pushed, legal: view.legal, drawCost: view.drawCost, rngSeed, bot, botDraws });
         rngSeed++;
       }
     }
@@ -373,7 +393,8 @@ export function recordBotCases(games: GoldenGame[]): GoldenBotCase[] {
   return out;
 }
 
-const STALL_PUSH = 40;
-const CROWDED_MARKET = 7;
+/** Copies of bot.ts's stall bound, so bot cases sit exactly on it. */
+const STALL_RATIO = 3;
+const STALL_SLACK = 15;
 /** Checkpoints used per game and phase (from its start), to keep the file small. */
 const BOT_CASES_PER_GAME = 3;

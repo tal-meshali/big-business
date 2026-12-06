@@ -153,6 +153,7 @@ describe('golden games', () => {
       sharedRank: 0,
       drawCostAbove3: 0,
       botStallPlay: 0,
+      autoCrowded: 0,
     };
     for (const g of games) {
       seatCounts.add(g.seats.length);
@@ -190,6 +191,7 @@ describe('golden games', () => {
     for (const b of botCases) {
       if (b.botDraws === 0 && b.legal.length > 1) seen.botStallReturn++;
       if (b.variant === 'stalled' && b.state.phase === 'play') seen.botStallPlay++;
+      if (b.variant === 'crowded' && b.state.phase === 'play' && b.state.market.length >= 4) seen.autoCrowded++;
       if ((b.drawCost ?? 0) > 3) seen.drawCostAbove3++;
     }
     for (const d of dividends) {

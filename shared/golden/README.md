@@ -43,6 +43,7 @@ Do not edit these files by hand. `server/src/engine/golden.ts` writes them.
   - `view`: the active seat's whole view before the move.
   - `state`: the full state after the move.
   - `spectator`: a spectator's view after the move.
+  - `seatViews`: every seat's view after the move (a waiting seat sees its own hand and no draw cost).
 
   An odd interval means checkpoints land on take and play steps alike. The last step's `state` is the final state.
 - `endViews` holds every seat's view once the game has ended, then a spectator's.
@@ -69,10 +70,10 @@ Random dividend-day positions. Each case gives `seats` (portfolio, bronze, gold)
 The first 3 take-step and 3 play-step checkpoints of each game, in these variants:
 
 - `as_played`: the position as it happened.
-- `stalled`: the turn number pushed 40 turns later, which triggers the bot's stall guard (it never fires in natural games). A stalled bot draws when it takes, and keeps the Market from growing when it plays.
-- `crowded` (take steps only): shares moved from the top of the Supply onto the Market (share `k` of the Market gets `k mod 3` coins) until there are 7, or one share is left in the Supply. This covers draw costs above 3.
+- `stall_edge` and `stalled`: the turn number set so the Market takes so far (`turn - 1 - draws`) equal the bot's stall bound (`3 * draws + 15`, not stalled), or one more (stalled). The guard never fires in natural games. A stalled bot draws when it takes, and keeps the Market from growing when it plays.
+- `crowded`: shares moved from the top of the Supply onto the Market (share `k` of the Market gets `k mod 3` coins) until there are `4 + (rngSeed mod 4)` (4 to 7), or one share is left in the Supply. This covers draw costs above 3, and the timeout move keeping lone shares when the Market holds 4 or more.
 
-Each case gives `state`, the active seat's `legal` and `drawCost`, `rngSeed`, the bot's pick `bot`, and `botDraws`. The bot decides from `playerView(state, state.active)`, using its own stream, `makeRng(rngSeed)`.
+Each case gives `state`, the active seat's `legal` and `drawCost`, `rngSeed`, the bot's pick `bot`, `botDraws`, and `auto`, what `autoAction(state, 0)` picks. The bot decides from `playerView(state, state.active)`, using its own stream, `makeRng(rngSeed)`.
 
 ## Bot randomness
 

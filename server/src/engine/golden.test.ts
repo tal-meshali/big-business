@@ -136,6 +136,7 @@ describe('golden games', () => {
 
   it('the set still covers the cases a port must get right', () => {
     const seatCounts = new Set<number>();
+    const crowdedSizes = new Set<number>();
     const seen = {
       tokenMoves: 0,
       soldAfterDraw: 0,
@@ -153,6 +154,7 @@ describe('golden games', () => {
       sharedRank: 0,
       drawCostAbove3: 0,
       botStallPlay: 0,
+      autoCrowded: 0,
     };
     for (const g of games) {
       seatCounts.add(g.seats.length);
@@ -190,6 +192,8 @@ describe('golden games', () => {
     for (const b of botCases) {
       if (b.botDraws === 0 && b.legal.length > 1) seen.botStallReturn++;
       if (b.variant === 'stalled' && b.state.phase === 'play') seen.botStallPlay++;
+      if (b.variant === 'crowded' && b.state.phase === 'play' && b.state.market.length >= 4) seen.autoCrowded++;
+      if (b.variant === 'crowded') crowdedSizes.add(b.state.market.length);
       if ((b.drawCost ?? 0) > 3) seen.drawCostAbove3++;
     }
     for (const d of dividends) {
@@ -208,6 +212,7 @@ describe('golden games', () => {
     }
     expect(crashes).toEqual([]);
     expect([...seatCounts].sort()).toEqual([3, 4, 5, 6, 7]);
+    expect([...crowdedSizes].sort()).toEqual([4, 5, 6, 7]);
     for (const k of Object.keys(seen)) expect(seen[k as keyof typeof seen], k).toBeGreaterThan(0);
   });
 });

@@ -49,7 +49,7 @@ var _picture: Image
 var _part: String = ""
 var _center := Vector2(0.5, 0.5)
 var _dragging: bool = false
-var _file_dialog: FileDialog
+var _picker: PicturePicker
 
 
 func _init() -> void:
@@ -65,6 +65,7 @@ func _init() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	frame.add_child(scroll)
+	TouchScroll.watch(scroll)
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", UiTheme.dp(8))
@@ -127,6 +128,7 @@ func _init() -> void:
 	var preview_box := Control.new()
 	preview_box.custom_minimum_size = Vector2(CardView.W * 2, CardView.H * 2)
 	preview_box.gui_input.connect(_on_preview_input)
+	preview_box.set_meta(TouchScroll.KEEP, true)
 	preview_holder.add_child(preview_box)
 	_preview = CardView.new()
 	_preview.scale = Vector2(2, 2)
@@ -353,32 +355,15 @@ func _on_clear(part: String) -> void:
 		_status.text = DesignerApi.last_error
 
 
-## Opens the system picture picker (or Godot's on desktop).
+## Opens the phone's own picture picker (Photos on iOS, the system picker on Android).
 func _pick_picture(part: String) -> void:
 	_part = part
-	var filters := PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Pictures"])
-	if DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
-		DisplayServer.file_dialog_show("Pick a picture", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE, filters,
-			func(ok: bool, paths: PackedStringArray, _filter: int) -> void:
-				if ok and paths.size() > 0:
-					_load_picture(paths[0]))
-		return
-	if _file_dialog == null:
-		_file_dialog = FileDialog.new()
-		_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-		_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
-		_file_dialog.filters = filters
-		_file_dialog.file_selected.connect(_load_picture)
-		add_child(_file_dialog)
-	_file_dialog.popup_centered_ratio(0.9)
-
-
-func _load_picture(path: String) -> void:
-	var img := Image.load_from_file(path)
-	if img == null or img.is_empty():
-		_status.text = "That picture could not be opened. Try a PNG or JPEG."
-		return
-	open_editor(img, _part)
+	if _picker == null:
+		_picker = PicturePicker.new()
+		_picker.picked.connect(func(img: Image) -> void: open_editor(img, _part))
+		_picker.failed.connect(func(message: String) -> void: _status.text = message)
+		add_child(_picker)
+	_picker.open("Pick a picture")
 
 
 ## Frames `picture` for `part`; public so tests can skip the file picker.

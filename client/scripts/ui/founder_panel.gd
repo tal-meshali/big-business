@@ -61,7 +61,7 @@ var _crop_save: Button
 var _picture: Image
 var _center := Vector2(0.5, 0.5)
 var _dragging := false
-var _file_dialog: FileDialog
+var _picker: PicturePicker
 
 
 func _init() -> void:
@@ -78,6 +78,7 @@ func _init() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(scroll)
+	TouchScroll.watch(scroll)
 	var pages := VBoxContainer.new()
 	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pages.add_theme_constant_override("separation", 14)
@@ -171,7 +172,7 @@ func _build_studio(parent: Control) -> void:
 		mini.card_pressed.connect(func(_id: int) -> void: select_company(index))
 		holder.add_child(mini)
 		_minis.append(mini)
-	var hint := _text("Tap a share to make it yours.", 17, UiTheme.LILAC)
+	var hint := _text("Tap a share, then change its name, colour and logo below.", 17, UiTheme.LILAC)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_studio_box.add_child(hint)
 
@@ -194,16 +195,25 @@ func _build_studio(parent: Control) -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 8)
 	top.add_child(right)
-	right.add_child(_heading("Name"))
+	right.add_child(_heading("Company name"))
 	_name_edit = LineEdit.new()
 	_name_edit.max_length = Companies.NAME_MAX
-	_name_edit.placeholder_text = "Your company"
+	_name_edit.placeholder_text = "Type a name"
 	_name_edit.custom_minimum_size = Vector2(0, ROW_HEIGHT)
 	_name_edit.add_theme_font_size_override("font_size", 22)
-	_name_edit.text_changed.connect(func(t: String) -> void:
-		draft["name"] = t
-		_editor_note.text = ""
-		_refresh_editor())
+	# WHY a lilac rim: the theme's well rim is lost on the night plate, and
+	# players did not see that the name is a field they can type in.
+	var rim := StyleBoxFlat.new()
+	rim.bg_color = UiTheme.WELL
+	rim.border_color = UiTheme.LILAC
+	rim.set_border_width_all(3)
+	rim.set_corner_radius_all(12)
+	rim.content_margin_left = 16
+	rim.content_margin_right = 16
+	_name_edit.add_theme_stylebox_override("normal", rim)
+	# The x empties the field in one tap.
+	_name_edit.clear_button_enabled = true
+	_name_edit.text_changed.connect(_on_name_typed)
 	right.add_child(_name_edit)
 	_share_note = _text("", 17, UiTheme.LILAC)
 	right.add_child(_share_note)
@@ -280,6 +290,7 @@ func _build_crop(parent: Control) -> void:
 	var box := Control.new()
 	box.custom_minimum_size = Vector2(CardView.W * 2, CardView.H * 2)
 	box.gui_input.connect(_on_crop_input)
+	box.set_meta(TouchScroll.KEEP, true)
 	center.add_child(box)
 	_crop_preview = CardView.new()
 	_crop_preview.scale = Vector2(2, 2)
@@ -433,7 +444,15 @@ func select_company(i: int) -> void:
 	selected = clampi(i, 0, 5)
 	draft = _draft_of(selected)
 	drafts[selected] = draft
+	# WHY let go of the field first: setting the text moves the caret to the
+	# start and does not tell the phone keyboard, which keeps the old name.
+	# iOS works out deletes from its own copy, so backspace then hit the
+	# start of the field and deleted nothing. The next tap on the field
+	# hands the keyboard the new name.
+	if _name_edit.has_focus():
+		_name_edit.release_focus()
 	_name_edit.text = draft["name"]
+	_name_edit.caret_column = _name_edit.text.length()
 	_editor_note.text = ""
 	_refresh_minis()
 	_refresh_editor()
@@ -512,6 +531,12 @@ func _picture_text(blocker: String, has_picture: bool) -> String:
 
 
 # ---- Editing ------------------------------------------------------------------
+
+func _on_name_typed(t: String) -> void:
+	draft["name"] = t
+	_editor_note.text = ""
+	_refresh_editor()
+
 
 func _pick_color(id: String) -> void:
 	draft["color"] = id
@@ -628,21 +653,12 @@ func _on_picture_tile() -> void:
 	# A picture belongs to a saved company: save this one first (even unchanged).
 	if saved(selected).is_empty() and not await save_draft():
 		return
-	var filters := PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Pictures"])
-	if DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
-		DisplayServer.file_dialog_show("Pick a logo", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE, filters,
-			func(ok: bool, paths: PackedStringArray, _filter: int) -> void:
-				if ok and paths.size() > 0:
-					_load_picture(paths[0]))
-		return
-	if _file_dialog == null:
-		_file_dialog = FileDialog.new()
-		_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-		_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
-		_file_dialog.filters = filters
-		_file_dialog.file_selected.connect(_load_picture)
-		add_child(_file_dialog)
-	_file_dialog.popup_centered_ratio(0.9)
+	if _picker == null:
+		_picker = PicturePicker.new()
+		_picker.picked.connect(func(img: Image) -> void: open_crop(img))
+		_picker.failed.connect(func(message: String) -> void: _status.text = message)
+		add_child(_picker)
+	_picker.open("Pick a logo")
 
 
 ## The age answer: refreshes the upload blocker and keeps the player's edits.
@@ -657,14 +673,6 @@ func _on_age(bracket: String) -> void:
 	select_company(keep)
 	if String(state.get("uploadBlocker", "")) == "":
 		_on_picture_tile()
-
-
-func _load_picture(path: String) -> void:
-	var img := Image.load_from_file(path)
-	if img == null or img.is_empty():
-		_status.text = "That picture could not be opened. Try a PNG or JPEG."
-		return
-	open_crop(img)
 
 
 ## Frames `picture` as the selected company's logo; public so tests can skip the picker.

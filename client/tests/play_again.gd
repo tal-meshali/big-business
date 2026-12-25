@@ -65,12 +65,34 @@ func _run() -> void:
 		return _fail("an online game filled with bots is still an online game")
 
 	# Backing out while the join is on its way leaves no seat behind.
+	# WHY from a bot game: it always gets a new match, while the server's list
+	# of open games lags and can offer the one just left.
+	await _net.leave_match()
+	if not await _net.play_bots(BOTS):
+		return _fail("a bot game to back out from")
+	var asked: String = _net._joining_id
 	_net.play_again()
-	await create_timer(0.4).timeout
+	if not await _until(func() -> bool: return _net._joining_id != asked, 5.0):
+		return _fail("Play again never asked to join")
 	_net.leave_match()
 	await create_timer(1.5).timeout
 	if not _net.match_id.is_empty():
 		return _fail("a game the player backed out of must not seat them")
+	if _net.bots_game:
+		return _fail("a game the player backed out of must not count as the current one")
+
+	# A reconnect putting the player back at the finished game must not stop
+	# their Play again.
+	if not await _net.play_bots(BOTS):
+		return _fail("a bot game to reconnect to")
+	var finished: String = _net.match_id
+	_net._joining_id = ""
+	_net._try_reconnect()
+	if not await _until(func() -> bool: return _net._joining_id == finished, 10.0):
+		return _fail("the reconnect never rejoined")
+	if not await _net.play_again() or _net.match_id == finished or not _net.bots_game:
+		return _fail("Play again during a reconnect should still start the next game")
+	await _net.leave_match()
 	print("PLAY AGAIN OK")
 	quit(0)
 

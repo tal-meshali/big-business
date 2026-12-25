@@ -769,12 +769,16 @@ func _on_wait_start() -> void:
 
 
 func _on_wait_leave() -> void:
+	_wait_leave.disabled = true
+	_wait_start.disabled = true
 	if _next_game == NextGame.LOBBY:
+		# On a connection that went silent the leave would wait half a
+		# minute for its answer; this ping drops it after 3 seconds.
+		Net._beat(3.0)
 		_on_leave()
 	elif _next_game == NextGame.JOINING:
 		# WHY not awaited: the connection may be the very thing that hangs.
 		# Net drops the join on its way (play_again).
-		_wait_leave.disabled = true
 		Net.leave_match()
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
 

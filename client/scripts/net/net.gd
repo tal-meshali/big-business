@@ -443,9 +443,10 @@ func _persistent_device_id() -> String:
 ## Ask the server for an open public game (or a new one) and join it.
 func quick_play() -> bool:
 	var leaves := _leave_count
-	if not await _ready_to_play():
+	if not await _ready_to_play(leaves) or leaves != _leave_count:
 		return false
 	tutorial_mode = false
+	bots_game = false
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "quick_play", "{}")
 	if rpc.is_exception():
 		server_error.emit("quick play failed: %s" % rpc.get_exception().message)
@@ -459,9 +460,10 @@ func quick_play() -> bool:
 ## for next time.
 func play_bots(count: int) -> bool:
 	var leaves := _leave_count
-	if not await _ready_to_play():
+	if not await _ready_to_play(leaves) or leaves != _leave_count:
 		return false
 	tutorial_mode = false
+	bots_game = false
 	var want := clampi(count, MIN_BOTS, MAX_BOTS)
 	var payload := JSON.stringify({"bots": true, "botCount": want})
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "quick_play", payload)
@@ -540,7 +542,8 @@ func join_room(code: String) -> bool:
 
 ## Lets a tap that needs the server ride out a quiet reconnect; says so
 ## when the server still cannot be reached.
-func _ready_to_play() -> bool:
+## With `leaves` (see _join_match) it stays quiet once the player backed out.
+func _ready_to_play(leaves: int = -1) -> bool:
 	# WHY: a socket the network dropped silently reads as open until the
 	# next heartbeat; one not heard from lately is asked first.
 	# WHY every time, not only after a quiet spell: a connection can go
@@ -559,7 +562,8 @@ func _ready_to_play() -> bool:
 		# open with no usable token.
 		if is_connected_to_server() and not session.is_exception():
 			return true
-	server_error.emit(UNREACHABLE_TEXT)
+	if leaves < 0 or leaves == _leave_count:
+		server_error.emit(UNREACHABLE_TEXT)
 	return false
 
 
@@ -613,7 +617,7 @@ func _join_match(id: String, code: String = "", watch: bool = false, leaves: int
 	var joined: NakamaRTAPI.Match = await socket.join_match_async(id, metadata)
 	if leaves >= 0 and leaves != _leave_count:
 		# WHY the check: the player may have joined this same lobby anew.
-		if not joined.is_exception() and _joining_leaves == leaves and socket != null:
+		if not joined.is_exception() and (_joining_id != id or _joining_leaves == leaves) and socket != null:
 			await socket.leave_match_async(id)
 		return false
 	if joined.is_exception():
@@ -974,13 +978,12 @@ func _try_reconnect() -> void:
 			# this was trying; do not pull them back into it.
 			if not previous_match.is_empty() and match_id == previous_match:
 				tutorial_mode = previous_tutorial
-				if await _join_match(previous_match, previous_code):
-					# The player left while the join was on its way: leave
-					# again rather than seat them back in that game.
-					if _leave_count != leaves:
-						await leave_match()
-						return
+				if await _join_match(previous_match, previous_code, false, leaves):
 					reconnected.emit()
+					return
+				# The player left while the join was on its way: it is undone,
+				# and their own leave clears the state.
+				if _leave_count != leaves:
 					return
 			match_id = ""
 			reconnected.emit()

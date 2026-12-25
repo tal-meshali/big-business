@@ -14,6 +14,7 @@ cd "$(dirname "$0")/.."
 godot=${GODOT:-$HOME/Applications/Godot.app/Contents/MacOS/Godot}
 presets=client/export_presets.cfg
 out=build/ios-release
+log=build/ios-release.log
 plist=$out/BigBusiness/BigBusiness-Info.plist
 
 fail() { echo "ios-release: $*" >&2; exit 1; }
@@ -49,8 +50,27 @@ fi
 
 rm -rf "$out"
 mkdir -p "$out"
-"$godot" --headless --path client --export-release "iOS" "../$out/BigBusiness.ipa"
-[ -f "$plist" ] || fail "export did not write $plist"
+echo "Exporting with Godot (full output: $log)..."
+status=0
+"$godot" --headless --path client --export-release "iOS" "../$out/BigBusiness.ipa" >"$log" 2>&1 || status=$?
+# The Photos picker plugin is iOS only, so Godot on the Mac always reports
+# that it cannot load it. The export is unaffected; show only other errors
+# (each with its "at:" line) and check below that the plugin was exported.
+awk '
+	/^[[:space:]]+at: / { if (show) print; show = 0; next }
+	{ show = /ERROR:/ && !/bb_photo_picker\.gdextension/ }
+	show { print }' "$log" >&2
+if [ "$status" -ne 0 ]; then
+	tail -n 20 "$log" >&2
+	fail "Godot export failed (exit $status), see $log"
+fi
+[ -f "$plist" ] || fail "export did not write $plist, see $log"
+if [ -f client/addons/bb_photo_picker/bb_photo_picker.gdextension ]; then
+	[ -n "$(find "$out/BigBusiness/dylibs" -name libbb_photo_picker.framework 2>/dev/null)" ] \
+		|| fail "the Photos picker plugin is missing from the export: run tools/ios-photo-picker.sh again"
+else
+	echo "Note: no Photos picker plugin in this build (tools/ios-photo-picker.sh builds it)." >&2
+fi
 
 # Checks for the mistakes App Store Connect rejects an upload for.
 problems=""

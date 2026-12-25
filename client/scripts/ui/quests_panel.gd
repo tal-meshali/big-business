@@ -33,6 +33,7 @@ var _table_buttons: Dictionary = {}
 var _status: Label
 ## Quests / Looks tabs and their two pages.
 var tabs: TabStrip
+var _page_transition: Tween
 var quests_page: VBoxContainer
 var looks_page: VBoxContainer
 var _scroll: ScrollContainer
@@ -122,8 +123,7 @@ func _init() -> void:
 
 	var close := UiTheme.button("Close", UiTheme.dp(14), UiTheme.dp(44), "ghost")
 	close.pressed.connect(func() -> void:
-		visible = false
-		closed.emit())
+		preload("res://scripts/ui/lobby_motion.gd").close(self, closed.emit))
 	column.add_child(close)
 	_refresh_track()
 	_refresh_picker()
@@ -157,6 +157,15 @@ func _notification(what: int) -> void:
 func select_tab(i: int, animate := true) -> void:
 	if tabs.current != i or not animate:
 		tabs.select(i, animate and is_inside_tree())
+	var page := quests_page if i == 0 else looks_page
+	if _page_transition:
+		_page_transition.kill()
+	if animate and is_visible_in_tree() and not page.visible:
+		page.modulate.a = 0.35
+		_page_transition = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		_page_transition.tween_property(page, "modulate:a", 1.0, 0.16)
+	else:
+		page.modulate.a = 1.0
 	quests_page.visible = i == 0
 	looks_page.visible = i == 1
 	_scroll.scroll_vertical = 0

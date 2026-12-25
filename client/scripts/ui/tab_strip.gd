@@ -2,7 +2,7 @@ class_name TabStrip
 extends Control
 ## A row of tabs on a sunken night track, for screens split into pages
 ## instead of one long scroll (the rules, the quests). The picked tab sits
-## on a gold glossy pill that slides to the next pick; the others are
+## on a gold pill that slides to the next pick; the others are
 ## lilac and their icons dimmed. Each tab has a caption and, optionally, a
 ## GameIcons icon above it. Tap a tab, or use left / right when the strip
 ## has keyboard focus.
@@ -13,7 +13,7 @@ signal tab_selected(index: int)
 ## Pill slide, seconds. Short, ease-out: it answers a tap.
 const SLIDE := 0.22
 ## Inactive icons fade back so the picked tab leads.
-const IDLE_ICON_ALPHA := 0.6
+const IDLE_ICON_ALPHA := 0.82
 
 ## [{"label": String, "icon": String (GameIcons kind, or "")}]
 var tabs: Array = []
@@ -184,7 +184,7 @@ func _draw() -> void:
 		draw_style_box(_press, tab_rect(_pressed_tab))
 	var pill_held := _pressed_tab == current and absf(_pill_at - current) < 0.01
 	draw_style_box(_pill_down if pill_held else _pill, tab_rect(_pill_at))
-	var font := UiTheme.display_font()
+	var font := UiTheme.ui_font()
 	var icons := _has_icons()
 	for i in tabs.size():
 		var r := tab_rect(i)

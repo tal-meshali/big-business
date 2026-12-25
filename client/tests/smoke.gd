@@ -330,7 +330,7 @@ func _touch_checks() -> int:
 		"seats": [
 			{"id": "me", "name": "You", "isBot": false, "connected": true, "handCount": 3,
 			 "hand": [{"id": 1, "company": 0}, {"id": 2, "company": 3}, {"id": 3, "company": 5}], "portfolio": [], "bronze": 10, "gold": 0, "tokens": []},
-			{"id": "u-bo", "name": "Bo", "isBot": false, "connected": true, "handCount": 3, "portfolio": [], "bronze": 10, "gold": 0, "tokens": []},
+			{"id": "u-bo", "name": "Bo", "isBot": false, "connected": true, "handCount": 3, "portfolio": [], "bronze": 10, "gold": 2, "tokens": []},
 			{"id": "u-cy", "name": "Cy", "isBot": false, "connected": true, "handCount": 3, "portfolio": [], "bronze": 10, "gold": 0, "tokens": []},
 		],
 		"market": [], "supplyCount": 20, "removedCount": 5, "active": 1, "phase": "take", "turn": 2,
@@ -364,6 +364,10 @@ func _touch_checks() -> int:
 	if table._seat_menu_target != 1:
 		push_error("a tap on the timer arc should open the seat menu for seat 1, got %d" % table._seat_menu_target)
 		failures += 1
+	var menu: PopupMenu = table._seat_menu
+	if menu.get_item_text(0) != "Bo" or menu.get_item_text(1) != "16 capital" or not menu.is_item_disabled(0) or not menu.is_item_disabled(1):
+		push_error("The seat menu should identify Bo and count both coin types in its non-action heading")
+		failures += 1
 	table._seat_menu.hide()
 
 	# Mutes are saved and reloaded; blocks hide emotes and lock the menu.
@@ -383,7 +387,8 @@ func _touch_checks() -> int:
 		push_error("blocked players must not show bubbles")
 		failures += 1
 	table._on_seat_pressed(1, Vector2(100, 100))
-	if not table._seat_menu.is_item_disabled(2) or table._seat_menu.get_item_text(2) != "Blocked":
+	var block_index: int = table._seat_menu.get_item_index(2)
+	if not table._seat_menu.is_item_disabled(block_index) or table._seat_menu.get_item_text(block_index) != "Blocked":
 		push_error("the seat menu should show a blocked player as Blocked")
 		failures += 1
 	table._seat_menu.hide()
@@ -1735,7 +1740,7 @@ func _friends_checks() -> int:
 	if panel._list.get_child(2).get_child(0).get_child(2).text != "Pending":
 		push_error("a sent request should read Pending")
 		failures += 1
-	if bo_row.get_child(bo_row.get_child_count() - 1).text != "•••" or bo_row.get_child(3).text != "Gift" or panel._row_menu.get_item_text(0) != "Remove friend":
+	if bo_row.get_child(bo_row.get_child_count() - 1).text != "•••" or bo_row.get_child(3).text != "Gift" or panel._row_menu.get_item_text(panel._row_menu.get_item_index(0)) != "Remove friend":
 		push_error("a friend row has Gift, then the menu with Remove friend")
 		failures += 1
 	if panel._list.get_child(1).get_child(0).get_child(3).text != "Remove":
@@ -1745,6 +1750,9 @@ func _friends_checks() -> int:
 	# The menu remembers the friend, not the row: rebuilding the list while
 	# it is open frees the row, and Remove friend must still know whom.
 	bo_row.get_child(bo_row.get_child_count() - 1).pressed.emit()
+	if panel._row_menu.get_item_text(0) != "Bo" or not panel._row_menu.is_item_disabled(0):
+		push_error("The friend menu should identify Bo in a non-action heading")
+		failures += 1
 	var menu_button = panel._menu_button
 	panel.set_friends(panel._friends)
 	if panel._menu_user != bo_id or is_instance_valid(menu_button):
@@ -2663,6 +2671,39 @@ func _profile_checks() -> int:
 	lobby.size = Vector2(720, 1560)
 	await process_frame
 	await process_frame
+	lobby._set_online_buttons(true)
+	for code in ["ABC", "ABC01I", "ABCO23", "ABC2345", "abc-234"]:
+		lobby._code_edit.text = code
+		lobby._code_edit.text_changed.emit(code)
+		if lobby._join_button.disabled != (code != "abc-234"):
+			push_error("Unexpected Join availability for " + code)
+			failures += 1
+	lobby._joining = true
+	lobby._sync_join()
+	if not lobby._join_button.disabled or lobby._code_edit.editable:
+		push_error("A pending join must prevent edits and duplicate submissions")
+		failures += 1
+	lobby._on_server_error(net.UNREACHABLE_TEXT)
+	lobby._joining = false
+	lobby._sync_join()
+	if lobby._join_hint.text != net.UNREACHABLE_TEXT or lobby._join_button.disabled:
+		push_error("An unreachable server should offer a retry with the same code")
+		failures += 1
+	lobby._joining = true
+	lobby._on_server_error("join failed: room full")
+	lobby._joining = false
+	lobby._sync_join()
+	if not lobby._join_hint.text.contains("full"):
+		push_error("A full room should explain why the player cannot join")
+		failures += 1
+	lobby._code_edit.text_changed.emit("ABC234")
+	if lobby._join_hint.text.contains("full"):
+		push_error("Editing a room code should clear the prior error")
+		failures += 1
+	lobby._set_online_buttons(false)
+	if lobby._code_edit.text != "ABC234" or not lobby._join_button.disabled:
+		push_error("A formatted room code should normalize and stay disabled offline")
+		failures += 1
 	var profile = lobby._profile_panel
 	if profile.visible or lobby._name_label.text != "Tal" or lobby._avatar_label.text != "T":
 		push_error("the lobby starts with the profile closed and the name on the HUD")

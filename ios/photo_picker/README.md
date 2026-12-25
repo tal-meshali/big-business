@@ -30,3 +30,15 @@ changing `src/`.
 The editor may print "No GDExtension library found for current OS" for this
 addon on the Mac and when exporting for Android: the plugin is iOS only, and
 nothing else is affected.
+
+## Native bottom controls
+
+This extension also registers `BBBottomControls`. Build with Xcode 26 or newer after changing the native sources. The lobby dock, room buttons and game action row use UIKit with Liquid Glass on iOS 26 and system controls on earlier versions. Without the extension the original Godot buttons remain available.
+
+Run `godot --headless --path client --script res://tests/native_bottom.gd` to check the bridge with a test double. The current x86_64 Godot simulator template runs on iOS 18. Verify the full Liquid Glass experience on an iOS 26 device.
+
+### Dock gesture regression check
+
+On an iOS 26 phone, hold Friends and slowly slide to More. Pause over Shop and again over More. No sheet should open until lift. Release on More and check that only More opens. Repeat in reverse, then repeat with a fast slide. Drag above the bar and release to cancel. Check a normal tap afterwards. Repeat with Shop hidden to verify the remaining tabs still open their own sheets.
+
+UIKit tracks the tab selection. A passive touch observer holds callbacks until release and discards off-bar releases. VoiceOver and keyboard selections can commit without a finger on the screen.

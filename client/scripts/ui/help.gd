@@ -606,7 +606,6 @@ func _refresh_toggles() -> void:
 func _set_switch(b: Button, on: bool) -> void:
 	b.text = "On" if on else "Off"
 	b.theme_type_variation = "GreenButton" if on else "GhostButton"
-	b.add_theme_constant_override("outline_size", _px(4) if on else 0)
 
 
 ## The phone's back gesture or button closes the sheet, like any overlay.

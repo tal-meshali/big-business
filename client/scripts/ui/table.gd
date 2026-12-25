@@ -585,6 +585,17 @@ func _build_bottom_bar() -> void:
 	_sell_button = _make_button(buttons, "Sell to Market", _on_sell_pressed)
 	_cancel_button = _make_button(buttons, "Cancel", _on_cancel_pressed, "ghost")
 	_cancel_button.size_flags_horizontal = Control.SIZE_FILL
+	preload("res://scripts/ui/native_bottom.gd").attach(self, buttons, buttons, false, _actions_covered)
+
+
+func _actions_covered() -> bool:
+	if _ready_overlay.visible or _forfeit_overlay.visible or _result_backdrop.visible \
+			or _reconnect_overlay.visible or _seat_menu.visible or _peek != null or coach != null:
+		return true
+	for child in get_children():
+		if child is HelpScreen and child.visible:
+			return true
+	return false
 
 
 ## Dividend day: a gold-banded panel with the standings and each payout.
@@ -940,6 +951,15 @@ func _build_social_layer() -> void:
 	# Its look and touch-sized rows come from the theme (PopupMenu).
 	_seat_menu = PopupMenu.new()
 	_seat_menu.transparent_bg = true
+	# Seat plates abbreviate names at crowded tables. Read-only headings
+	# show the full identity and balance without adding a tappable action.
+	_seat_menu.theme = Theme.new()
+	_seat_menu.theme.set_color("font_disabled_color", "PopupMenu", UiTheme.TEXT_SOFT)
+	_seat_menu.add_item("", 3)
+	_seat_menu.set_item_disabled(0, true)
+	_seat_menu.set_item_auto_translate_mode(0, Node.AUTO_TRANSLATE_MODE_DISABLED)
+	_seat_menu.add_item("", 4)
+	_seat_menu.set_item_disabled(1, true)
 	_seat_menu.add_item("Mute", 0)
 	_seat_menu.add_item("Report", 1)
 	_seat_menu.add_item("Block", 2)
@@ -1034,15 +1054,22 @@ func _on_seat_pressed(seat_idx: int, at: Vector2) -> void:
 	_seat_menu_target = seat_idx
 	var uid := String(seats[seat_idx].get("id", ""))
 	var blocked: bool = Net.is_blocked(uid)
-	_seat_menu.set_item_text(0, "Unmute" if Net.muted.has(uid) else "Mute")
-	_seat_menu.set_item_disabled(0, blocked)
-	_seat_menu.set_item_text(2, "Blocked" if blocked else "Block")
-	_seat_menu.set_item_disabled(2, blocked)
+	var bronze := int(seats[seat_idx].get("bronze", 0))
+	var gold := int(seats[seat_idx].get("gold", 0))
+	_seat_menu.set_item_text(0, _seat_name(seat_idx))
+	_seat_menu.set_item_text(1, "%d capital" % (bronze + 3 * gold))
+	var mute_idx := _seat_menu.get_item_index(0)
+	var block_idx := _seat_menu.get_item_index(2)
+	_seat_menu.set_item_text(mute_idx, "Unmute" if Net.muted.has(uid) else "Mute")
+	_seat_menu.set_item_disabled(mute_idx, blocked)
+	_seat_menu.set_item_text(block_idx, "Blocked" if blocked else "Block")
+	_seat_menu.set_item_disabled(block_idx, blocked)
 	_seat_menu.reset_size()
-	# Keep the whole menu on screen for the seats on the right edge.
+	# Popup adds the shadow to the window size. Clamp the final bounds
+	# before the first frame, including for seats near the right edge.
+	_seat_menu.popup()
 	var room := get_viewport_rect().size - Vector2(_seat_menu.size) - Vector2.ONE * _px(8)
 	_seat_menu.position = Vector2i(at.clamp(Vector2.ONE * _px(8), room.max(Vector2.ONE * _px(8))))
-	_seat_menu.popup()
 
 
 func _on_seat_menu(id: int) -> void:
@@ -1108,7 +1135,6 @@ func _show_reconnect(text: String, dead: bool) -> void:
 	# goes through the forfeit question, as from the top bar.
 	_reconnect_leave.text = "Leave game" if _can_forfeit() and not dead else "Back to lobby"
 	_reconnect_leave.theme_type_variation = "PrimaryButton" if dead else "GhostButton"
-	_reconnect_leave.add_theme_constant_override("outline_size", maxi(4, int(round(_px(15) * 0.3))) if dead else 0)
 	_reconnect_leave.size_flags_horizontal = Control.SIZE_FILL if dead else Control.SIZE_SHRINK_CENTER
 	_reconnect_leave.add_theme_font_size_override("font_size", _px(15) if dead else _px(13))
 
@@ -1546,7 +1572,6 @@ func _render() -> void:
 	_leave_button.text = "Forfeit" if _can_forfeit() else "Leave"
 	# Red only while the button costs you the game; a plain Leave is quiet.
 	_leave_button.theme_type_variation = "DangerButton" if _can_forfeit() else "GhostButton"
-	_leave_button.add_theme_constant_override("outline_size", maxi(4, int(round(_px(13) * 0.3))) if _can_forfeit() else 0)
 	if not _can_forfeit():
 		_forfeit_overlay.visible = false
 
@@ -1990,13 +2015,18 @@ func _update_prompt() -> void:
 	if phase == "take":
 		var cost = view.get("drawCost")
 		var market_empty: bool = view.get("market", []).is_empty()
-		if market_empty:
-			_prompt.text = _hinted("Tap the supply to draw a share. The Market is empty, so it costs nothing.")
-		elif cost == null:
-			_prompt.text = _hinted("Not enough capital to draw. Take a share from the Market.")
+		var free := cost != null and int(cost) == 0
+		_draw_button.text = "Draw for free" if free else ("Draw for %d capital" % int(cost) if cost != null else "Draw from supply")
+		if _restriction.get("take", "") == "market_coins":
+			_prompt.text = _restriction["hint"]
+		elif not _legal("take_supply"):
+			_prompt.text = "Not enough capital to draw. Tap a Market share to take it and its coins."
+		elif market_empty:
+			_prompt.text = _hinted("The Market is empty. Tap the supply to draw for free.")
+		elif free:
+			_prompt.text = "Draw for free or tap a Market share to take it and its coins."
 		else:
-			var cost_text := "free" if int(cost) == 0 else "%d capital onto the Market" % int(cost)
-			_prompt.text = _hinted("Draw from the supply (%s), or tap a Market share to take it with its coins." % cost_text)
+			_prompt.text = "Pay the Market to draw, or tap a Market share to take it and its coins."
 		_draw_button.visible = true
 		_draw_button.disabled = not _allowed("take_supply")
 		if not _draw_button.disabled:
@@ -2010,7 +2040,12 @@ func _update_prompt() -> void:
 	for cv in _hand_cards:
 		if cv.card_id == _selected_card:
 			company = cv.company
-	_prompt.text = _hinted("%s: keep it in your Portfolio or sell it to the Market?" % Companies.name_of(company))
+	if _restriction.get("play", "") != "":
+		_prompt.text = _restriction["hint"]
+	elif not _legal("play_market", _selected_card):
+		_prompt.text = "You took %s from the Market. Keep it or pick another share." % Companies.name_of(company)
+	else:
+		_prompt.text = "Keep %s in your Portfolio or sell it to the Market?" % Companies.name_of(company)
 	_keep_button.visible = true
 	_sell_button.visible = true
 	_cancel_button.visible = true

@@ -234,61 +234,62 @@ func _draw() -> void:
 	var display := UiTheme.display_font()
 	var text := UiTheme.ui_font()
 
-	# Colour band: share count on the left (the part still visible in a
-	# fanned hand), then "SHARE OF" over the short name.
+	# The left index stays legible when another share covers most of the card.
 	var band := Rect2(INSET, INSET, size.x - INSET * 2, BAND_H)
 	var band_box := StyleBoxFlat.new()
-	band_box.bg_color = color
-	band_box.border_color = Companies.INK
-	band_box.set_border_width_all(2)
-	band_box.set_corner_radius_all(5)
+	band_box.bg_color = color if text_on_band != Color.WHITE else color.darkened(0.16)
+	band_box.set_corner_radius_all(6)
 	draw_style_box(band_box, band)
 	var count := str(comp["shares"])
-	draw_string(display, Vector2(INSET + 6, INSET + BAND_H / 2.0 + 9), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 25, text_on_band)
-	var count_w := display.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, 25).x
-	var mid := (INSET + 6 + count_w + size.x - INSET) / 2.0
-	_draw_centered_text("SHARE OF", Vector2(mid, INSET + 13), 8, text_on_band, text)
+	var split := band.position.x + (43.0 if count.length() > 1 else 32.0)
+	var mid_y := band.get_center().y
+	_draw_centered_text(count, Vector2((INSET + split) / 2, mid_y), 23 if count.length() > 1 else 26, text_on_band, display)
+	draw_line(Vector2(split, mid_y - 12), Vector2(split, mid_y + 12), Color(text_on_band, 0.45), 1.0)
 	var short := String(look["short"]).to_upper()
-	# The short name shrinks to fit beside a two-digit count.
-	var room := size.x - INSET - 4 - (INSET + 6 + count_w + 4)
-	var short_px := 15
-	while short_px > 9 and display.get_string_size(short, HORIZONTAL_ALIGNMENT_LEFT, -1, short_px).x > room:
-		short_px -= 1
-	_draw_fit_text(short, Vector2(mid, INSET + 30), short_px, room, text_on_band, display)
+	var mid := Vector2((split + band.end.x) / 2, mid_y)
+	_draw_fit_text(short, mid, 14, band.end.x - split - 7, text_on_band, display)
 
-	# Full name over a rule, the art window, and the share count in words.
-	var name_y := INSET + BAND_H + 4
-	# A typed company name may be long: it shrinks to the card's width.
-	var full := String(look["name"])
-	var name_px := 11
-	while name_px > 8 and text.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1, name_px).x > size.x - INSET * 2 - 4:
-		name_px -= 1
-	_draw_fit_text(full, Vector2(size.x / 2.0, name_y + 7), name_px, size.x - INSET * 2 - 4, Companies.INK, text)
-	draw_line(Vector2(INSET, name_y + 16), Vector2(size.x - INSET, name_y + 16), Companies.INK, 1.2)
-	# Art window: the only area a custom design may replace.
 	var art := _art_rect()
-	var art_box := StyleBoxFlat.new()
-	art_box.bg_color = color.lerp(Color.WHITE, 0.78)
-	art_box.border_color = Companies.INK
-	art_box.set_border_width_all(1)
-	art_box.set_corner_radius_all(4)
-	draw_style_box(art_box, art)
+	var full := String(look["name"])
+	_draw_fit_text(full, Vector2(size.x / 2, band.end.y + 12), 12, band.size.x - 2, Companies.INK, text)
 	var custom := preview_art if preview_art != null else CardArt.company_texture(company)
 	if custom != null:
 		draw_texture_rect(custom, art.grow(-1), false)
 		draw_rect(art, Companies.INK, false, 1.0)
-	elif coins == 0:
-		_draw_logo(look, art.get_center(), minf(art.size.x, art.size.y) * 0.8, color)
-	var foot_y := size.y - INSET - FOOT_H
-	draw_line(Vector2(INSET, foot_y + 3), Vector2(size.x - INSET, foot_y + 3), Companies.INK, 1.2)
-	_draw_centered_text("%d shares issued" % int(comp["shares"]), Vector2(size.x / 2.0, foot_y + 12), 10, Companies.INK, text)
-
+	else:
+		_draw_seal(art, look, color)
+	var foot := Vector2(size.x / 2, size.y - INSET - FOOT_H / 2)
+	_draw_centered_text("%d shares issued" % int(comp["shares"]), foot, 10, Companies.INK, text)
+	for side in [-1.0, 1.0]:
+		draw_line(foot + Vector2(side * 43, 0), foot + Vector2(side * 53, 0), color, 2.0)
 	if coins > 0:
-		if custom == null:
-			_draw_logo(look, art.get_center() - Vector2(0, art.size.y * 0.12), minf(art.size.x, art.size.y) * 0.55, color)
 		_draw_coin_badge(coins, _coin_spot_local())
 	if blocked:
 		_draw_blocked_stripes(rect)
+
+
+## Engraved lines around the company seal echo a printed share certificate.
+## Keep the original art bounds for uploaded designs and coin animations.
+func _draw_seal(art: Rect2, look: Dictionary, color: Color) -> void:
+	var field := StyleBoxFlat.new()
+	field.bg_color = color.lerp(Companies.CARD_FACE, 0.85)
+	field.set_corner_radius_all(6)
+	draw_style_box(field, art)
+	var center := art.get_center()
+	var radius := art.size.y * 0.43
+	if coins > 0:
+		center.y -= art.size.y * 0.12
+		radius *= 0.76
+	for i in 48:
+		var ray := Vector2.from_angle(i * TAU / 48.0)
+		var limit := (art.size.x * 0.5 - 5) / maxf(absf(ray.x), 0.01)
+		var vertical := art.end.y - center.y if ray.y > 0 else center.y - art.position.y
+		limit = minf(limit, (vertical - 5) / maxf(absf(ray.y), 0.01))
+		draw_line(center + ray * radius, center + ray * limit, Color(color, 0.2), 0.8, true)
+	draw_circle(center, radius, Companies.CARD_FACE, true, -1, true)
+	draw_circle(center, radius, color, false, 1.6, true)
+	draw_circle(center, radius - 3, Color(color, 0.45), false, 0.9, true)
+	_draw_logo(look, center, radius * 1.66, color)
 
 
 func _draw_back() -> void:

@@ -37,14 +37,14 @@ var _deed_panel: Control
 
 func _init() -> void:
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(UiTheme.VIOLET, "Shop")
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Shop", true, true)
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", UiTheme.dp(8))
 	deed["body"].add_child(column)
 
-	column.add_child(UiTheme.body("Card backs and table felts. Skins only change the look, never the game.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT))
+	column.add_child(UiTheme.body("Card backs and table felts. Skins only change the look, never the game.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT))
 
 	_designer_button = _button("Designer: your own card art")
 	_designer_button.visible = RemoteConfig.designer_enabled
@@ -60,7 +60,7 @@ func _init() -> void:
 	_plus_box.add_theme_constant_override("separation", UiTheme.dp(6))
 	_plus_box.visible = false
 	column.add_child(_plus_box)
-	_plus_label = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL))
+	_plus_label = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
 	_plus_box.add_child(_plus_label)
 	var plus_row := HBoxContainer.new()
 	plus_row.add_theme_constant_override("separation", UiTheme.dp(8))
@@ -83,7 +83,7 @@ func _init() -> void:
 	_list.add_theme_constant_override("separation", UiTheme.dp(6))
 	scroll.add_child(_list)
 
-	_status = UiTheme.body("Connect to see the shop.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_status = UiTheme.body("Connect to see the shop.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	column.add_child(_status)
 
 	_restore_button = _button("Restore purchases")
@@ -92,8 +92,7 @@ func _init() -> void:
 
 	var close := _button("Close", "ghost")
 	close.pressed.connect(func() -> void:
-		visible = false
-		closed.emit())
+		preload("res://scripts/ui/lobby_motion.gd").close(self, closed.emit))
 	column.add_child(close)
 
 	# A PanelContainer stacks its children, so the Designer covers the shop.

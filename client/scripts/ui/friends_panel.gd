@@ -57,7 +57,7 @@ func _ready() -> void:
 func _build() -> void:
 	# The night panel supplies the look; this container only positions it.
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(UiTheme.VIOLET, "Friends")
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Friends", true, true)
 	add_child(deed["panel"])
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", UiTheme.dp(8))
@@ -79,14 +79,14 @@ func _build() -> void:
 	_add_button.pressed.connect(_on_add_pressed)
 	add_row.add_child(_add_button)
 
-	_status = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_status = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	box.add_child(_status)
 
 	_gift_row = HBoxContainer.new()
 	_gift_row.add_theme_constant_override("separation", UiTheme.dp(8))
 	_gift_row.visible = false
 	box.add_child(_gift_row)
-	_gift_label = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL))
+	_gift_label = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
 	_gift_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_gift_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_gift_row.add_child(_gift_label)
@@ -106,11 +106,17 @@ func _build() -> void:
 
 	_row_menu = PopupMenu.new()
 	_row_menu.transparent_bg = true
+	# A read-only heading keeps the full name visible before removal.
+	_row_menu.theme = Theme.new()
+	_row_menu.theme.set_color("font_disabled_color", "PopupMenu", UiTheme.TEXT_SOFT)
+	_row_menu.add_item("", 1)
+	_row_menu.set_item_disabled(0, true)
+	_row_menu.set_item_auto_translate_mode(0, Node.AUTO_TRANSLATE_MODE_DISABLED)
 	_row_menu.add_item("Remove friend", 0)
 	# WHY the user id and not the row: the list is rebuilt whenever fresh
 	# data lands, which frees the row the menu was opened from.
-	_row_menu.id_pressed.connect(func(_id: int) -> void:
-		if not _menu_user.is_empty():
+	_row_menu.id_pressed.connect(func(id: int) -> void:
+		if id == 0 and not _menu_user.is_empty():
 			_on_remove_pressed(_menu_user, _menu_button))
 	add_child(_row_menu)
 	_render_friends()
@@ -167,7 +173,7 @@ func _render_friends() -> void:
 		_list.remove_child(child)
 		child.free()
 	if _friends.is_empty():
-		_list.add_child(UiTheme.body("No friends yet. Add one by their player name.", UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.TEXT_SOFT))
+		_list.add_child(UiTheme.body("No friends yet. Add one by their player name.", UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.INK_SOFT))
 		return
 	for f in _friends:
 		var well := UiTheme.well()
@@ -231,7 +237,8 @@ func _friend_row(f: Dictionary) -> HBoxContainer:
 		# WHY a menu: removing a friend is rare and cannot be undone, and as
 		# a fourth button it left a long name room for four letters.
 		var more := _button("•••", "ghost")
-		more.pressed.connect(_on_more_pressed.bind(user_id, more))
+		more.accessibility_name = "More actions for %s" % name_label.text
+		more.pressed.connect(_on_more_pressed.bind(user_id, more, name_label.text))
 		row.add_child(more)
 	else:
 		var remove := _button("Remove")
@@ -241,11 +248,13 @@ func _friend_row(f: Dictionary) -> HBoxContainer:
 
 
 ## Opens the row menu under its "•••", or above it near the screen's foot.
-func _on_more_pressed(user_id: String, button: Button) -> void:
+func _on_more_pressed(user_id: String, button: Button, player_name: String) -> void:
 	_menu_user = user_id
 	_menu_button = button
+	_row_menu.set_item_text(0, player_name)
 	_row_menu.reset_size()
-	var menu := Vector2(_row_menu.size)
+	# A shrinking popup may still report the previous name's width.
+	var menu := Vector2(_row_menu.get_contents_minimum_size())
 	var at := button.global_position + Vector2(button.size.x - menu.x, button.size.y)
 	if at.y + menu.y > get_viewport_rect().size.y:
 		at.y = button.global_position.y - menu.y
@@ -259,7 +268,7 @@ func show_invite(from_name: String, code: String) -> void:
 		return
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", UiTheme.dp(6))
-	var text := UiTheme.body("%s invited you to room %s" % [from_name, code], UiTheme.dp(UiTheme.TYPE_BODY))
+	var text := UiTheme.body("%s invited you to room %s" % [from_name, code], UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(text)

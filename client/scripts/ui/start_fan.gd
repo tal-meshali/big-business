@@ -57,7 +57,7 @@ func _ready() -> void:
 
 
 func _fit() -> void:
-	s = minf(_max_s, size.y / STAGE_H)
+	s = minf(_max_s * 1.08, size.y / STAGE_H)
 	for cv in cards:
 		if not _flipping.has(cards.find(cv)):
 			cv.scale = Vector2.ONE * _card_scale()
@@ -85,7 +85,8 @@ func flip(i: int) -> void:
 
 
 func _process(delta: float) -> void:
-	_t += delta
+	if not UiTheme.reduce_motion():
+		_t += delta
 	_place(_t)
 
 

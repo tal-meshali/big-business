@@ -1,6 +1,6 @@
 class_name IconTile
 extends Button
-## A tappable glossy tile with a drawn icon (GameIcons), an optional
+## A tappable tile with a drawn icon (GameIcons), an optional
 ## caption under it, and an optional red badge: the lobby dock's tabs and
 ## the HUD's gift and trophy. `wiggle` shakes it every few seconds to ask
 ## for a tap, like a reward waiting in a mobile game.
@@ -45,7 +45,7 @@ func _tile_rect() -> Rect2:
 
 
 func _process(delta: float) -> void:
-	if not wiggle:
+	if not wiggle or UiTheme.reduce_motion():
 		if rotation != 0.0:
 			rotation = 0.0
 		return
@@ -63,16 +63,16 @@ func _draw() -> void:
 		modulate = Color(1, 1, 1, 0.55)
 	else:
 		modulate = Color.WHITE
-	draw_style_box(box, r)
+	if caption.is_empty() or down or is_hovered():
+		draw_style_box(box, r)
 	var lip := 3.5 * s
 	var face_c := r.get_center() + Vector2(0, (lip * 0.5 - 2) if down else -lip * 0.5)
-	GameIcons.draw(self, icon_kind, face_c, r.size.x * 0.27)
+	GameIcons.draw(self, icon_kind, face_c, r.size.x * (0.27 if caption.is_empty() else 0.32))
 	if not caption.is_empty():
-		var font := UiTheme.display_font()
-		var sz := int(9.5 * s)
+		var font := UiTheme.ui_font()
+		var sz := int(11 * s)
 		var w := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 		var p := Vector2((size.x - w) / 2.0, r.end.y + 11.0 * s)
-		draw_string_outline(font, p, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, int(3 * s), UiTheme.OUTLINE)
 		draw_string(font, p, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, Color.WHITE)
 	if not badge.is_empty():
 		GameIcons.badge(self, Vector2(r.end.x - 2 * s, r.position.y + 3 * s), 8.5 * s, badge, UiTheme.display_font())

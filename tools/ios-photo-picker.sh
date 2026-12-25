@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the iOS Photos picker plugin (ios/photo_picker) into
+# Builds native bottom controls and the iOS Photos picker plugin (ios/photo_picker) into
 # client/addons/bb_photo_picker/, so iOS builds open Photos when a player
 # picks a logo (Founder) or card art (Designer). Run on the Mac once, and
 # again after ios/photo_picker/src changes; then export as usual
@@ -38,8 +38,8 @@ build() {
 	xcrun -sdk "$1" clang++ -std=c++17 -fobjc-arc -O2 -arch "$2" "$3" \
 		-dynamiclib -DTHREADS_ENABLED -DGDEXTENSION -DNDEBUG \
 		-I"$cpp/include" -I"$cpp/gen/include" -I"$cpp/gdextension" \
-		ios/photo_picker/src/photo_picker.mm "$4" \
-		-framework Foundation -framework UIKit -framework PhotosUI -framework ImageIO -framework CoreGraphics \
+		ios/photo_picker/src/*.mm "$4" \
+		-framework Foundation -framework UIKit -framework QuartzCore -framework PhotosUI -framework ImageIO -framework CoreGraphics \
 		-install_name "@rpath/$name.dylib" -o "$5/$name.dylib"
 }
 build iphoneos arm64 -miphoneos-version-min=14.0 "$device_lib" "$work/device"
@@ -63,4 +63,4 @@ compatibility_minimum = "4.5"
 ios.debug = "res://addons/bb_photo_picker/bin/$name.ios.xcframework"
 ios.release = "res://addons/bb_photo_picker/bin/$name.ios.xcframework"
 GDEXT
-echo "Built $out. Export for iOS as usual; Founder and Designer now open Photos."
+echo "Built $out. Export for iOS as usual; native controls and Photos are available."

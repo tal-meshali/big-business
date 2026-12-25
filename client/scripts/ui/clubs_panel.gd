@@ -16,14 +16,14 @@ var _crest_buttons: Array[Button] = []
 
 func _init() -> void:
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(UiTheme.VIOLET, "Clubs")
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Clubs", true, true)
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", UiTheme.dp(8))
 	deed["body"].add_child(column)
 	# Loading and errors; hidden while there is nothing to say.
-	_status = _label("", UiTheme.TYPE_LABEL, UiTheme.TEXT_SOFT)
+	_status = _label("", UiTheme.TYPE_LABEL, UiTheme.INK_SOFT)
 	_status.visible = false
 	column.add_child(_status)
 	var scroll := ScrollContainer.new()
@@ -36,8 +36,7 @@ func _init() -> void:
 	scroll.add_child(_content)
 	var close := _button("Close", "ghost")
 	close.pressed.connect(func() -> void:
-		visible = false
-		closed.emit())
+		preload("res://scripts/ui/lobby_motion.gd").close(self, closed.emit))
 	column.add_child(close)
 
 
@@ -91,14 +90,14 @@ func apply_state(data: Dictionary, listing: Dictionary = {}) -> void:
 
 func _build_club(club: Dictionary, max_members: int) -> void:
 	var members: Array = club.get("members", [])
-	var club_name := UiTheme.title(String(club.get("name", "")), UiTheme.dp(UiTheme.TYPE_TITLE), UiTheme.GOLD)
+	var club_name := UiTheme.title(String(club.get("name", "")), UiTheme.dp(UiTheme.TYPE_TITLE), UiTheme.OUTLINE)
 	club_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_content.add_child(club_name)
 	var rank := int(club.get("rank", 0))
 	var standing := "%d points this week" % int(club.get("score", 0))
 	if rank > 0:
 		standing += ", place %d in the league" % rank
-	_content.add_child(_label("%s. %d of %d members." % [standing, members.size(), max_members], UiTheme.TYPE_LABEL, UiTheme.TEXT_SOFT))
+	_content.add_child(_label("%s. %d of %d members." % [standing, members.size(), max_members], UiTheme.TYPE_LABEL, UiTheme.INK_SOFT))
 	var role := String(club.get("role", "member"))
 	for m in members:
 		var row := UiTheme.well(String(m.get("userId", "")) == Net.user_id and not Net.user_id.is_empty())
@@ -144,7 +143,7 @@ func _build_start() -> void:
 	names.add_child(_adjective)
 	names.add_child(_noun)
 	_content.add_child(names)
-	_content.add_child(_label("Pick a crest", UiTheme.TYPE_LABEL, UiTheme.TEXT_SOFT))
+	_content.add_child(_label("Pick a crest", UiTheme.TYPE_LABEL, UiTheme.INK_SOFT))
 	var crests := GridContainer.new()
 	crests.columns = 3
 	crests.add_theme_constant_override("h_separation", UiTheme.dp(6))
@@ -170,7 +169,7 @@ func _build_start() -> void:
 func _build_join(clubs: Array) -> void:
 	_content.add_child(_heading("Join a club"))
 	if clubs.is_empty():
-		_content.add_child(_label("No open clubs right now. Start one!", UiTheme.TYPE_BODY, UiTheme.TEXT_SOFT))
+		_content.add_child(_label("No open clubs right now. Start one!", UiTheme.TYPE_BODY, UiTheme.INK_SOFT))
 	for c in clubs:
 		var row := UiTheme.well()
 		var line := HBoxContainer.new()
@@ -198,7 +197,7 @@ func _build_join(clubs: Array) -> void:
 func _build_league(league: Array, mine: String) -> void:
 	_content.add_child(_heading("This week's league"))
 	if league.is_empty():
-		_content.add_child(_label("No club has points yet this week. Games with other people earn points for your club.", UiTheme.TYPE_BODY, UiTheme.TEXT_SOFT))
+		_content.add_child(_label("No club has points yet this week. Games with other people earn points for your club.", UiTheme.TYPE_BODY, UiTheme.INK_SOFT))
 		return
 	for r in league:
 		var yours: bool = String(r.get("id", "")) == mine and not mine.is_empty()
@@ -233,7 +232,6 @@ func _on_leave(button: Button) -> void:
 		button.set_meta("armed", true)
 		button.text = "Tap again to leave the club"
 		button.theme_type_variation = "DangerButton"
-		button.add_theme_constant_override("outline_size", UiTheme.dp(4))
 		return
 	button.disabled = true
 	if not await ClubsApi.leave():
@@ -265,7 +263,7 @@ func _picker(words: Array[String]) -> OptionButton:
 func _heading(text: String) -> Control:
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_top", UiTheme.dp(6))
-	pad.add_child(UiTheme.caption(text, UiTheme.dp(UiTheme.TYPE_CAPTION)))
+	pad.add_child(UiTheme.caption(text, UiTheme.dp(UiTheme.TYPE_CAPTION), UiTheme.INK_SOFT))
 	return pad
 
 

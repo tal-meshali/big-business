@@ -1,15 +1,8 @@
 @tool
 class_name GlossBox
 extends StyleBox
-## A glossy, chunky game button face, after the casual-game look (Clash
-## Royale, Brawl Stars): a thick ink outline, a dark lip underneath standing
-## in for depth, a face in three toon-shaded bands (light top, base, darker
-## bottom) and a soft white streak across the top. Pressed, the face sinks
-## into the lip. Built from anti-aliased StyleBoxFlat layers, because
-## Godot's flat style box has no gradients and plain polygons have no AA.
-
-## Base colour of the face; the bands are derived from it.
-var face := Color("#6A4CF0"):
+## Satin face with a fine inset keyline and a short bevel.
+var face := Color("#5039AB"):
 	set(v):
 		face = v
 		_dirty = true
@@ -40,7 +33,7 @@ var pressed := false:
 		pressed = v
 		_dirty = true
 		emit_changed()
-## Show the white streak along the top (off for flat tiles).
+## Show the inset keyline (off for flat tiles).
 var shine := true
 
 var _dirty := true
@@ -68,23 +61,17 @@ func _build() -> void:
 	_layers.append(shell)
 	# 1: the lip's own colour, a darker face peeking under the face.
 	var lip_box := StyleBoxFlat.new()
-	lip_box.bg_color = face.darkened(0.45)
+	lip_box.bg_color = face.darkened(0.32)
 	lip_box.set_corner_radius_all(maxi(0, r - int(border)))
 	lip_box.anti_aliasing = true
 	_layers.append(lip_box)
-	# 2: bottom band (darker), 3: base band, 4: top band (lighter).
-	for c in [face.darkened(0.16), face, face.lightened(0.28)]:
-		var band := StyleBoxFlat.new()
-		band.bg_color = c
-		band.set_corner_radius_all(maxi(0, r - int(border)))
-		band.anti_aliasing = true
-		_layers.append(band)
-	# 5: the streak.
-	var streak := StyleBoxFlat.new()
-	streak.bg_color = Color(1, 1, 1, 0.5)
-	streak.set_corner_radius_all(maxi(2, int(r * 0.6)))
-	streak.anti_aliasing = true
-	_layers.append(streak)
+	var surface := StyleBoxFlat.new()
+	surface.bg_color = face
+	surface.set_corner_radius_all(maxi(0, r - int(border)))
+	if shine:
+		surface.border_color = face.lightened(0.23)
+		surface.set_border_width_all(maxi(1, roundi(border * 0.6)))
+	_layers.append(surface)
 	_dirty = false
 
 
@@ -104,12 +91,6 @@ func _draw(ci: RID, rect: Rect2) -> void:
 	if face_rect.size.y <= 2:
 		return
 	_layers[2].draw(ci, face_rect)
-	_layers[3].draw(ci, Rect2(face_rect.position, Vector2(face_rect.size.x, face_rect.size.y * 0.78)))
-	_layers[4].draw(ci, Rect2(face_rect.position, Vector2(face_rect.size.x, face_rect.size.y * 0.46)))
-	if shine and face_rect.size.y > 18:
-		var pad := maxf(4.0, radius * 0.45)
-		var h := maxf(2.0, face_rect.size.y * 0.13)
-		_layers[5].draw(ci, Rect2(face_rect.position + Vector2(pad, h * 0.6), Vector2(face_rect.size.x - pad * 2.0, h)))
 
 
 ## Content sits on the face: margins grow by the outline, and the lip below.

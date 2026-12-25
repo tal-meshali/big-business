@@ -21,7 +21,7 @@ const STATUS_TEXT := {
 const STATUS_COLOR := {
 	"Live": UiTheme.GREEN_INK,
 	"Waiting for review": UiTheme.AMBER_INK,
-	"Not allowed": Companies.ALERT,
+	"Not allowed": UiTheme.RED_INK,
 }
 
 ## The last designer_state answer.

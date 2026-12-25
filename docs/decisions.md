@@ -154,7 +154,7 @@ Decisions made by the project owner on 2026-09-27, after the research in `docs/r
 - **Why:** Tal asked to choose how many bots to play against. A bigger table plays differently: the share supply is fixed, so each player gets fewer turns (bot-only simulation: about 17 turns each at 3 seats, 11 at 4, 7.5 at 5) and a win is harder.
 - **Implies:** an older client sends no count and gets 2 bots, as before. The server must be deployed before a client that sends `botCount`; until then the client is told 2 and remembers 2.
 
-- **Play again (2026-12-25):** it repeats the kind of game that just ended. After a game against bots it starts another with the same number of bots at once; after any other game it is a quick play, and the table shows the wait for players (count, countdown, Start with bots, Leave). Before this it was always a quick play, so a bot game was followed by a wait of up to 20 seconds and then two bots.
+- **Play again (2026-12-25):** it repeats the kind of game that just ended. After a game against bots it starts another with the same number of bots at once; after the tutorial it starts a bot game too (the size last picked, 2 for a new player), so nobody waits right after learning the rules; after any other game it is a quick play, and the table shows the wait for players (count, countdown, Start with bots, Leave). Before this it was always a quick play, so a bot game was followed by a wait of up to 20 seconds and then two bots.
 
 ## D29. Players can write to the team from the app (2026-11-26)
 

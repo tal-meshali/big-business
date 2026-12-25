@@ -1421,7 +1421,7 @@ func _on_play_again() -> void:
 	if _leaving:
 		return
 	_leaving = true
-	_next_is_bots = Net.bots_game
+	_next_is_bots = Net.again_is_bots()
 	_result_backdrop.visible = false
 	_show_wait()
 	# WHY: the next game reuses this scene; a tutorial coach left attached

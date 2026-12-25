@@ -72,6 +72,16 @@ func _run() -> void:
 	if not await _net.play_again() or _net.match_id == finished or not _net.bots_game:
 		return _fail("Play again during a reconnect should still start the next game")
 
+	# The tutorial leads on to a bot game, not to a wait for players.
+	_net.bots_game = false
+	_net.tutorial_mode = true
+	_end_game()
+	_table._on_play_again()
+	if not await _until(_playing, 5.0) or not await _until(func() -> bool: return _net.bots_game, 2.0):
+		return _fail("Play again after the tutorial should start a bot game")
+	if _net.tutorial_mode or _table.view["seats"].size() != BOTS + 1:
+		return _fail("the game after the tutorial should be a real one with %d bots" % BOTS)
+
 	# An online game waits for players: it says so and can be cut short.
 	await _net.leave_match()
 	if not await _net.quick_play():

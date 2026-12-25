@@ -484,12 +484,18 @@ func play_bots(count: int) -> bool:
 	return true
 
 
-## Leaves the finished game and starts the same kind again: a game against
-## bots with as many bots, or else a quick play. False when it could not, or
+## True when Play again starts a game against bots: after one, and after the
+## tutorial, whose player should not meet a wait right after the rules.
+func again_is_bots() -> bool:
+	return bots_game or tutorial_mode
+
+
+## Leaves the finished game and starts the next: a game against bots with
+## bot_count of them (again_is_bots), or else a quick play. False when it could not, or
 ## when leave_match was called meanwhile (the player backed out).
 func play_again() -> bool:
 	# WHY read first: leaving the match forgets what kind of game it was.
-	var bots := bots_game
+	var bots := again_is_bots()
 	# WHY not awaited: on a connection that went silent the leave below would
 	# wait half a minute for its answer; this ping drops it after 3 seconds.
 	_beat(3.0)

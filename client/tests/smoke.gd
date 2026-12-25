@@ -57,6 +57,15 @@ func _run() -> void:
 	if table._draw_button.disabled:
 		push_error("draw button should be enabled on my take step")
 		failures += 1
+	# A view that arrives while Draw is held must not lose the tap.
+	var held := []
+	var on_hidden := func() -> void: held.append("hidden")
+	table._draw_button.hidden.connect(on_hidden)
+	table._on_view(fake_view.duplicate(true))
+	table._draw_button.hidden.disconnect(on_hidden)
+	if not held.is_empty() or not table._draw_button.visible:
+		push_error("a repeated view should leave the Draw button alone")
+		failures += 1
 	var market_cards: Array = table._market_row.get_children()
 	if market_cards.size() == 2 and (market_cards[0].disabled or not market_cards[1].disabled):
 		push_error("market selectability wrong: token-held company 5 must be disabled")
@@ -330,7 +339,7 @@ func _touch_checks() -> int:
 		"seats": [
 			{"id": "me", "name": "You", "isBot": false, "connected": true, "handCount": 3,
 			 "hand": [{"id": 1, "company": 0}, {"id": 2, "company": 3}, {"id": 3, "company": 5}], "portfolio": [], "bronze": 10, "gold": 0, "tokens": []},
-			{"id": "u-bo", "name": "Bo", "isBot": false, "connected": true, "handCount": 3, "portfolio": [], "bronze": 10, "gold": 0, "tokens": []},
+			{"id": "u-bo", "name": "Bo", "isBot": false, "connected": true, "handCount": 3, "portfolio": [], "bronze": 10, "gold": 2, "tokens": []},
 			{"id": "u-cy", "name": "Cy", "isBot": false, "connected": true, "handCount": 3, "portfolio": [], "bronze": 10, "gold": 0, "tokens": []},
 		],
 		"market": [], "supplyCount": 20, "removedCount": 5, "active": 1, "phase": "take", "turn": 2,
@@ -364,6 +373,10 @@ func _touch_checks() -> int:
 	if table._seat_menu_target != 1:
 		push_error("a tap on the timer arc should open the seat menu for seat 1, got %d" % table._seat_menu_target)
 		failures += 1
+	var menu: PopupMenu = table._seat_menu
+	if menu.get_item_text(0) != "Bo" or menu.get_item_text(1) != "16 capital" or not menu.is_item_disabled(0) or not menu.is_item_disabled(1):
+		push_error("The seat menu should identify Bo and count both coin types in its non-action heading")
+		failures += 1
 	table._seat_menu.hide()
 
 	# Mutes are saved and reloaded; blocks hide emotes and lock the menu.
@@ -383,7 +396,8 @@ func _touch_checks() -> int:
 		push_error("blocked players must not show bubbles")
 		failures += 1
 	table._on_seat_pressed(1, Vector2(100, 100))
-	if not table._seat_menu.is_item_disabled(2) or table._seat_menu.get_item_text(2) != "Blocked":
+	var block_index: int = table._seat_menu.get_item_index(2)
+	if not table._seat_menu.is_item_disabled(block_index) or table._seat_menu.get_item_text(block_index) != "Blocked":
 		push_error("the seat menu should show a blocked player as Blocked")
 		failures += 1
 	table._seat_menu.hide()
@@ -620,7 +634,7 @@ func _help_checks() -> int:
 		failures += 1
 	help._sound_button.pressed.emit()
 	help.close_help()
-	await create_timer(HelpScreen.CLOSE + 0.1).timeout
+	await create_timer(0.6).timeout
 	if main.find_children("*", "HelpScreen", true, false).size() != 0:
 		push_error("Close should remove the help screen")
 		failures += 1
@@ -1063,6 +1077,7 @@ func _forfeit_checks() -> int:
 		if b.text == "Keep playing":
 			keep_playing = b
 	keep_playing.pressed.emit()
+	await create_timer(0.6).timeout
 	if table._forfeit_overlay.visible:
 		push_error("Keep playing should close the confirmation")
 		failures += 1
@@ -1735,7 +1750,7 @@ func _friends_checks() -> int:
 	if panel._list.get_child(2).get_child(0).get_child(2).text != "Pending":
 		push_error("a sent request should read Pending")
 		failures += 1
-	if bo_row.get_child(bo_row.get_child_count() - 1).text != "•••" or bo_row.get_child(3).text != "Gift" or panel._row_menu.get_item_text(0) != "Remove friend":
+	if bo_row.get_child(bo_row.get_child_count() - 1).text != "•••" or bo_row.get_child(3).text != "Gift" or panel._row_menu.get_item_text(panel._row_menu.get_item_index(0)) != "Remove friend":
 		push_error("a friend row has Gift, then the menu with Remove friend")
 		failures += 1
 	if panel._list.get_child(1).get_child(0).get_child(3).text != "Remove":
@@ -1745,6 +1760,9 @@ func _friends_checks() -> int:
 	# The menu remembers the friend, not the row: rebuilding the list while
 	# it is open frees the row, and Remove friend must still know whom.
 	bo_row.get_child(bo_row.get_child_count() - 1).pressed.emit()
+	if panel._row_menu.get_item_text(0) != "Bo" or not panel._row_menu.is_item_disabled(0):
+		push_error("The friend menu should identify Bo in a non-action heading")
+		failures += 1
 	var menu_button = panel._menu_button
 	panel.set_friends(panel._friends)
 	if panel._menu_user != bo_id or is_instance_valid(menu_button):
@@ -2120,6 +2138,7 @@ func _send_feedback_checks() -> int:
 			push_error("Send feedback should open its sheet")
 			failures += 1
 		main[0]._feedback_panel.closed.emit()
+		await create_timer(0.5).timeout
 		if main[0]._feedback_sheet.visible:
 			push_error("Close should hide the feedback sheet")
 			failures += 1
@@ -2388,6 +2407,7 @@ func _designer_checks() -> int:
 		push_error("the shop offers Designer by default")
 		failures += 1
 	await shop._on_open_designer()
+	await create_timer(0.6).timeout
 	if not shop.designer_panel.visible or shop._deed_panel.visible:
 		push_error("Designer opens over the shop")
 		failures += 1
@@ -2663,6 +2683,39 @@ func _profile_checks() -> int:
 	lobby.size = Vector2(720, 1560)
 	await process_frame
 	await process_frame
+	lobby._set_online_buttons(true)
+	for code in ["ABC", "ABC01I", "ABCO23", "ABC2345", "abc-234"]:
+		lobby._code_edit.text = code
+		lobby._code_edit.text_changed.emit(code)
+		if lobby._join_button.disabled != (code != "abc-234"):
+			push_error("Unexpected Join availability for " + code)
+			failures += 1
+	lobby._joining = true
+	lobby._sync_join()
+	if not lobby._join_button.disabled or lobby._code_edit.editable:
+		push_error("A pending join must prevent edits and duplicate submissions")
+		failures += 1
+	lobby._on_server_error(net.UNREACHABLE_TEXT)
+	lobby._joining = false
+	lobby._sync_join()
+	if lobby._join_hint.text != net.UNREACHABLE_TEXT or lobby._join_button.disabled:
+		push_error("An unreachable server should offer a retry with the same code")
+		failures += 1
+	lobby._joining = true
+	lobby._on_server_error("join failed: room full")
+	lobby._joining = false
+	lobby._sync_join()
+	if not lobby._join_hint.text.contains("full"):
+		push_error("A full room should explain why the player cannot join")
+		failures += 1
+	lobby._code_edit.text_changed.emit("ABC234")
+	if lobby._join_hint.text.contains("full"):
+		push_error("Editing a room code should clear the prior error")
+		failures += 1
+	lobby._set_online_buttons(false)
+	if lobby._code_edit.text != "ABC234" or not lobby._join_button.disabled:
+		push_error("A formatted room code should normalize and stay disabled offline")
+		failures += 1
 	var profile = lobby._profile_panel
 	if profile.visible or lobby._name_label.text != "Tal" or lobby._avatar_label.text != "T":
 		push_error("the lobby starts with the profile closed and the name on the HUD")
@@ -2791,22 +2844,20 @@ func _profile_checks() -> int:
 		push_error("the Club row closes the profile and opens the clubs, got %s" % [went])
 		failures += 1
 
-	# Closed in the middle of the card's flight and opened again: the card
-	# still lands in the middle of its place, and cannot be flipped in flight.
-	var avatar: Rect2 = lobby._avatar_label.get_global_rect()
-	profile.open(avatar)
-	var in_flight: int = profile.card.mouse_filter
+	# Closed on its way in and opened again: the profile turns round and
+	# still ends in its place.
+	profile.open()
 	await create_timer(0.1).timeout
 	profile.close()
 	await create_timer(0.05).timeout
-	profile.open(avatar)
-	await create_timer(0.6).timeout
+	profile.open()
+	await create_timer(0.7).timeout
 	var landed: Vector2 = (profile._hero.size - profile.card.size) / 2.0 - Vector2(0, lobby._px(3))
-	if in_flight != Control.MOUSE_FILTER_IGNORE or profile.card.mouse_filter != Control.MOUSE_FILTER_STOP or profile.card.position.distance_to(landed) > 1.0:
-		push_error("a reopened profile lands its card in place (at %s, expected %s)" % [profile.card.position, landed])
+	if not profile.visible or absf(profile.position.y) > 0.5 or profile.card.position.distance_to(landed) > 1.0:
+		push_error("a reopened profile lands in place (at %s, card %s, expected %s)" % [profile.position, profile.card.position, landed])
 		failures += 1
 	profile.close()
-	await create_timer(0.2).timeout
+	await create_timer(0.4).timeout
 
 	# A name a moderator locked: no answer ({}) changes nothing.
 	profile.apply_account({"device": true, "username": "Tal", "named": true, "nameLocked": true})
@@ -2924,7 +2975,11 @@ func _name_step_checks() -> int:
 	# No way round a required step: a tap outside the sheet does nothing.
 	var outside := InputEventMouseButton.new()
 	outside.button_index = MOUSE_BUTTON_LEFT
+	outside.button_index = MOUSE_BUTTON_LEFT
+	# A tap: down, then up.
 	outside.pressed = true
+	prompt.gui_input.emit(outside)
+	outside.pressed = false
 	prompt.gui_input.emit(outside)
 	if not prompt.is_open():
 		push_error("a tap outside must not close the required name step")
@@ -3028,7 +3083,7 @@ func _name_step_checks() -> int:
 		push_error("with the keyboard up the name step's card shrinks and stays in view (screen %s, lobby y %s, card %s -> %s, top %s, buttons end %s)" % [screen, lobby.position.y, tall, prompt._card.size.y, card_top, buttons_bottom])
 		failures += 1
 	lobby.keyboard_override = -1.0
-	await create_timer(0.2).timeout
+	await create_timer(0.5).timeout
 	if absf(prompt._card.size.y - tall) > 1.0 or absf(lobby.position.y) > 0.5:
 		push_error("the name step returns to its size when the keyboard goes down")
 		failures += 1
@@ -3060,12 +3115,20 @@ func _name_step_checks() -> int:
 	events.clear()
 	prompt._edit.text = "Tal M"
 	prompt._edit.text_changed.emit("Tal M")
+	# A tap: down, then up.
+	outside.pressed = true
+	prompt.gui_input.emit(outside)
+	outside.pressed = false
 	prompt.gui_input.emit(outside)
 	if not prompt.is_open() or events != []:
 		push_error("a tap outside keeps a typed name, got %s" % [events])
 		failures += 1
 	prompt._edit.text = "Tal"
 	prompt._edit.text_changed.emit("Tal")
+	# A tap: down, then up.
+	outside.pressed = true
+	prompt.gui_input.emit(outside)
+	outside.pressed = false
 	prompt.gui_input.emit(outside)
 	if prompt.is_open() or events != ["cancelled"]:
 		push_error("a tap outside cancels a change of name, got %s" % [events])

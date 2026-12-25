@@ -211,12 +211,16 @@ public:
 
 @end
 
+void register_haptics();
+void unregister_haptics();
+
 static BBPhotoPicker *singleton = nullptr;
 
 static void initialize_module(ModuleInitializationLevel level) {
 	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	register_haptics();
 	GDREGISTER_CLASS(BBPhotoPicker);
 	singleton = memnew(BBPhotoPicker);
 	Engine::get_singleton()->register_singleton("BBPhotoPicker", singleton);
@@ -226,6 +230,7 @@ static void uninitialize_module(ModuleInitializationLevel level) {
 	if (level != MODULE_INITIALIZATION_LEVEL_SCENE || singleton == nullptr) {
 		return;
 	}
+	unregister_haptics();
 	Engine::get_singleton()->unregister_singleton("BBPhotoPicker");
 	memdelete(singleton);
 	singleton = nullptr;

@@ -96,6 +96,9 @@ var display_name: String = ""
 var named: bool = false
 ## True while the current match is the tutorial (coach overlay on).
 var tutorial_mode: bool = false
+## True while the current match is a game against bots (play_bots), so Play
+## again can start the same kind of game; bot_count holds its size.
+var bots_game: bool = false
 ## Sign-in provider used last ("apple", "google" or "" for the device id),
 ## persisted so the next launch tries it first when a token is available.
 var provider: String = ""
@@ -463,7 +466,8 @@ func play_bots(count: int) -> bool:
 	# WHY the server's count: a server older than botCount seats two bots.
 	bot_count = clampi(int(data.get("botCount", DEFAULT_BOTS)), MIN_BOTS, MAX_BOTS)
 	save_settings()
-	return await _join_match(String(data.get("matchId", "")))
+	bots_game = await _join_match(String(data.get("matchId", "")))
+	return bots_game
 
 
 ## Start a solo tutorial game against two slow bots with no timer.
@@ -615,6 +619,7 @@ func leave_match() -> void:
 	last_view = {}
 	last_earnings = {}
 	tutorial_mode = false
+	bots_game = false
 	_set_room_deck({})
 	match_left.emit()
 

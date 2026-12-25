@@ -85,6 +85,20 @@ var view: Dictionary = {}
 var _my_seat: int = -1
 ## Set by Play again: the next view starts a game, not a capital change.
 var _reset_capital_on_view := false
+## Play again, step by step: NONE while a game (or its result) is up,
+## JOINING while the next game is asked for, LOBBY once seated in it and
+## waiting for its first view.
+enum NextGame { NONE, JOINING, LOBBY }
+var _next_game := NextGame.NONE
+## The next game is against bots: it starts at once, with nobody to wait for.
+var _next_is_bots := false
+var _wait_overlay: ColorRect
+var _wait_panel: Control
+var _wait_title: Label
+var _wait_label: Label
+var _wait_buttons: Control
+var _wait_start: Button
+var _wait_tween: Tween
 var _step_seconds: float = 30.0
 ## Design points to px for this screen.
 var _s: float = 1.85
@@ -204,6 +218,7 @@ func _ready() -> void:
 	if Net.tutorial_mode:
 		enable_coach()
 	Net.view_updated.connect(_on_view)
+	Net.lobby_updated.connect(_on_next_lobby)
 	Net.events_received.connect(_on_events)
 	Net.server_error.connect(_on_error)
 	Net.connection_failed.connect(_on_connection_failed)
@@ -636,6 +651,91 @@ func _build_result_panel() -> void:
 	_earnings_report.play_again.connect(_on_play_again)
 	_earnings_report.leave.connect(_on_leave)
 	center.add_child(_earnings_report)
+	_build_wait_panel()
+
+
+## What stands on the table between Play again and the next game's first view.
+## WHY: a quick play waits up to 20 seconds for players, and the finished
+## game's table alone looked frozen.
+func _build_wait_panel() -> void:
+	_wait_overlay = ColorRect.new()
+	# The result's own shade, so the swap from it does not flicker.
+	_wait_overlay.color = _result_backdrop.color
+	_wait_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_wait_overlay.visible = false
+	add_child(_wait_overlay)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_wait_overlay.add_child(center)
+	var deed := UiTheme.panel(UiTheme.VIOLET, "Next game")
+	_wait_panel = deed["panel"]
+	_wait_panel.custom_minimum_size = Vector2(minf(get_viewport_rect().size.x - _px(48), _px(300)), 0)
+	_wait_title = deed["title"]
+	center.add_child(_wait_panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", _px(14))
+	deed["body"].add_child(box)
+	_wait_label = UiTheme.body("", _px(UiTheme.TYPE_BODY))
+	_wait_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_wait_label)
+	_wait_buttons = HBoxContainer.new()
+	_wait_buttons.add_theme_constant_override("separation", _px(8))
+	box.add_child(_wait_buttons)
+	_wait_start = _make_button(_wait_buttons, "Start with bots", _on_wait_start, "primary")
+	_wait_start.visible = true
+	var leave := _make_button(_wait_buttons, "Leave", _on_leave, "ghost")
+	leave.visible = true
+	leave.size_flags_horizontal = Control.SIZE_FILL
+
+
+func _show_wait() -> void:
+	_next_game = NextGame.JOINING
+	_wait_title.text = "Next game" if _next_is_bots else "Finding players"
+	_wait_label.text = "Starting a game against %d bots…" % Net.bot_count if _next_is_bots else "Finding a game…"
+	# WHY only once seated (_on_next_lobby): leaving while the join is on
+	# its way would seat the player in a game they walked away from.
+	_wait_buttons.visible = false
+	_wait_start.disabled = false
+	if _wait_tween != null:
+		_wait_tween.kill()
+	_wait_overlay.visible = true
+	_wait_overlay.modulate.a = 1.0
+	_wait_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	# A bot game is usually up within the pause, so its panel never flashes by.
+	_wait_panel.modulate.a = 0.0
+	_wait_tween = create_tween()
+	_wait_tween.tween_interval(0.35 if _next_is_bots else 0.0)
+	_wait_tween.tween_property(_wait_panel, "modulate:a", 1.0, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+## The next game is here: its get-ready shade fades in as this one goes.
+func _end_wait() -> void:
+	if _next_game == NextGame.NONE:
+		return
+	_next_game = NextGame.NONE
+	_wait_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wait_buttons.visible = false
+	_wait_tween.kill()
+	_wait_tween = create_tween()
+	_wait_tween.tween_property(_wait_overlay, "modulate:a", 0.0, 0.18)
+	_wait_tween.tween_callback(func() -> void: _wait_overlay.visible = false)
+
+
+## The lobby of the next game counts down here as it does on the home screen.
+func _on_next_lobby(lobby: Dictionary) -> void:
+	if _next_game != NextGame.LOBBY or _next_is_bots:
+		return
+	var text := "%d of %d players" % [lobby.get("seats", []).size(), int(lobby.get("maxSeats", 0))]
+	var starts := float(lobby.get("startsAt", 0))
+	if starts > 0:
+		var secs := maxi(0, int((starts - Time.get_unix_time_from_system() * 1000.0) / 1000.0))
+		text += "\nStarting in %ds.\nEmpty seats become bots." % secs
+	_wait_label.text = text
+
+
+func _on_wait_start() -> void:
+	_wait_start.disabled = true
+	Net.send_start_now()
 
 
 ## True when the server sent a receipt for the game that just ended.
@@ -1073,13 +1173,21 @@ func _on_seat_menu(id: int) -> void:
 func _on_reconnecting(_attempt: int) -> void:
 	# WHY the match check: a reconnect with no match to rejoin is the
 	# lobby's quiet one (tests open a table on views made up offline).
-	if view.get("phase") == "ended" or Net.match_id.is_empty():
+	if _is_over() or Net.match_id.is_empty():
 		return
 	_show_reconnect("Connection lost. Reconnecting", false)
 
 
+## The game is over and the player is not seated in the next one yet, so a
+## dropped connection has nothing to rejoin.
+func _is_over() -> bool:
+	return view.get("phase") == "ended" and _next_game != NextGame.LOBBY
+
+
 func _on_reconnected() -> void:
-	if Net.match_id.is_empty() and view.get("phase") != "ended":
+	# A "Start with bots" sent into the dropped connection never arrived.
+	_wait_start.disabled = false
+	if Net.match_id.is_empty() and not _is_over():
 		_show_reconnect("Could not rejoin this game.", true)
 	else:
 		_reconnect_overlay.visible = false
@@ -1088,7 +1196,7 @@ func _on_reconnected() -> void:
 func _on_connection_failed(_reason: String) -> void:
 	# WHY: a failure while a reconnect runs is that reconnect's business;
 	# in a game it keeps trying until the network is back.
-	if Net.is_reconnecting() or view.get("phase") == "ended":
+	if Net.is_reconnecting() or _is_over():
 		return
 	_show_reconnect("Could not reach the server.", true)
 
@@ -1267,6 +1375,10 @@ func _on_play_again() -> void:
 	if _leaving:
 		return
 	_leaving = true
+	# WHY read first: leaving the match forgets what kind of game it was.
+	_next_is_bots = Net.bots_game
+	_result_backdrop.visible = false
+	_show_wait()
 	await Net.leave_match()
 	_leaving = false
 	# WHY: the next game reuses this scene; a tutorial coach left attached
@@ -1278,7 +1390,6 @@ func _on_play_again() -> void:
 	_turns_announced = 0
 	# A new game starts with the usual two-line prompt again.
 	_prompt.custom_minimum_size.y = maxf(_px(38), _prompt_height(2))
-	_result_backdrop.visible = false
 	_close_report()
 	# The new game's capital is not a change to pop. WHY on the next view
 	# too: a re-render of the old view meanwhile (a resize) would remember
@@ -1286,9 +1397,17 @@ func _on_play_again() -> void:
 	_reset_capital_on_view = true
 	for sv in _seat_views:
 		sv.reset_capital()
-	var ok: bool = await Net.quick_play()
+	# The same kind of game again: a quick play would make a bot game wait
+	# for players and then seat two bots, whatever the player had picked.
+	var ok: bool = await Net.play_bots(Net.bot_count) if _next_is_bots else await Net.quick_play()
 	if not ok:
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
+		return
+	# Its first view may be here already.
+	if _next_game == NextGame.JOINING:
+		_next_game = NextGame.LOBBY
+		_wait_start.visible = not _next_is_bots
+		_wait_buttons.visible = true
 
 
 func _set_buttons_enabled(enabled: bool) -> void:
@@ -1312,6 +1431,9 @@ func _on_events(_seq: int, events: Array) -> void:
 
 
 func _on_view(v: Dictionary) -> void:
+	# A last view of the finished game does not start the next one.
+	if v.get("phase") != "ended":
+		_end_wait()
 	if _reset_capital_on_view:
 		_reset_capital_on_view = false
 		for sv in _seat_views:
@@ -2031,7 +2153,8 @@ func _hinted(text: String) -> String:
 
 func _render_result(seats: Array) -> void:
 	var result = view.get("result")
-	_result_backdrop.visible = result != null
+	# Not over the wait for the next game (a resize renders the old view).
+	_result_backdrop.visible = result != null and _next_game == NextGame.NONE
 	if result == null:
 		if _report_open:
 			_close_report()

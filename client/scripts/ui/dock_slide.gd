@@ -61,11 +61,20 @@ static func attach(tabs: HBoxContainer, p_s: float) -> DockSlide:
 	d._lens = ColorRect.new()
 	d._lens.material = d._glass
 	d._lens.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	d._lens.visible = false
 	over.add_child(d._lens)
+	d._warm()
 	d.set_process(false)
 	d.visibility_changed.connect(d._drop)
 	return d
+
+
+## Draws the glass once, unseen, as the bar first shows. WHY: the phone builds
+## a shader at its first draw, and the first touch had no glass while it did.
+func _warm() -> void:
+	_glass.set_shader_parameter("shown", 0.0)
+	_lens.size = Vector2.ONE * 8.0
+	_lens.draw.connect(func() -> void:
+		get_tree().process_frame.connect(_place, CONNECT_ONE_SHOT), CONNECT_ONE_SHOT)
 
 
 func _gui_input(event: InputEvent) -> void:

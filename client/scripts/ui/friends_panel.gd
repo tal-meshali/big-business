@@ -197,7 +197,7 @@ func _friend_row(f: Dictionary) -> HBoxContainer:
 	var dot := Label.new()
 	# Full or hollow, so it does not hang on the colour alone.
 	dot.text = "●" if bool(f.get("online", false)) else "○"
-	dot.add_theme_font_size_override("font_size", UiTheme.dp(18))
+	dot.add_theme_font_size_override("font_size", UiTheme.dp(13))
 	dot.add_theme_color_override("font_color", ONLINE if bool(f.get("online", false)) else OFFLINE)
 	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(dot)

@@ -17,7 +17,6 @@ signal closed
 ## Px per design point for the sheet (same as the quests sheet).
 const K := 1.35
 const ROW_HEIGHT := 56.0
-const CREAM := Color("#FFF6DE")
 ## Shown on the locked page so a player sees what they would make.
 const SAMPLE := {"name": "Rocket Mail", "color": "teal", "logo": "rocket", "picture": null}
 const PICTURE_STATUS := {
@@ -65,12 +64,13 @@ var _picker: PicturePicker
 
 
 func _init() -> void:
-	add_theme_stylebox_override("panel", UiTheme.royal_sheet_style(K))
+	add_theme_stylebox_override("panel", UiTheme.paper_sheet_style(K))
+	UiTheme.add_grabber(self, Color(UiTheme.OUTLINE, 0.25))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(column)
-	var title := UiTheme.outlined("Your companies", 34, UiTheme.GOLD)
+	var title := UiTheme.label("Your companies", 34, UiTheme.OUTLINE, true)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
 
@@ -88,7 +88,7 @@ func _init() -> void:
 	_build_studio(pages)
 	_build_crop(pages)
 
-	_status = _text("", 19, UiTheme.LILAC)
+	_status = _text("", 19, UiTheme.INK_SOFT)
 	column.add_child(_status)
 	var close := UiTheme.button("Close", 22, ROW_HEIGHT, "ghost")
 	close.pressed.connect(_close)
@@ -122,9 +122,9 @@ func _build_locked(parent: Control) -> void:
 	words.alignment = BoxContainer.ALIGNMENT_CENTER
 	words.add_theme_constant_override("separation", 8)
 	row.add_child(words)
-	words.add_child(UiTheme.outlined("Found your own companies", 24))
-	words.add_child(_text("Give any of the six companies your own name, colour and logo. Everyone in the private rooms you host plays with them.", 19, CREAM))
-	words.add_child(_text("Share counts and rules never change.", 17, UiTheme.LILAC))
+	words.add_child(UiTheme.label("Found your own companies", 24, UiTheme.OUTLINE, true))
+	words.add_child(_text("Give any of the six companies your own name, colour and logo. Everyone in the private rooms you host plays with them.", 19, UiTheme.OUTLINE))
+	words.add_child(_text("Share counts and rules never change.", 17, UiTheme.INK_SOFT))
 	_buy_button = UiTheme.button("Unlock Founder", 24, 64, "primary")
 	_buy_button.pressed.connect(_on_buy)
 	_locked_box.add_child(_buy_button)
@@ -145,14 +145,14 @@ func _build_studio(parent: Control) -> void:
 	_use_toggle.custom_minimum_size = Vector2(0, ROW_HEIGHT)
 	# Flat: a switch on the plate, not a second violet button.
 	_use_toggle.flat = true
-	# Gold when on, so the switch reads at a glance on the night plate.
+	# Gold when on, so the switch reads at a glance on the plate.
 	_use_toggle.add_theme_color_override("icon_pressed_color", UiTheme.GOLD)
 	_use_toggle.add_theme_color_override("icon_hover_pressed_color", UiTheme.GOLD)
 	_use_toggle.add_theme_font_size_override("font_size", 20)
-	_use_toggle.add_theme_color_override("font_color", CREAM)
-	_use_toggle.add_theme_color_override("font_pressed_color", CREAM)
-	_use_toggle.add_theme_color_override("font_hover_color", CREAM)
-	_use_toggle.add_theme_color_override("font_hover_pressed_color", CREAM)
+	_use_toggle.add_theme_color_override("font_color", UiTheme.OUTLINE)
+	_use_toggle.add_theme_color_override("font_pressed_color", UiTheme.OUTLINE)
+	_use_toggle.add_theme_color_override("font_hover_color", UiTheme.OUTLINE)
+	_use_toggle.add_theme_color_override("font_hover_pressed_color", UiTheme.OUTLINE)
 	_use_toggle.toggled.connect(_on_use_toggled)
 	use_plate.add_child(_use_toggle)
 
@@ -172,7 +172,7 @@ func _build_studio(parent: Control) -> void:
 		mini.card_pressed.connect(func(_id: int) -> void: select_company(index))
 		holder.add_child(mini)
 		_minis.append(mini)
-	var hint := _text("Tap a share, then change its name, colour and logo below.", 17, UiTheme.LILAC)
+	var hint := _text("Tap a share, then change its name, colour and logo below.", 17, UiTheme.INK_SOFT)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_studio_box.add_child(hint)
 
@@ -197,25 +197,16 @@ func _build_studio(parent: Control) -> void:
 	top.add_child(right)
 	right.add_child(_heading("Company name"))
 	_name_edit = LineEdit.new()
+	SlotBox.attach(_name_edit)
 	_name_edit.max_length = Companies.NAME_MAX
 	_name_edit.placeholder_text = "Type a name"
 	_name_edit.custom_minimum_size = Vector2(0, ROW_HEIGHT)
 	_name_edit.add_theme_font_size_override("font_size", 22)
-	# WHY a lilac rim: the theme's well rim is lost on the night plate, and
-	# players did not see that the name is a field they can type in.
-	var rim := StyleBoxFlat.new()
-	rim.bg_color = UiTheme.WELL
-	rim.border_color = UiTheme.LILAC
-	rim.set_border_width_all(3)
-	rim.set_corner_radius_all(12)
-	rim.content_margin_left = 16
-	rim.content_margin_right = 16
-	_name_edit.add_theme_stylebox_override("normal", rim)
 	# The x empties the field in one tap.
 	_name_edit.clear_button_enabled = true
 	_name_edit.text_changed.connect(_on_name_typed)
 	right.add_child(_name_edit)
-	_share_note = _text("", 17, UiTheme.LILAC)
+	_share_note = _text("", 17, UiTheme.INK_SOFT)
 	right.add_child(_share_note)
 
 	stack.add_child(_heading("Colour"))
@@ -247,13 +238,13 @@ func _build_studio(parent: Control) -> void:
 	_picture_tile.logo = ""
 	_picture_tile.pressed.connect(_on_picture_tile)
 	logos.add_child(_picture_tile)
-	_picture_note = _text("", 17, UiTheme.LILAC)
+	_picture_note = _text("", 17, UiTheme.INK_SOFT)
 	stack.add_child(_picture_note)
 	_age_box = VBoxContainer.new()
 	_age_box.add_theme_constant_override("separation", 8)
 	_age_box.visible = false
 	stack.add_child(_age_box)
-	_age_box.add_child(_text("How old are you?", 20, CREAM))
+	_age_box.add_child(_text("How old are you?", 20, UiTheme.OUTLINE))
 	var ages := HBoxContainer.new()
 	ages.add_theme_constant_override("separation", 8)
 	_age_box.add_child(ages)
@@ -263,7 +254,7 @@ func _build_studio(parent: Control) -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func() -> void: _on_age(bracket))
 		ages.add_child(b)
-	_editor_note = _text("", 18, UiTheme.GOLD_PALE)
+	_editor_note = _text("", 18, UiTheme.AMBER_INK)
 	stack.add_child(_editor_note)
 
 	var buttons := HBoxContainer.new()
@@ -283,7 +274,7 @@ func _build_crop(parent: Control) -> void:
 	_crop_box.add_theme_constant_override("separation", 12)
 	_crop_box.visible = false
 	parent.add_child(_crop_box)
-	_crop_box.add_child(_text("Drag the share to move your picture; use the slider to zoom.", 19, CREAM))
+	_crop_box.add_child(_text("Drag the share to move your picture; use the slider to zoom.", 19, UiTheme.OUTLINE))
 	var center := CenterContainer.new()
 	center.custom_minimum_size = Vector2(0, CardView.H * 2 + 16)
 	_crop_box.add_child(center)
@@ -313,7 +304,7 @@ func _build_crop(parent: Control) -> void:
 	_crop_save.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_crop_save.pressed.connect(_on_upload)
 	buttons.add_child(_crop_save)
-	_crop_box.add_child(_text("Only use a picture you made or may use. Pictures are checked before other players see them.", 17, UiTheme.LILAC))
+	_crop_box.add_child(_text("Only use a picture you made or may use. Pictures are checked before other players see them.", 17, UiTheme.INK_SOFT))
 
 
 func _plate() -> PanelContainer:
@@ -333,15 +324,16 @@ func _text(text: String, px: int, color: Color) -> Label:
 
 
 func _heading(text: String) -> Label:
-	return UiTheme.outlined(text, 20)
+	return UiTheme.label(text, 20, UiTheme.OUTLINE, true)
 
 
 # ---- State --------------------------------------------------------------------
 
 ## Shows the panel and loads the player's companies.
 func open() -> void:
-	visible = true
-	drafts = {}
+	SheetMotion.open(self)
+	# WHY the drafts stay: a slip of the finger closes the sheet, and must
+	# not cost the names and colours that were not saved yet.
 	close_crop()
 	await refresh()
 
@@ -749,18 +741,13 @@ func _on_upload() -> void:
 
 
 func _close() -> void:
-	close_crop()
-	visible = false
-	closed.emit()
+	SheetMotion.close(self, func() -> void:
+		close_crop()
+		closed.emit())
 
 
-## The phone's back gesture closes the crop first, then the sheet.
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_visible_in_tree():
-		if _crop_box.visible:
-			close_crop()
-		else:
-			_close()
+func is_cropping() -> bool:
+	return _crop_box.visible
 
 
 # ---- Pickers ------------------------------------------------------------------
@@ -784,7 +771,7 @@ class Swatch extends BaseButton:
 			draw_circle(c, r + 6.0, UiTheme.GOLD)
 		draw_circle(c, r + 2.5, UiTheme.OUTLINE)
 		var col: Color = Companies.PALETTE.get(color_id, Color.WHITE)
-		draw_circle(c, r, col if not taken else col.lerp(UiTheme.NIGHT, 0.55))
+		draw_circle(c, r, col if not taken else col.lerp(UiTheme.PLATE, 0.6))
 		# A soft highlight, like the glossy buttons.
 		draw_circle(c - Vector2(r * 0.3, r * 0.35), r * 0.28, Color(1, 1, 1, 0.22 if not taken else 0.08))
 		if taken:
@@ -811,7 +798,7 @@ class LogoTile extends BaseButton:
 	func _draw() -> void:
 		var r := Rect2(Vector2(3, 3), size - Vector2(6, 6))
 		var box := StyleBoxFlat.new()
-		box.bg_color = Companies.CARD_FACE if not taken else Companies.CARD_FACE.lerp(UiTheme.NIGHT, 0.6)
+		box.bg_color = Companies.CARD_FACE if not taken else UiTheme.PLATE_EDGE
 		box.set_corner_radius_all(14)
 		box.set_border_width_all(5 if chosen else 2)
 		box.border_color = UiTheme.GOLD if chosen else UiTheme.OUTLINE

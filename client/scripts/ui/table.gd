@@ -502,10 +502,10 @@ func _build_top_bar() -> void:
 	brand.tilt = 0.0
 	brand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_top_left.add_child(brand)
-	# The step timer in a dark pill, like the streak in the lobby's HUD; it
+	# The step timer in a cream pill, like the plates round the table; it
 	# turns red and ticks while your own step runs out.
 	_timer_pill = PanelContainer.new()
-	var pill := UiTheme.ink_box(UiTheme.NIGHT, _px(15), maxi(2, _px(1.5)))
+	var pill := UiTheme.ink_box(UiTheme.CREAM, _px(15), maxi(2, _px(1.5)))
 	pill.content_margin_left = _px(9)
 	pill.content_margin_right = _px(9)
 	pill.content_margin_top = _px(3)
@@ -515,7 +515,7 @@ func _build_top_bar() -> void:
 	_timer_pill.visible = false
 	_timer_pill.resized.connect(func() -> void: _timer_pill.pivot_offset = _timer_pill.size / 2.0)
 	top.add_child(_timer_pill)
-	_timer_label = UiTheme.title("", _px(15), UiTheme.GOLD)
+	_timer_label = UiTheme.label("", _px(15), UiTheme.OUTLINE, true)
 	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_timer_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	# WHY: wide enough for two digits, so the pill does not twitch at 9s.
@@ -632,10 +632,10 @@ func _build_result_panel() -> void:
 	_result_rows.add_theme_constant_override("separation", _px(6))
 	result_box.add_child(_result_rows)
 	# Who collected what, company by company, in the quieter second voice.
-	_result_label = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_result_label = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	result_box.add_child(_result_label)
 	# Why there is no earnings report: said once, plainly (see _render_result).
-	_result_away = UiTheme.body("You were away, so a bot finished this game for you. It paid no XP.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT)
+	_result_away = UiTheme.body("You were away, so a bot finished this game for you. It paid no XP.", _px(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
 	_result_away.visible = false
 	result_box.add_child(_result_away)
 	var result_buttons := HBoxContainer.new()
@@ -884,7 +884,7 @@ func _layout() -> void:
 
 
 ## The countdown before the first turn: a gold 3-2-1 over rays, who starts,
-## then the seat order on a royal card. The shade covers the whole screen,
+## then the seat order on a cream card. The shade covers the whole screen,
 ## home indicator included; the top bar is lifted above it while it
 ## shows so Forfeit stays in reach.
 func _build_get_ready() -> void:
@@ -918,7 +918,7 @@ func _build_get_ready() -> void:
 	var card := PanelContainer.new()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
-	style.bg_color = UiTheme.ROYAL
+	style.bg_color = UiTheme.CREAM
 	style.border_color = UiTheme.OUTLINE
 	style.set_border_width_all(_px(2))
 	style.border_width_bottom = _px(5)
@@ -936,12 +936,12 @@ func _build_get_ready() -> void:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation", _px(6))
 	card.add_child(box)
-	var order_title := UiTheme.label("TURN ORDER", _px(11), UiTheme.LILAC, true)
+	var order_title := UiTheme.label("TURN ORDER", _px(11), UiTheme.INK_SOFT, true)
 	box.add_child(order_title)
-	_ready_seats = UiTheme.label("", _px(16), UiTheme.CREAM)
+	_ready_seats = UiTheme.label("", _px(16), UiTheme.OUTLINE)
 	_ready_seats.add_theme_constant_override("line_spacing", _px(2))
 	box.add_child(_ready_seats)
-	var tip := UiTheme.label("Collect shares, hold the most of a company, and cash in on dividend day.", _px(12), UiTheme.LILAC)
+	var tip := UiTheme.label("Collect shares, hold the most of a company, and cash in on dividend day.", _px(12), UiTheme.INK_SOFT)
 	tip.add_theme_font_override("font", UiTheme.body_font())
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.custom_minimum_size = Vector2(_px(244), 0)
@@ -961,6 +961,8 @@ func _build_forfeit_confirm() -> void:
 	var deed := UiTheme.panel(UiTheme.BADGE, "Forfeit this game?")
 	deed["panel"].custom_minimum_size = Vector2(minf(get_viewport_rect().size.x - _px(48), _px(300)), 0)
 	center.add_child(deed["panel"])
+	SheetMotion.attach(_forfeit_overlay, center, Callable(), null, deed["panel"])
+	UiTheme.add_grabber(deed["band"])
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", _px(14))
 	deed["body"].add_child(box)
@@ -970,7 +972,7 @@ func _build_forfeit_confirm() -> void:
 	buttons.add_theme_constant_override("separation", _px(8))
 	box.add_child(buttons)
 	_make_button(buttons, "Forfeit", _on_forfeit_confirmed, "danger").visible = true
-	_make_button(buttons, "Keep playing", func() -> void: _forfeit_overlay.visible = false, "primary").visible = true
+	_make_button(buttons, "Keep playing", func() -> void: SheetMotion.close(_forfeit_overlay), "primary").visible = true
 
 
 ## The pill for one-off messages, centred in the gap between the top bar
@@ -984,8 +986,8 @@ func _build_notice() -> void:
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(holder)
 	_notice = PanelContainer.new()
-	_notice.theme = UiTheme.night_theme()
-	var toast := UiTheme.ink_box(Color(UiTheme.OUTLINE, 0.94), _px(14), maxi(2, _px(1.5)))
+	_notice.theme = UiTheme.paper_theme()
+	var toast := UiTheme.ink_box(UiTheme.CREAM, _px(14), maxi(2, _px(1.5)))
 	toast.content_margin_left = _px(14)
 	toast.content_margin_right = _px(14)
 	toast.content_margin_top = _px(3)
@@ -1047,7 +1049,7 @@ func _build_social_layer() -> void:
 	_emote_bar.offset_left = _px(10)
 	_emote_bar.offset_right = -_px(10)
 	_emote_bar.visible = false
-	var bar_style := UiTheme.ink_box(UiTheme.ROYAL, _px(14), maxi(2, _px(1.5)))
+	var bar_style := UiTheme.ink_box(UiTheme.CREAM, _px(14), maxi(2, _px(1.5)))
 	bar_style.border_width_bottom = maxi(2, _px(1.5)) + _px(3)
 	bar_style.set_content_margin_all(_px(8))
 	bar_style.content_margin_bottom = _px(11)
@@ -1085,6 +1087,15 @@ func _build_social_layer() -> void:
 	# Its look and touch-sized rows come from the theme (PopupMenu).
 	_seat_menu = PopupMenu.new()
 	_seat_menu.transparent_bg = true
+	# Seat plates abbreviate names at crowded tables. Read-only headings
+	# show the full identity and balance without adding a tappable action.
+	_seat_menu.theme = Theme.new()
+	_seat_menu.theme.set_color("font_disabled_color", "PopupMenu", UiTheme.INK_SOFT)
+	_seat_menu.add_item("", 3)
+	_seat_menu.set_item_disabled(0, true)
+	_seat_menu.set_item_auto_translate_mode(0, Node.AUTO_TRANSLATE_MODE_DISABLED)
+	_seat_menu.add_item("", 4)
+	_seat_menu.set_item_disabled(1, true)
 	_seat_menu.add_item("Mute", 0)
 	_seat_menu.add_item("Report", 1)
 	_seat_menu.add_item("Block", 2)
@@ -1179,15 +1190,22 @@ func _on_seat_pressed(seat_idx: int, at: Vector2) -> void:
 	_seat_menu_target = seat_idx
 	var uid := String(seats[seat_idx].get("id", ""))
 	var blocked: bool = Net.is_blocked(uid)
-	_seat_menu.set_item_text(0, "Unmute" if Net.muted.has(uid) else "Mute")
-	_seat_menu.set_item_disabled(0, blocked)
-	_seat_menu.set_item_text(2, "Blocked" if blocked else "Block")
-	_seat_menu.set_item_disabled(2, blocked)
+	var bronze := int(seats[seat_idx].get("bronze", 0))
+	var gold := int(seats[seat_idx].get("gold", 0))
+	_seat_menu.set_item_text(0, _seat_name(seat_idx))
+	_seat_menu.set_item_text(1, "%d capital" % (bronze + 3 * gold))
+	var mute_idx := _seat_menu.get_item_index(0)
+	var block_idx := _seat_menu.get_item_index(2)
+	_seat_menu.set_item_text(mute_idx, "Unmute" if Net.muted.has(uid) else "Mute")
+	_seat_menu.set_item_disabled(mute_idx, blocked)
+	_seat_menu.set_item_text(block_idx, "Blocked" if blocked else "Block")
+	_seat_menu.set_item_disabled(block_idx, blocked)
 	_seat_menu.reset_size()
-	# Keep the whole menu on screen for the seats on the right edge.
+	# Popup adds the shadow to the window size. Clamp the final bounds
+	# before the first frame, including for seats near the right edge.
+	_seat_menu.popup()
 	var room := get_viewport_rect().size - Vector2(_seat_menu.size) - Vector2.ONE * _px(8)
 	_seat_menu.position = Vector2i(at.clamp(Vector2.ONE * _px(8), room.max(Vector2.ONE * _px(8))))
-	_seat_menu.popup()
 
 
 func _on_seat_menu(id: int) -> void:
@@ -1262,7 +1280,6 @@ func _show_reconnect(text: String, dead: bool) -> void:
 	# goes through the forfeit question, as from the top bar.
 	_reconnect_leave.text = "Leave game" if _can_forfeit() and not dead else "Back to lobby"
 	_reconnect_leave.theme_type_variation = "PrimaryButton" if dead else "GhostButton"
-	_reconnect_leave.add_theme_constant_override("outline_size", maxi(4, int(round(_px(15) * 0.3))) if dead else 0)
 	_reconnect_leave.size_flags_horizontal = Control.SIZE_FILL if dead else Control.SIZE_SHRINK_CENTER
 	_reconnect_leave.add_theme_font_size_override("font_size", _px(15) if dead else _px(13))
 
@@ -1281,7 +1298,7 @@ func _step_reconnect_dots() -> void:
 func _on_reconnect_leave() -> void:
 	if _can_forfeit() and not _reconnect_dead:
 		move_child(_forfeit_overlay, -1)
-		_forfeit_overlay.visible = true
+		SheetMotion.open(_forfeit_overlay)
 	else:
 		_on_leave()
 
@@ -1395,7 +1412,7 @@ func _can_forfeit() -> bool:
 
 func _on_leave_pressed() -> void:
 	if _can_forfeit():
-		_forfeit_overlay.visible = true
+		SheetMotion.open(_forfeit_overlay)
 	else:
 		_on_leave()
 
@@ -1618,8 +1635,8 @@ func _update_urgency(remaining: int) -> void:
 	if urgent != _was_urgent:
 		_was_urgent = urgent
 		var pill: StyleBoxFlat = _timer_pill.get_theme_stylebox("panel")
-		pill.bg_color = UiTheme.BADGE if urgent else UiTheme.NIGHT
-		_timer_label.add_theme_color_override("font_color", Color.WHITE if urgent else UiTheme.GOLD)
+		pill.bg_color = UiTheme.BADGE if urgent else UiTheme.CREAM
+		_timer_label.add_theme_color_override("font_color", Color.WHITE if urgent else UiTheme.OUTLINE)
 	# On your own turn the pill wears a gold rim: with no turn words in the
 	# top bar, this is its sign that the move is yours.
 	var mine := _is_my_turn()
@@ -1708,7 +1725,6 @@ func _render() -> void:
 	_leave_button.text = "Forfeit" if _can_forfeit() else "Leave"
 	# Red only while the button costs you the game; a plain Leave is quiet.
 	_leave_button.theme_type_variation = "DangerButton" if _can_forfeit() else "GhostButton"
-	_leave_button.add_theme_constant_override("outline_size", maxi(4, int(round(_px(13) * 0.3))) if _can_forfeit() else 0)
 	if not _can_forfeit():
 		_forfeit_overlay.visible = false
 
@@ -2128,10 +2144,13 @@ func _hide_peek() -> void:
 func _update_prompt() -> void:
 	var phase := String(view.get("phase", ""))
 	var mine := _is_my_turn()
-	_draw_button.visible = false
-	_keep_button.visible = false
-	_sell_button.visible = false
-	_cancel_button.visible = false
+	# WHY set once, not hidden and shown again: hiding a button drops the
+	# finger on it, so a view arriving during a press would lose the tap.
+	var choosing := mine and phase != "take" and phase != "ended" and _selected_card >= 0
+	_draw_button.visible = mine and phase == "take"
+	_keep_button.visible = choosing
+	_sell_button.visible = choosing
+	_cancel_button.visible = choosing
 	_set_buttons_enabled(true)
 	_board.glow = {}
 	if phase == "ended":
@@ -2152,14 +2171,18 @@ func _update_prompt() -> void:
 	if phase == "take":
 		var cost = view.get("drawCost")
 		var market_empty: bool = view.get("market", []).is_empty()
-		if market_empty:
-			_prompt.text = _hinted("Tap the supply to draw a share. The Market is empty, so it costs nothing.")
-		elif cost == null:
-			_prompt.text = _hinted("Not enough capital to draw. Take a share from the Market.")
+		var free := cost != null and int(cost) == 0
+		_draw_button.text = "Draw for free" if free else ("Draw for %d capital" % int(cost) if cost != null else "Draw from supply")
+		if _restriction.get("take", "") == "market_coins":
+			_prompt.text = _restriction["hint"]
+		elif not _legal("take_supply"):
+			_prompt.text = "Not enough capital to draw. Tap a Market share to take it and its coins."
+		elif market_empty:
+			_prompt.text = _hinted("The Market is empty. Tap the supply to draw for free.")
+		elif free:
+			_prompt.text = "Draw for free or tap a Market share to take it and its coins."
 		else:
-			var cost_text := "free" if int(cost) == 0 else "%d capital onto the Market" % int(cost)
-			_prompt.text = _hinted("Draw from the supply (%s), or tap a Market share to take it with its coins." % cost_text)
-		_draw_button.visible = true
+			_prompt.text = "Pay the Market to draw, or tap a Market share to take it and its coins."
 		_draw_button.disabled = not _allowed("take_supply")
 		if not _draw_button.disabled:
 			_board.glow = {"supply": true}
@@ -2172,10 +2195,12 @@ func _update_prompt() -> void:
 	for cv in _hand_cards:
 		if cv.card_id == _selected_card:
 			company = cv.company
-	_prompt.text = _hinted("%s: keep it in your Portfolio or sell it to the Market?" % Companies.name_of(company))
-	_keep_button.visible = true
-	_sell_button.visible = true
-	_cancel_button.visible = true
+	if _restriction.get("play", "") != "":
+		_prompt.text = _restriction["hint"]
+	elif not _legal("play_market", _selected_card):
+		_prompt.text = "You took %s from the Market. Keep it or pick another share." % Companies.name_of(company)
+	else:
+		_prompt.text = "Keep %s in your Portfolio or sell it to the Market?" % Companies.name_of(company)
 	_keep_button.disabled = not _allowed("play_portfolio", _selected_card)
 	_sell_button.disabled = not _allowed("play_market", _selected_card)
 	var glow := {}

@@ -101,7 +101,7 @@ func show_report(e: Dictionary) -> void:
 		# On the wells' text edge, like every other line on the sheet.
 		var note := MarginContainer.new()
 		note.add_theme_constant_override("margin_left", _px(10))
-		note.add_child(_text("Games with other people pay double.", UiTheme.TYPE_LABEL, UiTheme.TEXT_SOFT))
+		note.add_child(_text("Games with other people pay double.", UiTheme.TYPE_LABEL, UiTheme.INK_SOFT))
 		paid.add_child(note)
 	paid.add_child(_level_plate())
 	var moved := _group()
@@ -255,8 +255,8 @@ func _headline(e: Dictionary) -> Control:
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(col)
-	col.add_child(_text("You won the game" if rank == 1 else "You finished %s" % ordinal(rank), UiTheme.TYPE_HEADING, Color.WHITE, true))
-	col.add_child(_text("%d capital, %d players" % [int(e.get("capital", 0)), int(e.get("seats", 0))], UiTheme.TYPE_LABEL, UiTheme.TEXT_SOFT))
+	col.add_child(_text("You won the game" if rank == 1 else "You finished %s" % ordinal(rank), UiTheme.TYPE_HEADING, UiTheme.OUTLINE, true))
+	col.add_child(_text("%d capital, %d players" % [int(e.get("capital", 0)), int(e.get("seats", 0))], UiTheme.TYPE_LABEL, UiTheme.INK_SOFT))
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", _px(4))
 	pad.add_theme_constant_override("margin_right", _px(4))
@@ -312,23 +312,23 @@ func _lines_well(e: Dictionary) -> Control:
 		var h := _row(9)
 		h.custom_minimum_size.y = _px(34)
 		h.add_child(_icon(String(icons.get(String(line.get("kind", "")), "star")), 20))
-		var what := _text(_line_text(line, e), UiTheme.TYPE_BODY, UiTheme.TEXT)
+		var what := _text(_line_text(line, e), UiTheme.TYPE_BODY, UiTheme.OUTLINE)
 		what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		what.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		h.add_child(what)
-		h.add_child(_text("+%d" % int(line.get("xp", 0)), UiTheme.TYPE_BODY, Color.WHITE, true))
+		h.add_child(_text("+%d" % int(line.get("xp", 0)), UiTheme.TYPE_BODY, UiTheme.OUTLINE, true))
 		col.add_child(h)
 		var rule := ColorRect.new()
-		rule.color = Color(UiTheme.LILAC, 0.16)
+		rule.color = UiTheme.PLATE_EDGE
 		rule.custom_minimum_size = Vector2(0, maxi(2, _px(1)))
 		col.add_child(rule)
 	var total := _row(9)
 	total.custom_minimum_size.y = _px(42)
-	var earned := _text("Earned", UiTheme.TYPE_HEADING, Color.WHITE, true)
+	var earned := _text("Earned", UiTheme.TYPE_HEADING, UiTheme.OUTLINE, true)
 	earned.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	total.add_child(earned)
 	# Gold, as the scores on the standings: this is the number to read.
-	_total = UiTheme.title("", _px(UiTheme.TYPE_TITLE), UiTheme.GOLD)
+	_total = UiTheme.label("", _px(UiTheme.TYPE_TITLE), UiTheme.SCORE, true)
 	_ltr(_total)
 	total.add_child(_total)
 	col.add_child(total)
@@ -355,9 +355,9 @@ func _level_plate() -> Control:
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(names)
-	_level_title = _text("", UiTheme.TYPE_HEADING, Color.WHITE, true)
+	_level_title = _text("", UiTheme.TYPE_HEADING, UiTheme.OUTLINE, true)
 	names.add_child(_level_title)
-	_level_sub = _text("", UiTheme.TYPE_BODY, UiTheme.TEXT)
+	_level_sub = _text("", UiTheme.TYPE_BODY, UiTheme.OUTLINE)
 	names.add_child(_level_sub)
 	var side := VBoxContainer.new()
 	side.add_theme_constant_override("separation", _px(3))
@@ -377,7 +377,7 @@ func _level_plate() -> Control:
 	chip.modulate.a = 0.0
 	_level_chip = chip
 	side.add_child(chip)
-	_level_count = _text("", UiTheme.TYPE_LABEL, UiTheme.TEXT_SOFT)
+	_level_count = _text("", UiTheme.TYPE_LABEL, UiTheme.INK_SOFT)
 	_level_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	side.add_child(_level_count)
 	_bar = UiTheme.meter(UiTheme.MINT, _px(12))
@@ -388,9 +388,8 @@ func _level_plate() -> Control:
 ## The level-up look. With `pop` it lands: the plate lights and the chip
 ## fades in, the badge bounces and the phone buzzes once.
 func _mark_level_up(pop: bool) -> void:
-	var lit := Color(UiTheme.VIOLET, 0.55)
-	# Lilac falls under 4.5:1 on the lit plate (UiTheme.standing_row).
-	_level_count.add_theme_color_override("font_color", Color(UiTheme.TEXT, 0.85))
+	var lit := UiTheme.PLATE_ON
+	_level_count.add_theme_color_override("font_color", UiTheme.OUTLINE)
 	if _pop_tween != null:
 		_pop_tween.kill()
 		_pop_tween = null
@@ -417,10 +416,10 @@ func _season_row(points: int) -> Control:
 	var h := _row(10)
 	well.add_child(h)
 	h.add_child(_icon("trophy", 30, true))
-	var what := _text("Season points", UiTheme.TYPE_BODY, UiTheme.TEXT)
+	var what := _text("Season points", UiTheme.TYPE_BODY, UiTheme.OUTLINE)
 	what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(what)
-	h.add_child(_text("+%d" % points, UiTheme.TYPE_HEADING, Color.WHITE, true))
+	h.add_child(_text("+%d" % points, UiTheme.TYPE_HEADING, UiTheme.OUTLINE, true))
 	return well
 
 
@@ -437,10 +436,10 @@ func _unlock_row(ids: Array) -> Control:
 	col.add_theme_constant_override("separation", 0)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(col)
-	var what := _text("%s: %s" % ["New look" if one else "New looks", ", ".join(names)], UiTheme.TYPE_BODY, UiTheme.TEXT)
+	var what := _text("%s: %s" % ["New look" if one else "New looks", ", ".join(names)], UiTheme.TYPE_BODY, UiTheme.OUTLINE)
 	what.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(what)
-	col.add_child(_text("%s in Quests, on the Looks tab." % ("Choose it" if one else "Choose one"), UiTheme.TYPE_LABEL, UiTheme.TEXT_SOFT))
+	col.add_child(_text("%s in Quests, on the Looks tab." % ("Choose it" if one else "Choose one"), UiTheme.TYPE_LABEL, UiTheme.INK_SOFT))
 	return well
 
 
@@ -452,12 +451,12 @@ func _quest_row(q: Dictionary) -> Control:
 	well.add_child(col)
 	var h := _row(10)
 	col.add_child(h)
-	var what := _text(String(q.get("text", "")), UiTheme.TYPE_BODY, UiTheme.TEXT)
+	var what := _text(String(q.get("text", "")), UiTheme.TYPE_BODY, UiTheme.OUTLINE)
 	what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	what.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	h.add_child(what)
 	# The Quests screen's own wording, so the row is recognised there.
-	var count := _text("%d of %d  ·  +%d XP" % [int(q.get("progress", 0)), int(q.get("target", 1)), int(q.get("xp", 0))], UiTheme.TYPE_LABEL, UiTheme.TEXT_SOFT)
+	var count := _text("%d of %d  ·  +%d XP" % [int(q.get("progress", 0)), int(q.get("target", 1)), int(q.get("xp", 0))], UiTheme.TYPE_LABEL, UiTheme.INK_SOFT)
 	count.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	h.add_child(count)
 	var bar := UiTheme.meter(UiTheme.MINT, _px(8))

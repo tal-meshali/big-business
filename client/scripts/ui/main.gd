@@ -18,7 +18,15 @@ var _identity: Control
 var _profile_button: Button
 var _profile_panel: ProfilePanel
 var _name_prompt: NamePrompt
+## Speed of the lobby settling after the keyboard left, px per second.
+var _lift_speed := 0.0
 var _code_edit: LineEdit
+var _join_button: Button
+var _join_hint: Label
+var _joining := false
+var _join_error := ""
+# Matches ROOM_CODE_RE in server/src/match/input.ts.
+const ROOM_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 var _status: Label
 var _lobby_label: Label
 var _buttons: Array[Button] = []
@@ -42,7 +50,8 @@ var _board_label: Label
 var _board_rows: VBoxContainer
 var _board_scroll: ScrollContainer
 var _board_mine: VBoxContainer
-var _season_sheet: ColorRect
+var _season_sheet: Control
+var _board_body: Control
 var _friends_panel: FriendsPanel
 var _quests_button: Button
 var _quests_panel: QuestsPanel
@@ -81,6 +90,7 @@ var _link_row: HBoxContainer
 var _link_apple_button: Button
 var _link_google_button: Button
 var _connected := false
+var _online_actions_ready := false
 var _in_lobby := false
 ## Set when a link attempt signed in to the provider's existing account.
 var _account_switched := false
@@ -103,7 +113,7 @@ func _ready() -> void:
 	Net.connection_failed.connect(_on_failed)
 	Net.lobby_updated.connect(_on_lobby)
 	Net.view_updated.connect(_on_first_view, CONNECT_ONE_SHOT)
-	Net.server_error.connect(func(m: String) -> void: _status.text = m)
+	Net.server_error.connect(_on_server_error)
 	Net.account_switched.connect(_on_account_switched)
 	Net.remote_config_updated.connect(_apply_remote_config)
 	Net.offline_changed.connect(_on_offline_changed)
@@ -128,6 +138,9 @@ func _ready() -> void:
 
 func _px(dp: float) -> int:
 	return int(round(dp * _s))
+
+
+const Hand := preload("res://scripts/ui/dealer_hand.gd")
 
 
 func _build() -> void:
@@ -180,21 +193,37 @@ func _build() -> void:
 	_play_box = VBoxContainer.new()
 	_play_box.add_theme_constant_override("separation", _px(10))
 	box.add_child(_play_box)
-	var play := UiTheme.button("PLAY", _px(30), _px(70), "big")
-	play.add_theme_constant_override("outline_size", _px(5))
+	var hand := _row(_play_box)
+	var play := UiTheme.button("PLAY", _px(22), _px(48), "ghost")
 	play.tooltip_text = "Play now: join an online game"
 	play.pressed.connect(_on_quick_play)
 	play.disabled = true
 	_buttons.append(play)
-	_play_box.add_child(_breathing(play))
-	var row := _row(_play_box)
-	_add_button(row, "Vs bots", _open_bots_sheet)
-	_add_button(row, "How to play", _on_tutorial)
+	Hand.decorate(play, 0, _s)
+	var lead := _breathing(play)
+	lead.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lead.size_flags_stretch_ratio = 1.15
+	hand.add_child(lead)
+	var bots := _add_button(hand, "Bots", _open_bots_sheet)
+	var rules := _add_button(hand, "Learn", _on_how_to_play, true)
+	Hand.decorate(bots, 1, _s)
+	Hand.decorate(rules, 2, _s)
+	# A container resets direct children's transforms during layout.
+	for pair in [[play, -3.0], [rules, 3.0]]:
+		var card: Button = pair[0]
+		var angle: float = pair[1]
+		card.resized.connect(func() -> void: card.pivot_offset = card.size / 2)
+		card.rotation_degrees = angle
+		card.get_parent().sort_children.connect(func() -> void: card.rotation_degrees = angle)
 	var rooms := _row(_play_box)
 	_add_button(rooms, "Create room", _on_create_room)
 	_add_button(rooms, "Join with code", _open_join_sheet)
 
 	_build_room_box(box)
+	_room_box.visibility_changed.connect(func() -> void:
+		if _room_box.is_visible_in_tree():
+			_room_box.modulate.a = 0.0
+			_room_box.create_tween().tween_property(_room_box, "modulate:a", 1.0, 0.16))
 	_build_dock(dock_h)
 	_build_join_sheet()
 	_build_bots_sheet()
@@ -203,50 +232,25 @@ func _build() -> void:
 	_build_feedback_sheet()
 	_build_season_sheet()
 
-	# Quests overlay above the lobby, toggled by its button.
-	# A full-height royal sheet over a dimmed lobby, like the rules.
-	var quests_shade := ColorRect.new()
-	quests_shade.color = Color(UiTheme.NIGHT, 0.78)
-	quests_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	quests_shade.visible = false
-	add_child(quests_shade)
+	# Full-height sheets over the dimmed lobby.
 	_quests_panel = QuestsPanel.new()
-	_quests_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_quests_panel.offset_left = _px(10)
-	_quests_panel.offset_right = -_px(10)
-	_quests_panel.offset_top = _insets.x + _px(10)
-	_quests_panel.offset_bottom = -_insets.y - _px(10)
-	_quests_panel.visible = false
-	_quests_panel.visibility_changed.connect(func() -> void: quests_shade.visible = _quests_panel.visible)
 	_quests_panel.cosmetic_changed.connect(_on_cosmetic_changed)
 	# A quest collected by hand pays XP: the HUD's level and bar follow.
 	_quests_panel.progress_changed.connect(func(p: Dictionary) -> void:
 		_apply_progress(p, not _daily_button.disabled)
 		_refresh_quest_badge())
-	add_child(_quests_panel)
+	_full_sheet(_quests_panel, _quests_panel.closed.emit)
 
 	_shop_panel = ShopPanel.new()
-	_shop_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_shop_panel.offset_left = 24
-	_shop_panel.offset_right = -24
-	_shop_panel.offset_top = 60
-	_shop_panel.offset_bottom = -40
-	_shop_panel.visible = false
 	_shop_panel.cosmetic_changed.connect(_on_cosmetic_changed)
 	# Purchases change what the quests picker may offer; reload the profile.
 	_shop_panel.closed.connect(func() -> void:
 		if Net.is_connected_to_server():
 			_refresh_profile())
-	add_child(_shop_panel)
+	_full_sheet(_shop_panel, _shop_panel.closed.emit)
 
 	_clubs_panel = ClubsPanel.new()
-	_clubs_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_clubs_panel.offset_left = 24
-	_clubs_panel.offset_right = -24
-	_clubs_panel.offset_top = 60
-	_clubs_panel.offset_bottom = -40
-	_clubs_panel.visible = false
-	add_child(_clubs_panel)
+	_full_sheet(_clubs_panel, _clubs_panel.closed.emit)
 
 	_profile_panel = ProfilePanel.new()
 	_profile_panel.s = _s
@@ -404,6 +408,7 @@ func _hud() -> Control:
 	_xp_label = UiTheme.label("0 / 50", _px(UiTheme.TYPE_CAPTION), Color.WHITE, true)
 	_xp_label.add_theme_color_override("font_outline_color", UiTheme.OUTLINE)
 	_xp_label.add_theme_constant_override("outline_size", _px(2.5))
+	_xp_label.text_direction = Control.TEXT_DIRECTION_LTR
 	_xp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_xp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_xp_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -477,13 +482,15 @@ func _tile(kind: String, caption: String, face: Color, side: int) -> IconTile:
 
 
 ## Wraps the Play button so it can breathe (scale the wrapper, so the
-## button's own press squash stays free), with a light sweep across it.
+## button's own press stays free), with a light sweep across it.
 func _breathing(b: Button) -> Control:
 	var wrap := MarginContainer.new()
 	wrap.add_child(b)
+	if UiTheme.reduce_motion():
+		return wrap
 	wrap.resized.connect(func() -> void: wrap.pivot_offset = wrap.size / 2.0)
 	var tw := wrap.create_tween().set_loops()
-	tw.tween_property(wrap, "scale", Vector2(1.03, 1.03), 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(wrap, "scale", Vector2(1.012, 1.012), 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(wrap, "scale", Vector2.ONE, 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var sweep := Control.new()
 	sweep.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -502,7 +509,7 @@ func _breathing(b: Button) -> Control:
 		var h := sweep.size.y
 		var w := h * 0.35
 		var x := -h + (sweep.size.x + h * 2.0) * k
-		sweep.draw_colored_polygon(PackedVector2Array([Vector2(x, h), Vector2(x + h * 0.5, 0), Vector2(x + h * 0.5 + w, 0), Vector2(x + w, h)]), Color(1, 1, 1, 0.45)))
+		sweep.draw_colored_polygon(PackedVector2Array([Vector2(x, h), Vector2(x + h * 0.5, 0), Vector2(x + h * 0.5 + w, 0), Vector2(x + w, h)]), Color(1, 1, 1, 0.18)))
 	# One pass in 0.9 s, then a rest, forever.
 	var shine := wrap.create_tween().set_loops()
 	shine.tween_method(func(k: float) -> void:
@@ -520,12 +527,12 @@ func _build_room_box(box: VBoxContainer) -> void:
 	box.add_child(_room_box)
 	_room_row = _row(_room_box)
 	_room_row.visible = false
-	_room_label = UiTheme.label("", _px(UiTheme.TYPE_HEADING), UiTheme.GOLD, true)
+	_room_label = UiTheme.label("", _px(UiTheme.TYPE_HEADING), UiTheme.SCORE, true)
 	_room_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_room_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_room_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_room_label.custom_minimum_size = Vector2(0, _px(44))
-	# The code to share sits in a well, in gold, so it reads over the rays.
+	# The code to share sits on a plate, in violet, so it reads over the rays.
 	_room_label.add_theme_stylebox_override("normal", UiTheme.well_box())
 	_room_row.add_child(_room_label)
 	_copy_button = UiTheme.button("Copy", _px(14), _px(44))
@@ -563,9 +570,10 @@ func _build_dock(height: int) -> void:
 	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.offset_top = -height
 	var style := StyleBoxFlat.new()
-	style.bg_color = UiTheme.ROYAL.darkened(0.25)
+	# The same cream as the bar under the table, so the rooms are one game.
+	style.bg_color = UiTheme.CREAM
 	style.border_color = UiTheme.OUTLINE
-	style.border_width_top = _px(2)
+	style.border_width_top = maxi(2, _px(1.5))
 	style.corner_radius_top_left = _px(18)
 	style.corner_radius_top_right = _px(18)
 	style.shadow_color = Color(0, 0, 0, 0.35)
@@ -581,7 +589,7 @@ func _build_dock(height: int) -> void:
 	dock.add_theme_constant_override("separation", _px(4))
 	bar.add_child(dock)
 	var friends_button := _dock_button(dock, "friends", "Friends")
-	friends_button.pressed.connect(func() -> void: _friends_sheet.visible = true)
+	friends_button.pressed.connect(func() -> void: SheetMotion.open(_friends_sheet))
 	_quests_tab = _dock_button(dock, "quests", "Quests")
 	_quests_tab.tooltip_text = "Quests & card backs"
 	_quests_tab.pressed.connect(_on_toggle_quests)
@@ -591,8 +599,9 @@ func _build_dock(height: int) -> void:
 	var clubs_button := _dock_button(dock, "clubs", "Clubs")
 	clubs_button.pressed.connect(_on_open_clubs)
 	var more := _dock_button(dock, "more", "More")
-	more.pressed.connect(func() -> void: _more_sheet.visible = true)
+	more.pressed.connect(func() -> void: SheetMotion.open(_more_sheet))
 	_quests_button = _quests_tab
+	DockSlide.attach(dock, _s)
 
 
 func _dock_button(parent: Control, kind: String, caption: String) -> IconTile:
@@ -611,18 +620,18 @@ func _refresh_quest_badge() -> void:
 	_quests_tab.badge = str(n) if n > 0 else ""
 
 
-## A night panel rising from the bottom over a dimmed lobby; a tap outside
+## A cream panel rising from the bottom over a dimmed lobby; a tap outside
 ## closes it. Returns {"root": the overlay, "body": a VBox for content}.
-func _sheet(color: Color, title: String) -> Dictionary:
+func _sheet(title: String) -> Dictionary:
 	var shade := ColorRect.new()
 	shade.color = Color(UiTheme.NIGHT, 0.72)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.visible = false
 	shade.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed:
-			shade.visible = false)
+			SheetMotion.close(shade))
 	add_child(shade)
-	var deed := UiTheme.panel(color, title)
+	var deed := UiTheme.panel(Hand.VIOLET, title, true)
 	var sheet: PanelContainer = deed["panel"]
 	# WHY it swallows taps: only a tap on the dimmed lobby closes the sheet.
 	sheet.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -632,6 +641,7 @@ func _sheet(color: Color, title: String) -> Dictionary:
 	sheet.offset_right = -_px(16)
 	sheet.offset_bottom = -_px(16) - _insets.y
 	shade.add_child(sheet)
+	SheetMotion.attach(shade, sheet)
 	sheet.set_meta(LOBBY_SHEET, true)
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", _px(12))
@@ -639,56 +649,108 @@ func _sheet(color: Color, title: String) -> Dictionary:
 	return {"root": shade, "body": body}
 
 
+## A panel that fills the screen between the safe insets, over a shade.
+func _full_sheet(panel: Control, dismissed: Callable) -> void:
+	var shade := ColorRect.new()
+	shade.color = Color(UiTheme.NIGHT, 0.72)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.visible = false
+	add_child(shade)
+	panel.visible = false
+	panel.visibility_changed.connect(func() -> void: shade.visible = panel.visible)
+	add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.offset_left = _px(12)
+	panel.offset_right = -_px(12)
+	panel.offset_top = _insets.x + _px(12)
+	panel.offset_bottom = -_insets.y - _px(12)
+	# The shade leaves with its panel, so it counts as the same sheet.
+	shade.set_meta(SheetMotion.META, SheetMotion.attach(panel, panel, dismissed, shade))
+
+
 func _close_button(sheet: Control) -> Button:
-	var close := UiTheme.button("Close", _px(14), _px(44), "ghost")
-	close.pressed.connect(func() -> void: sheet.visible = false)
+	var close := UiTheme.button("Close", _px(14), _px(44))
+	close.theme_type_variation = "GhostButton"
+	close.pressed.connect(func() -> void: SheetMotion.close(sheet))
 	return close
 
 
 ## Join by code: a sheet, so the field sits low and the lobby lifts it
 ## above the keyboard.
 func _build_join_sheet() -> void:
-	var sheet := _sheet(UiTheme.VIOLET, "Join a private room")
+	var sheet := _sheet("Join a private room")
 	_join_sheet = sheet["root"]
 	var body: VBoxContainer = sheet["body"]
-	body.add_child(UiTheme.body("Type the 6-letter code your friend shared.", _px(UiTheme.TYPE_BODY)))
+	_join_hint = UiTheme.body("", _px(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
+	body.add_child(_join_hint)
 	_join_row = _row(body)
 	_code_edit = LineEdit.new()
+	SlotBox.attach(_code_edit)
 	_code_edit.placeholder_text = "Room code"
-	_code_edit.max_length = 6
+	_code_edit.max_length = 16
 	_code_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_code_edit.custom_minimum_size = Vector2(0, _px(48))
 	_code_edit.add_theme_font_override("font", UiTheme.display_font())
 	_code_edit.add_theme_font_size_override("font_size", _px(18))
 	_code_edit.add_theme_constant_override("minimum_character_width", 4)
-	_code_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_DEFAULT
+	# WHY the address keyboard: codes are Latin letters and numbers, and the
+	# default one opens in the phone's own language (Hebrew, say).
+	_code_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL
 	_code_edit.text_changed.connect(func(t: String) -> void:
+		_join_error = ""
 		var caret := _code_edit.caret_column
-		_code_edit.text = t.to_upper()
-		_code_edit.caret_column = caret)
-	_code_edit.text_submitted.connect(func(_t: String) -> void: _on_join_room())
+		var code := t.to_upper().replace(" ", "").replace("-", "")
+		if code != t:
+			_code_edit.text = code
+			_code_edit.caret_column = t.left(caret).replace(" ", "").replace("-", "").length()
+		_sync_join())
+	_code_edit.text_submitted.connect(func(_t: String) -> void:
+		if not _join_button.disabled:
+			_on_join_room())
 	_join_row.add_child(_code_edit)
-	var join := UiTheme.button("Join", _px(14), _px(48), "primary")
-	join.custom_minimum_size.x = _px(88)
-	join.pressed.connect(_on_join_room)
-	join.disabled = true
-	_join_row.add_child(join)
-	_buttons.append(join)
-	body.add_child(_close_button(_join_sheet))
+	_join_button = UiTheme.button("Join", _px(14), _px(48), "primary")
+	_join_button.custom_minimum_size.x = _px(88)
+	_join_button.pressed.connect(_on_join_room)
+	_join_row.add_child(_join_button)
+	_sync_join()
+	var close := _close_button(_join_sheet)
+	body.add_child(close)
+	_code_edit.set_meta(NamePrompt.KEEP_IN_VIEW, close)
+
+
+func _sync_join() -> void:
+	var code := _code_edit.text
+	var message := "Enter the 6-character code your friend shared."
+	var valid := code.length() == 6
+	for ch in code:
+		if not ROOM_CHARS.contains(ch):
+			valid = false
+			message = "Use letters except I and O, and numbers 2–9."
+			break
+	if code.length() > 6:
+		message = "Room codes are only 6 characters long."
+	_join_button.disabled = not valid or _joining or not _online_actions_ready
+	_join_button.text = "Joining…" if _joining else "Join"
+	_code_edit.editable = not _joining
+	if not _join_error.is_empty():
+		message = _join_error
+	_join_hint.text = message if _online_actions_ready else "Reconnect to join a room."
 
 
 func _open_join_sheet() -> void:
-	_join_sheet.visible = true
+	_join_error = ""
+	_sync_join()
+	SheetMotion.open(_join_sheet)
 	_code_edit.grab_focus()
 
 
 ## Vs bots: three table sizes side by side (D28). One tap picks the size
 ## and starts the game; the size played last time wears the gold.
 func _build_bots_sheet() -> void:
-	var sheet := _sheet(UiTheme.VIOLET, "Play against bots")
+	var sheet := _sheet("Play against bots")
 	_bots_sheet = sheet["root"]
 	var body: VBoxContainer = sheet["body"]
-	body.add_child(UiTheme.body("Tap a table size to start. More bots, fewer turns for you.", _px(UiTheme.TYPE_BODY)))
+	body.add_child(UiTheme.body("Tap a table size to start. More bots, fewer turns for you.", _px(UiTheme.TYPE_BODY), UiTheme.OUTLINE))
 	var sizes := _row(body)
 	_bot_buttons.clear()
 	for n in range(Net.MIN_BOTS, Net.MAX_BOTS + 1):
@@ -701,7 +763,7 @@ func _build_bots_sheet() -> void:
 		b.set_meta("bots", n)
 		option.add_child(b)
 		# Touch has no tooltips, so the table size is spelled out underneath.
-		var players := UiTheme.caption("%d players" % (n + 1), _px(UiTheme.TYPE_CAPTION))
+		var players := UiTheme.caption("%d players" % (n + 1), _px(UiTheme.TYPE_CAPTION), UiTheme.INK_SOFT)
 		players.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		option.add_child(players)
 		_bot_buttons.append(b)
@@ -712,7 +774,7 @@ func _build_bots_sheet() -> void:
 func _open_bots_sheet() -> void:
 	for b in _bot_buttons:
 		b.theme_type_variation = "PrimaryButton" if int(b.get_meta("bots")) == Net.bot_count else ""
-	_bots_sheet.visible = true
+	SheetMotion.open(_bots_sheet)
 
 
 ## Friends in a sheet that fills the screen between the safe insets.
@@ -738,7 +800,7 @@ func _build_friends_sheet() -> void:
 	_friends_panel = FriendsPanel.new()
 	_friends_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_friends_panel.join_requested.connect(func(code: String) -> void:
-		_friends_sheet.visible = false
+		SheetMotion.close(_friends_sheet)
 		_on_invite_join(code))
 	_friends_panel.gifts_collected.connect(_refresh_profile)
 	# Watching left any lobby we were in; the table opens with the first view.
@@ -746,29 +808,57 @@ func _build_friends_sheet() -> void:
 		_in_lobby = false
 		_room_code = ""
 		_friends_panel.room_code = "")
-	scroll.add_child(_friends_panel)
+	# A short list stands on the Close button, like the other sheets.
+	var foot := VBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_END
+	foot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	foot.add_child(_friends_panel)
+	scroll.add_child(foot)
+	TouchScroll.watch(scroll)
 	var close := UiTheme.button("Close", _px(14), _px(48), "ghost")
-	close.pressed.connect(func() -> void: shade.visible = false)
+	close.pressed.connect(func() -> void: SheetMotion.close(shade))
 	column.add_child(close)
 	# FriendsPanel shows and hides itself with the sheet.
 	shade.visibility_changed.connect(func() -> void: _friends_panel.visible = shade.visible)
 	_friends_panel.visible = false
+	SheetMotion.attach(shade, column)
+
+
+## A full-width navigation target with a trailing chevron.
+func _menu_row(caption: String) -> Button:
+	var row := UiTheme.button(caption, _px(14), _px(48))
+	row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		var face := GlossBox.make(Color("#5039AB").darkened(0.06 if "pressed" in state else 0.0), _px(9), _px(4), 2)
+		face.content_margin_top = _px(4)
+		face.content_margin_bottom = _px(8)
+		face.content_margin_left = _px(12)
+		face.content_margin_right = _px(32)
+		row.add_theme_stylebox_override(state, face)
+	row.draw.connect(func() -> void:
+		var center := Vector2(row.size.x - _px(17), row.size.y / 2 - _px(2))
+		var offset := Vector2(_px(2), _px(4))
+		row.draw_polyline(PackedVector2Array([center - offset, center + Vector2(offset.x, 0),
+			center + Vector2(-offset.x, offset.y)]), UiTheme.CREAM, _px(1.5), true))
+	return row
 
 
 ## More: rules and help, feedback to the team, your account (guest or
 ## linked) and the server.
 func _build_more_sheet() -> void:
-	var sheet := _sheet(UiTheme.VIOLET, "More")
+	var sheet := _sheet("More")
 	_more_sheet = sheet["root"]
 	var body: VBoxContainer = sheet["body"]
-	var rules := UiTheme.button("Rules and help", _px(14), _px(48))
+	var rules := _menu_row("Rules and help")
 	rules.pressed.connect(func() -> void:
-		_more_sheet.visible = false
+		SheetMotion.close(_more_sheet)
 		_on_help())
 	body.add_child(rules)
-	var feedback := UiTheme.button("Send feedback or report a bug", _px(14), _px(48))
+	var feedback := _menu_row("Send feedback or report a bug")
 	feedback.pressed.connect(func() -> void:
-		_more_sheet.visible = false
+		SheetMotion.close(_more_sheet)
 		_open_feedback_sheet())
 	body.add_child(feedback)
 
@@ -780,8 +870,8 @@ func _build_more_sheet() -> void:
 	account.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	account.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	account_row.add_child(account)
-	account.add_child(UiTheme.caption("Account", _px(UiTheme.TYPE_CAPTION)))
-	_account_label = UiTheme.body(Net.describe_account_links({}), _px(UiTheme.TYPE_BODY))
+	account.add_child(UiTheme.caption("Account", _px(UiTheme.TYPE_CAPTION), UiTheme.INK_SOFT))
+	_account_label = UiTheme.body(Net.describe_account_links({}), _px(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	account.add_child(_account_label)
 	# WHY a row of their own: next to the account line two link buttons left
 	# it a few words per line and stretched to its height.
@@ -801,9 +891,10 @@ func _build_more_sheet() -> void:
 	var server := VBoxContainer.new()
 	server.add_theme_constant_override("separation", _px(4))
 	body.add_child(server)
-	server.add_child(UiTheme.caption("Server", _px(UiTheme.TYPE_CAPTION)))
+	server.add_child(UiTheme.caption("Server", _px(UiTheme.TYPE_CAPTION), UiTheme.INK_SOFT))
 	var server_row := _row(server)
 	_host_edit = LineEdit.new()
+	SlotBox.attach(_host_edit)
 	_host_edit.placeholder_text = "127.0.0.1 or https://your.domain"
 	_host_edit.text = Net.server_address()
 	_host_edit.custom_minimum_size = Vector2(0, maxf(48, _px(44)))
@@ -820,22 +911,22 @@ func _build_more_sheet() -> void:
 
 ## Feedback to the team (FeedbackPanel), from More.
 func _build_feedback_sheet() -> void:
-	var sheet := _sheet(UiTheme.VIOLET, "Send feedback")
+	var sheet := _sheet("Send feedback")
 	_feedback_sheet = sheet["root"]
 	_feedback_panel = FeedbackPanel.new()
 	_feedback_panel.s = _s
-	_feedback_panel.closed.connect(func() -> void: _feedback_sheet.visible = false)
+	_feedback_panel.closed.connect(func() -> void: SheetMotion.close(_feedback_sheet))
 	sheet["body"].add_child(_feedback_panel)
 
 
 func _open_feedback_sheet() -> void:
 	_feedback_panel.reset_view()
-	_feedback_sheet.visible = true
+	SheetMotion.open(_feedback_sheet)
 
 
 ## Lifts the lobby so a focused text field stays above the on-screen
 ## keyboard (phones report its height; desktops report 0).
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var lift := 0.0
 	var kb := _keyboard_height()
 	# The name step sizes its card to the room the keyboard leaves.
@@ -846,14 +937,27 @@ func _process(_delta: float) -> void:
 		# A field may name a control under it that must stay in view with it
 		# (the name step's error line and its Save button).
 		var keep: Control = focus.get_meta(NamePrompt.KEEP_IN_VIEW, focus)
-		var field_bottom := keep.get_global_rect().end.y - position.y + _px(12)
+		# Measured where the sheet will stand, not where it is on its way up.
+		var shift := SheetMotion.shift_of(focus)
+		var field_bottom := keep.get_global_rect().end.y - shift - position.y + _px(12)
 		lift = maxf(0.0, field_bottom - keyboard_top)
 		# Never past the top: a sheet's title stays below the status bar.
 		var sheet := _sheet_of(focus)
 		if sheet != null:
-			lift = minf(lift, maxf(0.0, sheet.get_global_rect().position.y - position.y - _insets.x - _px(8)))
+			lift = minf(lift, maxf(0.0, sheet.get_global_rect().position.y - shift - position.y - _insets.x - _px(8)))
 	_feedback_panel.compact = kb > 0 and focus != null and _feedback_panel.is_ancestor_of(focus)
-	if absf(position.y + lift) > 0.5:
+	# WHY eased on the way down only: a sheet closed with the keyboard up
+	# would drop by the keyboard's height in one frame.
+	# The same spring as the sheet's, so it starts from rest.
+	if position.y < -lift - 0.5 and not UiTheme.reduce_motion():
+		var k := SheetMotion.CLOSE_SPEED
+		var x := -position.y - lift
+		var pull := _lift_speed + k * x
+		_lift_speed = (_lift_speed - k * pull * delta) * exp(-k * delta)
+		position.y = -lift - (x + pull * delta) * exp(-k * delta)
+		return
+	_lift_speed = 0.0
+	if absf(position.y + lift) > 0.5 or (lift == 0.0 and position.y != 0.0):
 		position.y = -lift
 
 
@@ -879,45 +983,29 @@ func _keyboard_height() -> float:
 
 ## Season standings in a sheet that rises from the bottom.
 func _build_season_sheet() -> void:
-	_season_sheet = ColorRect.new()
-	_season_sheet.color = Color(UiTheme.NIGHT, 0.72)
-	_season_sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_season_sheet.visible = false
-	_season_sheet.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed:
-			_season_sheet.visible = false)
-	add_child(_season_sheet)
-	var deed := UiTheme.panel(UiTheme.VIOLET, "Season standings")
-	var sheet: PanelContainer = deed["panel"]
-	sheet.mouse_filter = Control.MOUSE_FILTER_STOP
-	sheet.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	sheet.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	sheet.offset_left = _px(16)
-	sheet.offset_right = -_px(16)
-	sheet.offset_bottom = -_px(16) - _insets.y
-	_season_sheet.add_child(sheet)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", _px(12))
-	deed["body"].add_child(body)
+	var sheet := _sheet("Season standings")
+	_season_sheet = sheet["root"]
+	var body: VBoxContainer = sheet["body"]
 	# One line above the rows: "Loading…", the empty state, or the reset rule.
-	_board_label = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_board_label = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	body.add_child(_board_label)
 	# WHY a scroll: ten places plus your own are taller than a phone.
 	_board_scroll = ScrollContainer.new()
+	_board_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_board_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	body.add_child(_board_scroll)
 	_board_rows = VBoxContainer.new()
 	_board_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_board_rows.add_theme_constant_override("separation", _px(6))
 	_board_scroll.add_child(_board_rows)
+	TouchScroll.watch(_board_scroll)
 	# Your own place when it is past the top ten: under the list, always
 	# in view, never scrolled away.
 	_board_mine = VBoxContainer.new()
 	_board_mine.visible = false
 	body.add_child(_board_mine)
-	var close := UiTheme.button("Close", _px(14), _px(44), "ghost")
-	close.pressed.connect(func() -> void: _season_sheet.visible = false)
-	body.add_child(close)
+	body.add_child(_close_button(_season_sheet))
+	_board_body = body
 
 
 func _row(parent: Control) -> HBoxContainer:
@@ -927,14 +1015,15 @@ func _row(parent: Control) -> HBoxContainer:
 	return row
 
 
-func _add_button(parent: Control, text: String, handler: Callable, enabled := false) -> void:
-	var b := UiTheme.button(text, _px(14), _px(44))
+func _add_button(parent: Control, text: String, handler: Callable, enabled := false) -> Button:
+	var b := UiTheme.button(text, _px(15), _px(48), "ghost")
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.pressed.connect(handler)
 	b.disabled = not enabled
 	parent.add_child(b)
 	if not enabled:
 		_buttons.append(b)
+	return b
 
 
 ## One tween at a time on the cluster: a quick tap must not leave the
@@ -954,10 +1043,9 @@ func _show_name() -> void:
 	_avatar_label.text = who.substr(0, 1).to_upper() if not who.is_empty() else "?"
 
 
-## The profile grows out of the avatar it was opened from.
 func _open_profile() -> void:
 	_quests_panel.visible = false
-	_profile_panel.open(_avatar_label.get_global_rect())
+	_profile_panel.open()
 
 
 ## A row of the profile that belongs to another screen: close the profile
@@ -970,7 +1058,8 @@ func _on_profile_navigate(to: String) -> void:
 		"clubs":
 			_on_open_clubs()
 		"look":
-			_quests_panel.visible = true
+			SheetMotion.open(_quests_panel)
+			_quests_panel.select_tab(1, false)
 		"plus":
 			_on_open_shop()
 
@@ -997,8 +1086,10 @@ func _set_named(named: bool) -> void:
 
 
 func _set_online_buttons(enabled: bool) -> void:
+	_online_actions_ready = enabled
 	for b in _buttons:
 		b.disabled = not enabled
+	_sync_join()
 
 
 func _on_ready_pressed() -> void:
@@ -1131,7 +1222,10 @@ func _float_xp(amount: int) -> void:
 
 
 func _on_toggle_quests() -> void:
-	_quests_panel.visible = not _quests_panel.visible
+	if _quests_panel.visible and not SheetMotion.is_closing(_quests_panel):
+		SheetMotion.close(_quests_panel)
+	else:
+		SheetMotion.open(_quests_panel)
 	_refresh_quest_badge()
 
 
@@ -1161,7 +1255,7 @@ func _on_cosmetic_changed(_slot: String, _id: String) -> void:
 
 
 func _on_show_board() -> void:
-	_season_sheet.visible = true
+	SheetMotion.open(_season_sheet)
 	_show_board_rows([], Net.user_id)
 	_board_label.text = "Loading…"
 	var rows: Array = await Net.season_leaderboard(10)
@@ -1169,14 +1263,15 @@ func _on_show_board() -> void:
 
 
 ## Fills the season sheet: one row per place, yours lit up. The top ten
-## take the height they need up to what the screen has left, and scroll
-## beyond that; a place of yours past the top ten stays under the list.
+## scroll; a place of yours past the top ten stays under the list.
 func _show_board_rows(rows: Array, my_id: String) -> void:
+	# As tall as it can be from the start, like Quests and Shop, so it does
+	# not jump when the places arrive. The rest is the band and the margins.
+	_board_body.custom_minimum_size.y = get_viewport_rect().size.y - _insets.x - _insets.y - _px(110)
 	for box in [_board_rows, _board_mine]:
 		for child in box.get_children():
 			box.remove_child(child)
 			child.queue_free()
-	_board_scroll.visible = not rows.is_empty()
 	_board_mine.visible = false
 	if rows.is_empty():
 		_board_label.text = "No season games yet. Points come from games with other people, and the board resets every month."
@@ -1204,14 +1299,6 @@ func _show_board_rows(rows: Array, my_id: String) -> void:
 			_board_mine.visible = true
 		else:
 			_board_rows.add_child(row)
-	var gap := _px(6)
-	var tall := -float(gap)
-	for child in _board_rows.get_children():
-		tall += child.get_combined_minimum_size().y + gap
-	# Room for the band, the line above the list, your own row, Close and
-	# the margins.
-	var room := get_viewport_rect().size.y - _insets.x - _insets.y - _px(230 + (70 if _board_mine.visible else 0))
-	_board_scroll.custom_minimum_size.y = minf(maxf(tall, 0.0), room)
 
 
 ## What makes two standings records the same player: the user id, or
@@ -1282,6 +1369,8 @@ func _on_link_apple() -> void:
 ## a reinstall), so Net signed in to it; show that account's progress.
 func _on_account_switched(provider_name: String) -> void:
 	_account_switched = true
+	# Unsaved names and colours belong to the account that made them.
+	_shop_panel.founder_panel.drafts.clear()
 	_status.text = "Signed in to your existing %s account." % provider_name.capitalize()
 	_refresh_profile()
 
@@ -1325,7 +1414,7 @@ func _on_quick_play() -> void:
 
 
 func _on_play_bots(count: int) -> void:
-	_bots_sheet.visible = false
+	SheetMotion.close(_bots_sheet)
 	# Leave a lobby we are waiting in first, as for an invite below.
 	if not Net.match_id.is_empty():
 		await Net.leave_match()
@@ -1338,8 +1427,16 @@ func _on_play_bots(count: int) -> void:
 
 func _on_help() -> void:
 	# One rules sheet at a time (one fading out does not count).
-	if find_children("*", "HelpScreen", false, false).all(func(h: Node) -> bool: return h._closing):
+	if find_children("*", "HelpScreen", false, false).all(func(h: Node) -> bool: return h.is_closing()):
 		HelpScreen.open_over(self)
+
+
+# The guided match needs a server. The illustrated rules work immediately.
+func _on_how_to_play() -> void:
+	if _online_actions_ready:
+		_on_tutorial()
+	else:
+		_on_help()
 
 
 func _on_tutorial() -> void:
@@ -1364,12 +1461,41 @@ func _on_create_room() -> void:
 	_show_room_box(true)
 
 
+func _on_server_error(reason: String) -> void:
+	var join_failure := reason in [Net.UNREACHABLE_TEXT, "room not found", "no match id"] or reason.begins_with("join failed:")
+	if not _joining or not join_failure:
+		_status.text = reason
+		return
+	if reason == Net.UNREACHABLE_TEXT:
+		_join_error = reason
+	elif reason.contains("room full"):
+		_join_error = "This room is full. Ask your friend for another code."
+	elif reason.contains("game already started"):
+		_join_error = "The game has started. Ask for the next room code."
+	elif reason == "room not found":
+		_join_error = "Room not found. Check the code or ask for a new one."
+	else:
+		_join_error = "Couldn’t join the room. Try again in a moment."
+	_status.text = _join_error
+
+
 func _on_join_room() -> void:
+	if _joining:
+		return
+	_join_error = ""
+	_joining = true
+	_sync_join()
 	_status.text = "Joining…"
 	_in_lobby = await Net.join_room(_code_edit.text)
+	_joining = false
 	if _in_lobby:
-		_join_sheet.visible = false
-		_code_edit.release_focus()
+		_join_error = ""
+	_sync_join()
+	if not _in_lobby and _join_sheet.visible and _online_actions_ready and _join_error != Net.UNREACHABLE_TEXT:
+		_code_edit.grab_focus()
+		_code_edit.select_all()
+	if _in_lobby:
+		SheetMotion.close(_join_sheet)
 		_ready_button.visible = true
 		_show_room_box(true)
 

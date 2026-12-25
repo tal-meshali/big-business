@@ -4,6 +4,9 @@ extends StyleBox
 ## A raised key: a rounded face lit from above, standing on a darker side of
 ## its own colour, with a soft shadow on what is under it. ButtonPress moves
 ## the button down onto its base; the side and the shadow get shorter with it.
+## Meta on a button: how far down it is drawn, 0 (up) to 1 (on its base).
+const DEPTH := &"press_depth"
+
 var face := Color("#5039AB"):
 	set(v):
 		face = v
@@ -84,14 +87,14 @@ func _draw(ci: RID, rect: Rect2) -> void:
 		_build()
 	var item := get_current_item_drawn()
 	var down := 0.0
-	if sunk or item == null or not item.has_meta(ButtonPress.META):
+	if sunk or item == null or not item.has_meta(GlossBox.DEPTH):
 		# Nothing moves this one: it is drawn where it stands.
 		if sunk or pressed:
 			down = 1.0
 			rect = rect.grow_side(SIDE_TOP, -travel())
 	else:
 		# The item itself has moved down, so only the base comes up to meet it.
-		down = item.get_meta(ButtonPress.META)
+		down = item.get_meta(GlossBox.DEPTH)
 		rect.size.y -= travel() * down
 	var side := lip - travel() * down
 	var shell: StyleBoxFlat = _layers[0]

@@ -127,7 +127,7 @@ func _build() -> void:
 	_sheet.offset_top = insets.x + _px(10)
 	_sheet.offset_bottom = -insets.y - _px(10)
 	_sheet.add_theme_stylebox_override("panel", UiTheme.royal_sheet_style(_s))
-	SheetMotion.add_grabber(_sheet)
+	UiTheme.add_grabber(_sheet)
 	add_child(_sheet)
 
 	var column := VBoxContainer.new()

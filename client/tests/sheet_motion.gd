@@ -61,8 +61,8 @@ func _drag(from: Vector2, to: Vector2, seconds := 0.2, rest := true, lift := tru
 
 ## Answers for the system's setting, whatever this computer has.
 func _reduce(on: bool) -> void:
-	UiTheme._reduce = on
-	UiTheme._reduce_checked_ms = Time.get_ticks_msec() + 1000000
+	ReducedMotion._on = on
+	ReducedMotion._checked_ms = Time.get_ticks_msec() + 1000000
 
 
 func _open(root_sheet: Control) -> SheetMotion:

@@ -9,8 +9,6 @@ extends RefCounted
 ## slides off, or that starts a scroll or a pull, lets the key up at once.
 ## With reduced motion the face is down while held, without the travel.
 
-## How far down a button is drawn, 0 (up) to 1 (on its base). GlossBox reads it.
-const META := &"press_depth"
 const _TWEEN := &"press_tween"
 const _HELD := &"press_held"
 ## Where the button is going, so a redraw can tell a change from no change.
@@ -20,7 +18,7 @@ const UP := 0.2
 
 
 static func attach(b: BaseButton) -> void:
-	b.set_meta(META, 0.0)
+	b.set_meta(GlossBox.DEPTH, 0.0)
 	b.set_meta(_AIM, 0.0)
 	b.button_down.connect(func() -> void:
 		b.set_meta(_HELD, true)
@@ -45,11 +43,11 @@ static func _on_draw(b: BaseButton) -> void:
 		# From there it rises when it can be used again.
 		_stop(b)
 		b.remove_meta(_HELD)
-		b.set_meta(META, 1.0)
+		b.set_meta(GlossBox.DEPTH, 1.0)
 		b.set_meta(_AIM, 1.0)
 		return
 	# WHY here: a Control resets its transform each time it redraws.
-	var down := Transform2D(0.0, Vector2(0, travel(b) * b.get_meta(META)))
+	var down := Transform2D(0.0, Vector2(0, travel(b) * b.get_meta(GlossBox.DEPTH)))
 	RenderingServer.canvas_item_set_transform(b.get_canvas_item(), b.get_transform() * down)
 	# Picked from code, switched on, or no longer under the finger: there is
 	# no signal for those, only a redraw.
@@ -86,12 +84,12 @@ static func _go(b: BaseButton, to: float, tapped := false) -> void:
 	if b.disabled:
 		b.queue_redraw()
 		return
-	if UiTheme.reduce_motion() or not b.is_inside_tree():
+	if ReducedMotion.is_on() or not b.is_inside_tree():
 		_place(to, b)
 		return
 	var tw := b.create_tween()
 	b.set_meta(_TWEEN, tw)
-	var at: float = b.get_meta(META)
+	var at: float = b.get_meta(GlossBox.DEPTH)
 	if tapped and at < 0.95:
 		tw.tween_method(_place.bind(b), at, 1.0, DOWN * (1.0 - at))
 		at = 1.0
@@ -103,7 +101,7 @@ static func _go(b: BaseButton, to: float, tapped := false) -> void:
 
 
 static func _place(depth: float, b: BaseButton) -> void:
-	b.set_meta(META, depth)
+	b.set_meta(GlossBox.DEPTH, depth)
 	b.queue_redraw()
 
 

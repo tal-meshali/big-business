@@ -121,7 +121,7 @@ func _ready() -> void:
 	grabber.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	grabber.offset_top = insets.x
 	grabber.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	SheetMotion.add_grabber(grabber)
+	UiTheme.add_grabber(grabber)
 	add_child(grabber)
 	resized.connect(_fit)
 	_content.minimum_size_changed.connect(_fit.bind(true))

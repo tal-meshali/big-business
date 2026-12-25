@@ -30,7 +30,7 @@ func _slide(from: Vector2, to: Vector2) -> void:
 
 
 func _depth(b: BaseButton) -> float:
-	return b.get_meta(ButtonPress.META)
+	return b.get_meta(GlossBox.DEPTH)
 
 
 func _init() -> void:
@@ -38,8 +38,8 @@ func _init() -> void:
 
 
 func _run() -> void:
-	UiTheme._reduce = false
-	UiTheme._reduce_checked_ms = Time.get_ticks_msec() + 3600000
+	ReducedMotion._on = false
+	ReducedMotion._checked_ms = Time.get_ticks_msec() + 3600000
 	var host := Control.new()
 	host.theme = UiTheme.get_theme()
 	host.size = Vector2(600, 600)
@@ -111,7 +111,7 @@ func _run() -> void:
 	_check(is_zero_approx(_depth(pick)), "and rises when another is picked, got %s" % _depth(pick))
 	pick.free()
 
-	UiTheme._reduce = true
+	ReducedMotion._on = true
 	var calm := UiTheme.button("Calm", 24, 80)
 	calm.position = Vector2(100, 100)
 	calm.size = Vector2(200, 90)

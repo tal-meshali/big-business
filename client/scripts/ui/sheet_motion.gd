@@ -461,17 +461,3 @@ func _keeps_touch(n: Node, at: Vector2) -> bool:
 		if _keeps_touch(c, at):
 			return true
 	return false
-
-
-## The short bar at the top of a sheet that says it can be pulled. `band` is
-## the title band; it needs about 12 dp free above its content. `shown` says
-## whether the sheet can be pulled right now, when that changes.
-static func add_grabber(band: Control, color := Color(1, 1, 1, 0.55), shown := Callable()) -> void:
-	band.draw.connect(func() -> void:
-		if shown.is_valid() and not shown.call():
-			return
-		var bar := StyleBoxFlat.new()
-		bar.bg_color = color
-		bar.set_corner_radius_all(UiTheme.dp(2))
-		var wide := UiTheme.dp(36)
-		band.draw_style_box(bar, Rect2((band.size.x - wide) / 2.0, UiTheme.dp(5), wide, UiTheme.dp(4))))

@@ -150,7 +150,7 @@ func _ready() -> void:
 		cancelled.emit())
 	_motion.dim_above()
 	_band = deed["band"]
-	SheetMotion.add_grabber(_band, Color(1, 1, 1, 0.55), func() -> bool: return _motion.can_dismiss)
+	UiTheme.add_grabber(_band, Color(1, 1, 1, 0.55), func() -> bool: return _motion.can_dismiss)
 	_sheet.minimum_size_changed.connect(_fit)
 
 

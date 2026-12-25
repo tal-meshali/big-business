@@ -57,7 +57,7 @@ func _init() -> void:
 	var deed := UiTheme.panel(UiTheme.VIOLET, "Designer")
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
-	SheetMotion.add_grabber(deed["band"])
+	UiTheme.add_grabber(deed["band"])
 	# Close stays under the scrolling page, in reach however long it grows.
 	var frame := VBoxContainer.new()
 	frame.add_theme_constant_override("separation", UiTheme.dp(8))

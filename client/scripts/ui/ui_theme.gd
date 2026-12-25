@@ -75,8 +75,6 @@ const TYPE_CAPTION := 11.0
 static var _cached: Theme = null
 static var _night: Theme = null
 static var _fonts: Dictionary = {}
-static var _reduce := false
-static var _reduce_checked_ms := -1
 static var _icons: Dictionary = {}
 ## Design points to px, as last worked out by `layout_scale`.
 static var _scale := 1.85
@@ -479,17 +477,9 @@ static func _button_text(t: Theme, type: String, color: Color, outline_color: Co
 	t.set_constant("outline_size", type, 0)
 
 
-## True when the player asked the system for less motion. Animations then
-## drop movement and scale but keep fades and colour changes.
-## WHY cached for a couple of seconds: seats redraw every frame, and on a
-## phone the query goes through the platform each time.
+## True when the player asked the system for less motion (ReducedMotion).
 static func reduce_motion() -> bool:
-	var now := Time.get_ticks_msec()
-	if _reduce_checked_ms < 0 or now - _reduce_checked_ms > 2000:
-		# WHY == 1: it returns -1 when the platform cannot tell.
-		_reduce = DisplayServer.accessibility_should_reduce_animation() == 1
-		_reduce_checked_ms = now
-	return _reduce
+	return ReducedMotion.is_on()
 
 
 static func _box(bg: Color, border: Color, width: int) -> StyleBoxFlat:
@@ -673,7 +663,7 @@ static func panel(band_color: Color, title_text: String, vivid := false, paper :
 	column.add_child(band)
 	if vivid:
 		band_style.content_margin_top = dp(15)
-		SheetMotion.add_grabber(band)
+		add_grabber(band)
 	var title_label := label(title_text, dp(TYPE_TITLE), TEXT, true)
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	band.add_child(title_label)
@@ -910,3 +900,17 @@ static func outlined(text: String, px: int, color: Color = Color.WHITE) -> Label
 	l.add_theme_color_override("font_outline_color", OUTLINE)
 	l.add_theme_constant_override("outline_size", maxi(3, int(round(px * 0.24))))
 	return l
+
+
+## The short bar at the top of a sheet that says it can be pulled. `band` is
+## the title band; it needs about 12 dp free above its content. `shown` says
+## whether the sheet can be pulled right now, when that changes.
+static func add_grabber(band: Control, color := Color(1, 1, 1, 0.55), shown := Callable()) -> void:
+	band.draw.connect(func() -> void:
+		if shown.is_valid() and not shown.call():
+			return
+		var bar := StyleBoxFlat.new()
+		bar.bg_color = color
+		bar.set_corner_radius_all(dp(2))
+		var wide := dp(36)
+		band.draw_style_box(bar, Rect2((band.size.x - wide) / 2.0, dp(5), wide, dp(4))))

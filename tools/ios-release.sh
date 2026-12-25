@@ -36,6 +36,10 @@ case $build in
 	''|*[!0-9]*) fail "application/version in $presets is '$build', expected a whole number" ;;
 esac
 
+min_ios=$(opt application/min_ios_version)
+[ "${min_ios%%.*}" -ge 15 ] 2>/dev/null \
+	|| fail "application/min_ios_version in $presets is '$min_ios', App Store Connect needs 15.0 or later from April 2027"
+
 [ -x "$godot" ] || fail "Godot not found at $godot (set GODOT=/path/to/Godot)"
 
 # A failed export after the bump leaves a skipped build number; that is fine,
@@ -72,7 +76,7 @@ if [ -f client/addons/bb_photo_picker/bb_photo_picker.gdextension ]; then
 	# A plugin built before the preset's iOS version changed, or without its
 	# debug symbols, makes App Store Connect warn or refuse the upload.
 	plugin_min=$(plutil -extract MinimumOSVersion raw "$plugin/libbb_photo_picker.framework/Info.plist")
-	[ "$plugin_min" = "$(opt application/min_ios_version)" ] && [ -d "$plugin/dSYMs/libbb_photo_picker.framework.dSYM" ] \
+	[ "$plugin_min" = "$min_ios" ] && [ -d "$plugin/dSYMs/libbb_photo_picker.framework.dSYM" ] \
 		|| fail "the Photos picker plugin is out of date: run tools/ios-photo-picker.sh, then this again"
 else
 	echo "Note: no Photos picker plugin in this build (tools/ios-photo-picker.sh builds it)." >&2
@@ -80,9 +84,6 @@ fi
 
 # Checks for the mistakes App Store Connect rejects an upload for.
 problems=""
-min_ios=$(opt application/min_ios_version)
-[ "${min_ios%%.*}" -ge 15 ] 2>/dev/null \
-	|| problems="$problems\n- application/min_ios_version is '$min_ios', App Store Connect needs 15.0 or later from April 2027"
 if grep -A1 'UsageDescription</key>' "$plist" | grep -q '<string></string>'; then
 	problems="$problems\n- an empty privacy usage description (fill privacy/*_usage_description in the iOS preset)"
 fi

@@ -26,11 +26,11 @@ for bundle in "$app" "$app"/Frameworks/*.framework; do
 	build=$(xcrun vtool -show-build "$binary")
 	minos=$(echo "$build" | awk '$1 == "minos" { print $2; exit }')
 	sdk=$(echo "$build" | awk '$1 == "sdk" { print $2; exit }')
-	plist_min=$(plutil -extract MinimumOSVersion raw "$bundle/Info.plist")
+	plist_min=$(plutil -extract MinimumOSVersion raw "$bundle/Info.plist" 2>/dev/null) || plist_min=nothing
 	uuid=$(dwarfdump --uuid "$binary" | awk '{ print $2; exit }')
 	echo "$name: iOS $minos or later, iOS $sdk SDK, UUID $uuid"
 	[ "${minos%%.*}" -ge "$min_ios" ] || problem "$name targets iOS $minos, needs $min_ios.0 or later"
-	[ "$plist_min" = "$minos" ] || problem "$name: Info.plist says iOS $plist_min, the binary says $minos"
+	[ "$plist_min" = "$minos" ] || problem "$name: Info.plist says $plist_min, the binary says $minos"
 	[ "${sdk%%.*}" -ge "$min_sdk" ] || problem "$name is built with the iOS $sdk SDK, needs $min_sdk or later"
 	case $symbols in
 		*"$uuid"*) ;;

@@ -1,6 +1,6 @@
 name: iOS build
 
-# Builds the iOS app with the newest Xcode 27 and checks the archive against
+# Builds the iOS app with Xcode 27 and checks the archive against
 # Apple's upload rules (tools/ios-check-archive.sh). Nothing is signed or
 # uploaded. Runs only when something that shapes the iOS build changes.
 on:
@@ -27,9 +27,9 @@ jobs:
       GODOT: /Users/runner/godot/Godot.app/Contents/MacOS/Godot
     steps:
       - uses: actions/checkout@v4
-      - name: Pick the newest Xcode 27
+      # The runner's default Xcode is a released one; the others may be betas.
+      - name: Show the Xcode version
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_27*.app | sort -V | tail -n 1)"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
       - uses: actions/cache@v4

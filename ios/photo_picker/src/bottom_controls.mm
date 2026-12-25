@@ -179,15 +179,22 @@ void BBSelectionTick(void) {
 }
 
 - (void)fadeIn {
-	self.alpha = 0;
-	[UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionAllowUserInteraction
+	if (!_away) self.alpha = 0;
+	_away = NO;
+	self.userInteractionEnabled = YES;
+	self.accessibilityElementsHidden = NO;
+	((UITabBar *)self.touch.view).selectedItem = nil;
+	[UIView animateWithDuration:0.15 delay:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
 		animations:^{ self.alpha = 1; } completion:nil];
 }
 
 - (void)fadeOut {
+	_away = YES;
+	_pending = -1;
 	self.userInteractionEnabled = NO;
 	self.accessibilityElementsHidden = YES;
-	[UIView animateWithDuration:0.12 animations:^{ self.alpha = 0; } completion:^(BOOL done) { [self removeFromSuperview]; }];
+	[UIView animateWithDuration:0.12 delay:0 options:UIViewAnimationOptionBeginFromCurrentState
+		animations:^{ self.alpha = 0; } completion:nil];
 }
 
 // Godot polls every frame. Keep intermediate selections private until lift.

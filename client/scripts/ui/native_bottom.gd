@@ -40,27 +40,26 @@ static func attach(scene: Control, row: HBoxContainer, surface: Control, blocked
 
 
 func _exit_tree() -> void:
-	if not _snapshot.is_empty():
-		_bridge.dismiss(get_instance_id())
+	_bridge.dismiss(get_instance_id())
 	if is_instance_valid(_surface):
 		_surface.modulate.a = 1.0
 
 
-func _dismiss() -> void:
+func _hide() -> void:
 	if _snapshot.is_empty():
 		return
-	_bridge.dismiss(get_instance_id())
+	_bridge.hide(get_instance_id())
 	_snapshot = []
 
 
 func _process(delta: float) -> void:
 	if not _row.is_visible_in_tree() or _blocked.call():
-		_dismiss()
+		_hide()
 		return
 	var rect := _row.get_global_rect()
 	var viewport := _row.get_viewport_rect().size
 	if not rect.has_area() or viewport.x <= 0 or viewport.y <= 0:
-		_dismiss()
+		_hide()
 		return
 	# canvas_items + expand maps the entire viewport to the UIKit view.
 	var frame := Rect2(rect.position / viewport, rect.size / viewport)
@@ -75,7 +74,7 @@ func _process(delta: float) -> void:
 			"badge": tile.badge if tile else "", "enabled": not button.disabled,
 		})
 	if items.is_empty():
-		_dismiss()
+		_hide()
 		return
 	var state := [frame, viewport, items]
 	if _snapshot != state:
@@ -87,7 +86,7 @@ func _process(delta: float) -> void:
 			_refused = 0.0
 			_surface.modulate.a = 0.0
 		else:
-			_dismiss()
+			_hide()
 			_refused += delta
 			if _refused > GIVE_UP:
 				_surface.modulate.a = 1.0

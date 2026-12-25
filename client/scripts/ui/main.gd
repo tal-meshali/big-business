@@ -602,6 +602,9 @@ func _build_dock(height: int) -> void:
 	more.pressed.connect(func() -> void: SheetMotion.open(_more_sheet))
 	_quests_button = _quests_tab
 	var covered := func() -> bool:
+		# Still lifted for the keyboard: the dock is not in its place yet.
+		if position.y < -0.5:
+			return true
 		# Sheets, profile and help are added after the dock.
 		for i in range(bar.get_index() + 1, get_child_count()):
 			var overlay := get_child(i) as Control
@@ -673,7 +676,8 @@ func _full_sheet(panel: Control, dismissed: Callable) -> void:
 	panel.offset_right = -_px(12)
 	panel.offset_top = _insets.x + _px(12)
 	panel.offset_bottom = -_insets.y - _px(12)
-	SheetMotion.attach(panel, panel, dismissed, shade)
+	# The shade leaves with its panel, so it counts as the same sheet.
+	shade.set_meta(SheetMotion.META, SheetMotion.attach(panel, panel, dismissed, shade))
 
 
 func _close_button(sheet: Control) -> Button:

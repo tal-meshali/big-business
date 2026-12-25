@@ -20,6 +20,7 @@ protected:
 		ClassDB::bind_method(D_METHOD("has_glass"), &BBBottomControls::has_glass);
 		ClassDB::bind_method(D_METHOD("present", "owner", "frame", "items"), &BBBottomControls::present);
 		ClassDB::bind_method(D_METHOD("take_press", "owner"), &BBBottomControls::take_press);
+		ClassDB::bind_method(D_METHOD("hide", "owner"), &BBBottomControls::hide);
 		ClassDB::bind_method(D_METHOD("dismiss", "owner"), &BBBottomControls::dismiss);
 		ClassDB::bind_method(D_METHOD("set_haptics", "on"), &BBBottomControls::set_haptics);
 		ClassDB::bind_method(D_METHOD("tick"), &BBBottomControls::tick);
@@ -52,12 +53,16 @@ public:
 				@"index": @(int(item["index"]))}];
 		}
 		BBBottomRow *old = rows[@(id)];
-		if (old && old.superview == host && [old updateFrame:rect items:buttons]) return true;
+		if (old && old.superview == host && [old updateFrame:rect items:buttons]) {
+			if (old.away) [old fadeIn];
+			return true;
+		}
 		BBBottomRow *row = [[BBBottomRow alloc] initWithFrame:rect items:buttons];
 		rows[@(id)] = row;
 		[host addSubview:row];
-		if (old) [old removeFromSuperview];
-		else [row fadeIn];
+		BOOL shown = old && !old.away;
+		[old removeFromSuperview];
+		if (!shown) [row fadeIn];
 		return true;
 	}
 
@@ -69,8 +74,11 @@ public:
 		return index;
 	}
 
+	// Under a sheet: kept, and shown again by the next present().
+	void hide(int64_t id) { [rows[@(id)] fadeOut]; }
+
 	void dismiss(int64_t id) {
-		[rows[@(id)] fadeOut];
+		[rows[@(id)] removeFromSuperview];
 		[rows removeObjectForKey:@(id)];
 	}
 

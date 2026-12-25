@@ -711,6 +711,7 @@ func _show_wait() -> void:
 	_wait_leave.disabled = true
 	if _wait_tween != null:
 		_wait_tween.kill()
+	_wait_panel.visible = true
 	_wait_overlay.visible = true
 	_wait_overlay.modulate.a = 1.0
 	_wait_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1255,6 +1256,7 @@ func _on_reconnected() -> void:
 		_show_reconnect("Could not rejoin this game.", true)
 	else:
 		_reconnect_overlay.visible = false
+		_wait_panel.visible = true
 
 
 func _on_connection_failed(_reason: String) -> void:
@@ -1271,6 +1273,8 @@ func _show_reconnect(text: String, dead: bool) -> void:
 	# Above the get-ready shade and any panel that opened after it.
 	move_child(_reconnect_overlay, -1)
 	_reconnect_overlay.visible = true
+	# Not two panels on top of each other while waiting for the next game.
+	_wait_panel.visible = false
 	_reconnect_text = text
 	_reconnect_dead = dead
 	_reconnect_label.text = text if dead else text + "..."

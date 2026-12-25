@@ -96,6 +96,12 @@ func _run() -> void:
 		return _fail("a resize while waiting must not bring the old result back")
 	if not _table._wait_start.is_visible_in_tree():
 		return _fail("the wait for players should offer Start with bots")
+	_table._show_reconnect("Connection lost. Reconnecting", false)
+	if _table._wait_panel.is_visible_in_tree():
+		return _fail("Reconnecting should stand alone, not on top of the wait")
+	_table._on_reconnected()
+	if not _table._wait_start.is_visible_in_tree():
+		return _fail("the wait should be back after a reconnect")
 	_table._wait_start.pressed.emit()
 	if not await _until(_playing, 5.0):
 		return _fail("Start with bots should start the game")

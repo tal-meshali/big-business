@@ -21,6 +21,8 @@ func _run() -> void:
 	# WHY the whole address: reconnect.gd runs before this in CI and leaves
 	# its proxy's port in the saved settings.
 	_net.set_server_address("127.0.0.1:7350")
+	# A refusal (the server allows 12 new games a minute) names itself.
+	_net.server_error.connect(func(m: String) -> void: print("server error: ", m))
 	if not await _net.connect_to_server():
 		return _fail("could not connect")
 
@@ -44,32 +46,9 @@ func _run() -> void:
 	if not await _until(func() -> bool: return not _table._wait_overlay.visible, 2.0):
 		return _fail("the wait should clear once the game is there")
 
-	# An online game waits for players: it says so and can be cut short.
-	await _net.leave_match()
-	if not await _net.quick_play():
-		return _fail("quick play")
-	_end_game()
-	_table._on_play_again()
-	if not await _until(func() -> bool: return _table._wait_label.text.contains("Starting in"), 5.0):
-		return _fail("the wait for players should count down, got '%s'" % _table._wait_label.text)
-	print("online wait: ", _table._wait_label.text.replace("\n", " "))
-	_table._render()
-	if _table._result_backdrop.visible:
-		return _fail("a resize while waiting must not bring the old result back")
-	if not _table._wait_start.is_visible_in_tree():
-		return _fail("the wait for players should offer Start with bots")
-	_table._wait_start.pressed.emit()
-	if not await _until(_playing, 5.0):
-		return _fail("Start with bots should start the game")
-	if _net.bots_game:
-		return _fail("an online game filled with bots is still an online game")
-
 	# Backing out while the join is on its way leaves no seat behind.
 	# WHY from a bot game: it always gets a new match, while the server's list
 	# of open games lags and can offer the one just left.
-	await _net.leave_match()
-	if not await _net.play_bots(BOTS):
-		return _fail("a bot game to back out from")
 	var asked: String = _net._joining_id
 	_net.play_again()
 	if not await _until(func() -> bool: return _net._joining_id != asked, 5.0):
@@ -92,6 +71,26 @@ func _run() -> void:
 		return _fail("the reconnect never rejoined")
 	if not await _net.play_again() or _net.match_id == finished or not _net.bots_game:
 		return _fail("Play again during a reconnect should still start the next game")
+
+	# An online game waits for players: it says so and can be cut short.
+	await _net.leave_match()
+	if not await _net.quick_play():
+		return _fail("quick play")
+	_end_game()
+	_table._on_play_again()
+	if not await _until(func() -> bool: return _table._wait_label.text.contains("Starting in"), 5.0):
+		return _fail("the wait for players should count down, got '%s'" % _table._wait_label.text)
+	print("online wait: ", _table._wait_label.text.replace("\n", " "))
+	_table._render()
+	if _table._result_backdrop.visible:
+		return _fail("a resize while waiting must not bring the old result back")
+	if not _table._wait_start.is_visible_in_tree():
+		return _fail("the wait for players should offer Start with bots")
+	_table._wait_start.pressed.emit()
+	if not await _until(_playing, 5.0):
+		return _fail("Start with bots should start the game")
+	if _net.bots_game:
+		return _fail("an online game filled with bots is still an online game")
 	await _net.leave_match()
 	print("PLAY AGAIN OK")
 	quit(0)

@@ -448,6 +448,8 @@ func quick_play() -> bool:
 	tutorial_mode = false
 	bots_game = false
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "quick_play", "{}")
+	if leaves != _leave_count:
+		return false
 	if rpc.is_exception():
 		server_error.emit("quick play failed: %s" % rpc.get_exception().message)
 		return false
@@ -467,6 +469,8 @@ func play_bots(count: int) -> bool:
 	var want := clampi(count, MIN_BOTS, MAX_BOTS)
 	var payload := JSON.stringify({"bots": true, "botCount": want})
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "quick_play", payload)
+	if leaves != _leave_count:
+		return false
 	if rpc.is_exception():
 		server_error.emit("bot game failed: %s" % rpc.get_exception().message)
 		return false
@@ -611,6 +615,10 @@ func _join_match(id: String, code: String = "", watch: bool = false, leaves: int
 		return false
 	_joining_id = id
 	_joining_leaves = _leave_count
+	# WHY before the join: the game's first view can come before its answer,
+	# and clearing it then left the table empty until somebody moved.
+	last_view = {}
+	last_earnings = {}
 	var metadata = {"code": code} if not code.is_empty() else null
 	if watch:
 		metadata = {"watch": "1"}
@@ -625,8 +633,6 @@ func _join_match(id: String, code: String = "", watch: bool = false, leaves: int
 		return false
 	match_id = id
 	room_code = code
-	last_view = {}
-	last_earnings = {}
 	return true
 
 

@@ -37,7 +37,7 @@ var _deed_panel: Control
 
 func _init() -> void:
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Shop", true, true)
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Shop", true)
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
 	var column := VBoxContainer.new()
@@ -232,10 +232,10 @@ func _add_row(skin: Dictionary) -> void:
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(names)
-	var label := UiTheme.label(Cosmetics.name_of(id), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.TEXT)
+	var label := UiTheme.label(Cosmetics.name_of(id), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	names.add_child(label)
-	var kind := UiTheme.body("Card back" if slot == "cardBack" else "Table felt", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	var kind := UiTheme.body("Card back" if slot == "cardBack" else "Table felt", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	kind.autowrap_mode = TextServer.AUTOWRAP_OFF
 	names.add_child(kind)
 	var button := _button("")

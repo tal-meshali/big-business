@@ -19,9 +19,9 @@ const STATUS_TEXT := {
 }
 ## What each state means at a glance: live, waiting, refused.
 const STATUS_COLOR := {
-	"Live": UiTheme.MINT,
-	"Waiting for review": UiTheme.GOLD,
-	"Not allowed": Color("#FF8A9A"),
+	"Live": UiTheme.GREEN_INK,
+	"Waiting for review": UiTheme.AMBER_INK,
+	"Not allowed": Companies.ALERT,
 }
 
 ## The last designer_state answer.
@@ -54,7 +54,7 @@ var _picker: PicturePicker
 
 func _init() -> void:
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(UiTheme.VIOLET, "Designer")
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Designer")
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
 	UiTheme.add_grabber(deed["band"])
@@ -116,7 +116,7 @@ func _init() -> void:
 	_parts_list = VBoxContainer.new()
 	_parts_list.add_theme_constant_override("separation", UiTheme.dp(6))
 	_deck_box.add_child(_parts_list)
-	_deck_box.add_child(_label("Pictures are checked before other players see them. Only use pictures you made or have the right to use; pictures that break the rules are removed, and repeat breaks end uploads.", UiTheme.TEXT_SOFT))
+	_deck_box.add_child(_label("Pictures are checked before other players see them. Only use pictures you made or have the right to use; pictures that break the rules are removed, and repeat breaks end uploads.", UiTheme.INK_SOFT))
 
 	_editor = VBoxContainer.new()
 	_editor.add_theme_constant_override("separation", UiTheme.dp(8))
@@ -165,7 +165,7 @@ func _init() -> void:
 		CardArt.save_settings())
 	column.add_child(_show_public_toggle)
 
-	_status = _label("", UiTheme.TEXT_SOFT)
+	_status = _label("", UiTheme.INK_SOFT)
 	column.add_child(_status)
 	frame.add_child(_button("Close", func() -> void:
 		SheetMotion.close(self, func() -> void:
@@ -174,7 +174,7 @@ func _init() -> void:
 	apply_state({})
 
 
-func _label(text: String, color: Color = UiTheme.TEXT) -> Label:
+func _label(text: String, color: Color = UiTheme.OUTLINE) -> Label:
 	return UiTheme.body(text, UiTheme.dp(UiTheme.TYPE_LABEL), color)
 
 
@@ -267,11 +267,11 @@ func _add_part_row(part: String, hash: String, status: String) -> void:
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(names)
-	var name_label := UiTheme.label(part_name(part), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.TEXT)
+	var name_label := UiTheme.label(part_name(part), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	names.add_child(name_label)
 	var state_text: String = STATUS_TEXT.get(status, "Standard") if not hash.is_empty() else "Standard"
-	var state_label := _label(state_text, STATUS_COLOR.get(state_text, UiTheme.TEXT_SOFT))
+	var state_label := _label(state_text, STATUS_COLOR.get(state_text, UiTheme.INK_SOFT))
 	state_label.add_theme_font_size_override("font_size", UiTheme.dp(UiTheme.TYPE_LABEL))
 	state_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	names.add_child(state_label)

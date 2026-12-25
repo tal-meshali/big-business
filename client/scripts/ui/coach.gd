@@ -210,7 +210,7 @@ func _show_next() -> void:
 	_meta.text = "Tutorial · %d of %d" % [n, STEPS.size()]
 	for i in _dots.get_child_count():
 		var dot := StyleBoxFlat.new()
-		dot.bg_color = UiTheme.GOLD if i < n else UiTheme.WELL
+		dot.bg_color = UiTheme.GOLD if i < n else UiTheme.PLATE_EDGE
 		dot.border_color = UiTheme.OUTLINE
 		dot.set_border_width_all(2)
 		dot.set_corner_radius_all(int(3 * _s))

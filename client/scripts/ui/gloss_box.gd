@@ -38,6 +38,8 @@ var pressed := false:
 		pressed = v
 		_dirty = true
 		emit_changed()
+## Light on the face as on glass, for keys that hold a value (Dropdown).
+var glass := false
 ## Always down on its base: a button that is off.
 var sunk := false
 
@@ -119,6 +121,8 @@ func _draw(ci: RID, rect: Rect2) -> void:
 	var body := top.grow_side(SIDE_TOP, -rim)
 	_layers[3].draw(ci, body)
 	_shade(ci, body.grow(-1.0))
+	if glass:
+		reflect(ci, body.grow(-1.0), maxf(2.0, radius - border - 1.0), 0.2, down)
 
 
 ## The rounded shade: lighter at the top, a little darker at the foot.
@@ -148,3 +152,37 @@ func _shade(ci: RID, r: Rect2) -> void:
 ## the corners' height is left out: every button is taller than those.
 func _get_minimum_size() -> Vector2:
 	return Vector2(radius * 2.0 + border * 2.0, border * 2.0 + lip)
+
+
+## Light on glass: a bright upper half with a curved edge, and two slanted
+## streaks near the end, which move a little when the light changes (`at`).
+static func reflect(ci: RID, r: Rect2, corner: float, strength: float, at := 0.0) -> void:
+	if r.size.x < corner * 4.0 or r.size.y < corner * 2.0:
+		return
+	# A tall box (feedback) is lit along its top, not halfway down.
+	var tall := minf(r.size.y, 90.0)
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var bright := Color(1, 1, 1, strength)
+	for i in 7:
+		points.append(r.position + Vector2(corner, corner) + Vector2.LEFT.rotated(PI / 2.0 * i / 6.0) * corner)
+	for i in 7:
+		points.append(Vector2(r.end.x - corner, r.position.y + corner) + Vector2.UP.rotated(PI / 2.0 * i / 6.0) * corner)
+	for i in 14:
+		colors.append(bright)
+	for i in 13:
+		var k := i / 12.0
+		points.append(Vector2(lerpf(r.end.x, r.position.x, k), r.position.y + tall * (0.36 + 0.2 * k * k)))
+		colors.append(Color(1, 1, 1, strength * 0.35))
+	RenderingServer.canvas_item_add_polygon(ci, points, colors)
+	var lean := tall * 0.45
+	var x := lerpf(r.end.x - tall * 1.75, r.end.x - tall * 1.35, at)
+	for streak: Array in [[0.0, tall * 0.3], [tall * 0.42, tall * 0.1]]:
+		var left: float = x + streak[0]
+		var wide: float = streak[1]
+		if left - lean < r.position.x + corner:
+			continue
+		var foot := r.position.y + tall
+		RenderingServer.canvas_item_add_polygon(ci,
+			PackedVector2Array([Vector2(left + lean * 0.5, r.position.y), Vector2(left + wide + lean * 0.5, r.position.y), Vector2(left + wide - lean * 0.5, foot), Vector2(left - lean * 0.5, foot)]),
+			PackedColorArray([Color(1, 1, 1, strength * 0.7), Color(1, 1, 1, strength * 0.7), Color(1, 1, 1, strength * 0.1), Color(1, 1, 1, strength * 0.1)]))

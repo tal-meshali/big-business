@@ -528,12 +528,12 @@ func _build_room_box(box: VBoxContainer) -> void:
 	box.add_child(_room_box)
 	_room_row = _row(_room_box)
 	_room_row.visible = false
-	_room_label = UiTheme.label("", _px(UiTheme.TYPE_HEADING), UiTheme.GOLD, true)
+	_room_label = UiTheme.label("", _px(UiTheme.TYPE_HEADING), UiTheme.SCORE, true)
 	_room_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_room_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_room_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_room_label.custom_minimum_size = Vector2(0, _px(44))
-	# The code to share sits in a well, in gold, so it reads over the rays.
+	# The code to share sits on a plate, in violet, so it reads over the rays.
 	_room_label.add_theme_stylebox_override("normal", UiTheme.well_box())
 	_room_row.add_child(_room_label)
 	_copy_button = UiTheme.button("Copy", _px(14), _px(44))
@@ -643,7 +643,7 @@ func _sheet(title: String) -> Dictionary:
 		if e is InputEventMouseButton and e.pressed:
 			SheetMotion.close(shade))
 	add_child(shade)
-	var deed := UiTheme.panel(Hand.VIOLET, title, true, true)
+	var deed := UiTheme.panel(Hand.VIOLET, title, true)
 	var sheet: PanelContainer = deed["panel"]
 	# WHY it swallows taps: only a tap on the dimmed lobby closes the sheet.
 	sheet.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -843,7 +843,7 @@ func _menu_row(caption: String) -> Button:
 	var row := UiTheme.button(caption, _px(14), _px(48))
 	row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	for state in ["normal", "hover", "pressed", "hover_pressed"]:
-		var face := GlossBox.make(UiTheme.WELL if state == "normal" else UiTheme.ROYAL, _px(9), _px(4), 2)
+		var face := GlossBox.make(Color("#5039AB").darkened(0.06 if "pressed" in state else 0.0), _px(9), _px(4), 2)
 		face.content_margin_top = _px(4)
 		face.content_margin_bottom = _px(8)
 		face.content_margin_left = _px(12)
@@ -853,7 +853,7 @@ func _menu_row(caption: String) -> Button:
 		var center := Vector2(row.size.x - _px(17), row.size.y / 2 - _px(2))
 		var offset := Vector2(_px(2), _px(4))
 		row.draw_polyline(PackedVector2Array([center - offset, center + Vector2(offset.x, 0),
-			center + Vector2(-offset.x, offset.y)]), UiTheme.LILAC, _px(1.5), true))
+			center + Vector2(-offset.x, offset.y)]), UiTheme.CREAM, _px(1.5), true))
 	return row
 
 

@@ -1,9 +1,9 @@
 class_name TabStrip
 extends Control
-## A row of tabs on a sunken night track, for screens split into pages
+## A row of tabs on a lavender track, for screens split into pages
 ## instead of one long scroll (the rules, the quests). The picked tab sits
 ## on a gold pill that slides to the next pick; the others are
-## lilac and their icons dimmed. Each tab has a caption and, optionally, a
+## quieter and their icons dimmed. Each tab has a caption and, optionally, a
 ## GameIcons icon above it. Tap a tab, or use left / right when the strip
 ## has keyboard focus.
 
@@ -54,18 +54,18 @@ func setup(p_tabs: Array, p_s: float) -> void:
 	_pill_down = GlossBox.make(pill_color, 11 * s, 3 * s, 2 * s, true)
 	_track = StyleBoxFlat.new()
 	# Opaque, so the strip reads the same on any surface behind it.
-	_track.bg_color = UiTheme.NIGHT
-	_track.border_color = UiTheme.OUTLINE
+	_track.bg_color = UiTheme.PLATE
+	_track.border_color = UiTheme.PLATE_EDGE
 	_track.set_border_width_all(maxi(2, int(2 * s)))
 	_track.set_corner_radius_all(int(14 * s))
 	_track.anti_aliasing = true
 	_ring = StyleBoxFlat.new()
 	_ring.draw_center = false
-	_ring.border_color = Color.WHITE
+	_ring.border_color = UiTheme.VIOLET
 	_ring.set_border_width_all(maxi(2, int(2 * s)))
 	_ring.set_corner_radius_all(int(12 * s))
 	_press = StyleBoxFlat.new()
-	_press.bg_color = Color(UiTheme.ROYAL_GLOW, 0.45)
+	_press.bg_color = UiTheme.PLATE_EDGE
 	_press.set_corner_radius_all(int(11 * s))
 	_press.anti_aliasing = true
 	for c in _icons:
@@ -246,7 +246,7 @@ func _draw() -> void:
 		var text_y := r.get_center().y - lip * 0.5 + px * 0.36 + sink
 		if icons:
 			text_y = r.end.y - lip - 8.0 * s + sink
-		var color := UiTheme.LILAC.lerp(UiTheme.OUTLINE, on)
+		var color := UiTheme.INK_SOFT.lerp(UiTheme.OUTLINE, on)
 		draw_string(font, Vector2(r.get_center().x - w / 2.0, text_y), label, HORIZONTAL_ALIGNMENT_LEFT, -1, px, color)
 	# WHY has_focus(true): a tap also focuses the strip, and the ring is
 	# only for keyboard and controller users, like Button's focus style.

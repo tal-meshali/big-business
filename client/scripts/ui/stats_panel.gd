@@ -14,7 +14,7 @@ var _rows: VBoxContainer
 
 func _init() -> void:
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(UiTheme.VIOLET, "Your stats")
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Your stats")
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
 	UiTheme.add_grabber(deed["band"])
@@ -33,7 +33,7 @@ func _init() -> void:
 	_rows = VBoxContainer.new()
 	_rows.add_theme_constant_override("separation", UiTheme.dp(6))
 	content.add_child(_rows)
-	_body = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.TEXT_SOFT)
+	_body = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.INK_SOFT)
 	content.add_child(_body)
 	var close := UiTheme.button("Close", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.dp(44), "ghost")
 	close.pressed.connect(func() -> void: SheetMotion.close(self, closed.emit))
@@ -65,7 +65,7 @@ func apply(data: Dictionary) -> void:
 		var name_label := UiTheme.body(fact[0], UiTheme.dp(UiTheme.TYPE_BODY))
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(name_label)
-		var value := UiTheme.title(fact[1], UiTheme.dp(UiTheme.TYPE_HEADING), UiTheme.GOLD)
+		var value := UiTheme.label(fact[1], UiTheme.dp(UiTheme.TYPE_HEADING), UiTheme.SCORE, true)
 		value.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		line.add_child(value)
 		_rows.add_child(row)
@@ -88,8 +88,8 @@ func apply(data: Dictionary) -> void:
 		dot.texture = UiTheme.dot_icon(Companies.color_of(c), UiTheme.dp(12))
 		dot.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 		item.add_child(dot)
-		item.add_child(UiTheme.label(Companies.short_name_of(c), UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT))
-		item.add_child(UiTheme.title(str(int(maj[c])), UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.GOLD))
+		item.add_child(UiTheme.label(Companies.short_name_of(c), UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT))
+		item.add_child(UiTheme.label(str(int(maj[c])), UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.SCORE, true))
 		counts.add_child(item)
 	_rows.add_child(row)
 

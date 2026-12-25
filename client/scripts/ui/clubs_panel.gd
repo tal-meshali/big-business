@@ -11,12 +11,13 @@ var _content: VBoxContainer
 var _adjective: Dropdown
 var _noun: Dropdown
 var _crest := 0
+var _words := Vector2i.ZERO
 var _crest_buttons: Array[Button] = []
 
 
 func _init() -> void:
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Clubs", true, true)
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Clubs", true)
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
 	var column := VBoxContainer.new()
@@ -60,7 +61,14 @@ func refresh() -> void:
 	var listing: Dictionary = {}
 	if not data.get("club") is Dictionary:
 		listing = await ClubsApi.list()
+	# The rebuild would close a list the player is choosing from.
+	while _choosing():
+		await get_tree().process_frame
 	apply_state(data, listing)
+
+
+func _choosing() -> bool:
+	return is_inside_tree() and is_instance_valid(_adjective) and (_adjective.is_open() or _noun.is_open())
 
 
 ## Builds the screen from club_state (and club_list when not in a club).
@@ -111,14 +119,14 @@ func _build_club(club: Dictionary, max_members: int) -> void:
 		names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		line.add_child(names)
-		var name_label := UiTheme.label(String(m.get("name", "?")), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.TEXT)
+		var name_label := UiTheme.label(String(m.get("name", "?")), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		names.add_child(name_label)
 		if String(m.get("role", "")) != "member":
-			var role_label := _label(String(m.get("role", "")).capitalize(), UiTheme.TYPE_LABEL, UiTheme.TEXT_SOFT)
+			var role_label := _label(String(m.get("role", "")).capitalize(), UiTheme.TYPE_LABEL, UiTheme.INK_SOFT)
 			role_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 			names.add_child(role_label)
-		var week := UiTheme.title("%d pts" % int(m.get("week", 0)), UiTheme.dp(UiTheme.TYPE_HEADING), UiTheme.GOLD)
+		var week := UiTheme.label("%d pts" % int(m.get("week", 0)), UiTheme.dp(UiTheme.TYPE_HEADING), UiTheme.SCORE, true)
 		week.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		line.add_child(week)
 		if _may_remove(role, String(m.get("role", ""))) and String(m.get("userId", "")) != Net.user_id:
@@ -141,6 +149,11 @@ func _build_start() -> void:
 	names.add_theme_constant_override("separation", UiTheme.dp(6))
 	_adjective = Dropdown.new(ClubsApi.ADJECTIVES)
 	_noun = Dropdown.new(ClubsApi.NOUNS)
+	# The words picked so far outlive the rebuild, like the crest.
+	_adjective.select(_words.x)
+	_noun.select(_words.y)
+	_adjective.item_selected.connect(func(i: int) -> void: _words.x = i)
+	_noun.item_selected.connect(func(i: int) -> void: _words.y = i)
 	names.add_child(_adjective)
 	names.add_child(_noun)
 	_content.add_child(names)
@@ -181,10 +194,10 @@ func _build_join(clubs: Array) -> void:
 		names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		line.add_child(names)
-		var name_label := UiTheme.label(String(c.get("name", "")), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.TEXT)
+		var name_label := UiTheme.label(String(c.get("name", "")), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		names.add_child(name_label)
-		var count := _label("%d of %d members" % [int(c.get("count", 0)), int(c.get("max", 30))], UiTheme.TYPE_LABEL, UiTheme.TEXT_SOFT)
+		var count := _label("%d of %d members" % [int(c.get("count", 0)), int(c.get("max", 30))], UiTheme.TYPE_LABEL, UiTheme.INK_SOFT)
 		count.autowrap_mode = TextServer.AUTOWRAP_OFF
 		names.add_child(count)
 		var join := _button("Join")
@@ -256,7 +269,7 @@ func _heading(text: String) -> Control:
 	return pad
 
 
-func _label(text: String, size_dp: float, color: Color = UiTheme.TEXT) -> Label:
+func _label(text: String, size_dp: float, color: Color = UiTheme.OUTLINE) -> Label:
 	return UiTheme.body(text, UiTheme.dp(size_dp), color)
 
 

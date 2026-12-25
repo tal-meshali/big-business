@@ -43,7 +43,7 @@ var _status_is_hint := true
 func _init() -> void:
 	# The cream sheet of Friends, Shop and Clubs.
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Quests", true, true)
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Quests", true)
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
 	var column := VBoxContainer.new()
@@ -205,14 +205,14 @@ func _add_row(parent: Control, q: Dictionary) -> void:
 	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	col.add_theme_constant_override("separation", UiTheme.dp(4))
 	line.add_child(col)
-	var label := UiTheme.label(String(q.get("text", "")), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.TEXT)
+	var label := UiTheme.label(String(q.get("text", "")), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(label)
 	var bar := UiTheme.meter(UiTheme.MINT, UiTheme.dp(8))
 	bar.max_value = maxf(1.0, float(q.get("target", 1)))
 	bar.value = float(q.get("progress", 0))
 	col.add_child(bar)
-	var count := UiTheme.body("%d of %d  ·  +%d XP" % [int(q.get("progress", 0)), int(q.get("target", 1)), int(q.get("xp", 0))], UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	var count := UiTheme.body("%d of %d  ·  +%d XP" % [int(q.get("progress", 0)), int(q.get("target", 1)), int(q.get("xp", 0))], UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	# WHY: starts with a number; a right-to-left locale would reorder it.
 	count.text_direction = Control.TEXT_DIRECTION_LTR
 	col.add_child(count)
@@ -238,7 +238,7 @@ func _add_row(parent: Control, q: Dictionary) -> void:
 	tick.custom_minimum_size = Vector2(UiTheme.dp(16), UiTheme.dp(16))
 	tick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	done.add_child(tick)
-	var collected := UiTheme.body("Collected", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT)
+	var collected := UiTheme.body("Collected", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
 	# WHY: one word in a centred slot. A wrapping label has no width of its
 	# own there and would stand the word on end, a letter to a line.
 	collected.autowrap_mode = TextServer.AUTOWRAP_OFF

@@ -2,8 +2,8 @@ class_name SlotBox
 extends StyleBox
 ## A text box: a slot cut into a raised frame, the counterpart of a raised key
 ## (GlossBox). The frame stands on a darker side like a key's, the slot is
-## dark and shaded from above. While it is typed in, the frame turns gold and
-## gives off light, and the slot is lit. `light` fades between the two.
+## pale glass, shaded from above, with the room's light on it. While it is typed in, the frame turns gold
+## and gives off light, and the glass warms. `light` fades between the two.
 
 ## Meta on a field: how lit it is, 0 to 1. Without it, focus decides.
 const LIGHT := &"slot_light"
@@ -13,8 +13,11 @@ const OFF := 0.22
 
 const FRAME := Color("#8772F6")
 const FRAME_ON := Color("#FFC83D")
-const WELL := Color("#170F3D")
-const WELL_ON := Color("#231858")
+const PAPER := Color("#F0EAFF")
+const PAPER_ON := Color("#FFF3CF")
+## The slot's far wall, in shade.
+const WALL := Color("#CFC5EE")
+const WALL_ON := Color("#EBD594")
 const INK := Color("#1A1238")
 
 const RADIUS := 16
@@ -59,6 +62,16 @@ static func frame_for(edit: TextEdit) -> PanelContainer:
 	frame.add_theme_stylebox_override("panel", make(8.0))
 	frame.add_child(edit)
 	attach(edit, frame)
+	# The slot's edge is part of the box: a tap there types too. On the lift,
+	# and not after a drag, which pulls the sheet.
+	var down := [Vector2.INF]
+	frame.gui_input.connect(func(e: InputEvent) -> void:
+		if not (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT):
+			return
+		if e.pressed:
+			down[0] = e.global_position
+		elif down[0].distance_to(e.global_position) < 16.0:
+			edit.grab_focus())
 	return frame
 
 
@@ -111,15 +124,15 @@ func _draw(ci: RID, rect: Rect2) -> void:
 		return
 	_hole.bg_color = INK
 	_hole.draw(ci, hole)
-	# The far wall of the slot is in shade, the near one catches the light.
+	# The far wall of the slot is in shade.
 	var slot := hole.grow(-LINE)
-	var well := WELL.lerp(WELL_ON, lit)
-	_well.bg_color = well.darkened(0.45)
+	_well.bg_color = WALL.lerp(WALL_ON, lit)
 	_well.draw(ci, slot)
-	_well.bg_color = well.lightened(0.16)
-	_well.draw(ci, slot.grow_side(SIDE_TOP, -5.0))
-	_well.bg_color = well
-	_well.draw(ci, slot.grow_individual(0, -5.0, 0, -LINE))
+	_well.bg_color = Color("#E9E5F3") if off else PAPER.lerp(PAPER_ON, lit)
+	var glass := slot.grow_side(SIDE_TOP, -4.0)
+	_well.draw(ci, glass)
+	if not off:
+		GlossBox.reflect(ci, glass.grow(-1.0), RADIUS - 9.0, 0.95, lit)
 
 
 func _get_minimum_size() -> Vector2:

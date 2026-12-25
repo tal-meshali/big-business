@@ -72,8 +72,7 @@ const PAGES := [
 ]
 
 ## Text on the royal sheet: cream for reading, gold for the words that matter.
-const CREAM := Color("#FFF6DE")
-const KEYWORD := Color("#FFC83D")
+const KEYWORD := UiTheme.SCORE
 
 var tabs: TabStrip
 var pages: Array[Control] = []
@@ -126,8 +125,8 @@ func _build() -> void:
 	_sheet.offset_right = -_px(10)
 	_sheet.offset_top = insets.x + _px(10)
 	_sheet.offset_bottom = -insets.y - _px(10)
-	_sheet.add_theme_stylebox_override("panel", UiTheme.royal_sheet_style(_s))
-	UiTheme.add_grabber(_sheet)
+	_sheet.add_theme_stylebox_override("panel", UiTheme.paper_sheet_style(_s))
+	UiTheme.add_grabber(_sheet, Color(UiTheme.OUTLINE, 0.25))
 	add_child(_sheet)
 
 	var column := VBoxContainer.new()
@@ -210,7 +209,7 @@ func _page_scroll() -> ScrollContainer:
 
 
 func _page_title(text: String) -> Label:
-	var l := UiTheme.outlined(text, _px(25))
+	var l := UiTheme.label(text, _px(25), UiTheme.OUTLINE, true)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
 
@@ -219,14 +218,14 @@ func _add_section(box: VBoxContainer, section: Dictionary) -> void:
 	var group := VBoxContainer.new()
 	group.add_theme_constant_override("separation", _px(4))
 	if section.has("title"):
-		var h := UiTheme.outlined(section["title"], _px(20))
+		var h := UiTheme.label(section["title"], _px(20), UiTheme.OUTLINE, true)
 		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		group.add_child(h)
 	group.add_child(_body(section["body"]))
 	box.add_child(group)
 
 
-## A paragraph in cream, with **marked** words in gold.
+## A paragraph in ink, with **marked** words in violet.
 func _body(text: String) -> RichTextLabel:
 	var r := RichTextLabel.new()
 	r.bbcode_enabled = true
@@ -238,13 +237,13 @@ func _body(text: String) -> RichTextLabel:
 	r.add_theme_font_override("bold_font", UiTheme.ui_font())
 	r.add_theme_font_size_override("normal_font_size", _px(17.5))
 	r.add_theme_font_size_override("bold_font_size", _px(17.5))
-	r.add_theme_color_override("default_color", CREAM)
+	r.add_theme_color_override("default_color", UiTheme.OUTLINE)
 	r.add_theme_constant_override("line_separation", _px(2.5))
 	r.text = markup(text)
 	return r
 
 
-## "**word**" to gold bold BBCode; everything else escaped as plain text.
+## "**word**" to violet bold BBCode; everything else escaped as plain text.
 static func markup(text: String) -> String:
 	var parts := text.replace("[", "[lb]").split("**")
 	var out := ""
@@ -282,7 +281,7 @@ func _step(n: int, title: String, body: String) -> PanelContainer:
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.add_theme_constant_override("separation", _px(3))
 	row.add_child(text)
-	text.add_child(UiTheme.outlined(title, _px(20)))
+	text.add_child(UiTheme.label(title, _px(20), UiTheme.OUTLINE, true))
 	text.add_child(_body(body))
 	return plate
 
@@ -372,7 +371,7 @@ func _coin(gold: bool) -> Control:
 		c.draw_string_outline(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, px, _px(5), UiTheme.OUTLINE)
 		c.draw_string(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color.WHITE))
 	box.add_child(c)
-	var caption := UiTheme.label("Bronze: worth 1" if not gold else "Gold: worth 3", _px(14), UiTheme.LILAC, true)
+	var caption := UiTheme.label("Bronze: worth 1" if not gold else "Gold: worth 3", _px(14), UiTheme.INK_SOFT, true)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(caption)
 	return box
@@ -401,7 +400,7 @@ func _build_settings_page() -> ScrollContainer:
 	_email_button.visible = not AppInfo.SUPPORT_EMAIL.is_empty()
 	_privacy_button = _link_button(links, "Privacy policy", _unless_swiped(func() -> void: OS.shell_open(AppInfo.PRIVACY_URL)))
 	_privacy_button.visible = not AppInfo.PRIVACY_URL.is_empty()
-	var version := UiTheme.label("Big Business %s" % AppInfo.version(), _px(13), UiTheme.LILAC)
+	var version := UiTheme.label("Big Business %s" % AppInfo.version(), _px(13), UiTheme.INK_SOFT)
 	version.add_theme_font_override("font", UiTheme.body_font())
 	box.add_child(version)
 	return scroll
@@ -423,7 +422,7 @@ func _switch_row(box: VBoxContainer, text: String, handler: Callable) -> Button:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", _px(10))
 	plate.add_child(row)
-	var l := UiTheme.outlined(text, _px(18))
+	var l := UiTheme.label(text, _px(18), UiTheme.OUTLINE, true)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(l)

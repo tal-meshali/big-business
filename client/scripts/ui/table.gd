@@ -479,10 +479,10 @@ func _build_top_bar() -> void:
 	brand.tilt = 0.0
 	brand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_top_left.add_child(brand)
-	# The step timer in a dark pill, like the streak in the lobby's HUD; it
+	# The step timer in a cream pill, like the plates round the table; it
 	# turns red and ticks while your own step runs out.
 	_timer_pill = PanelContainer.new()
-	var pill := UiTheme.ink_box(UiTheme.NIGHT, _px(15), maxi(2, _px(1.5)))
+	var pill := UiTheme.ink_box(UiTheme.CREAM, _px(15), maxi(2, _px(1.5)))
 	pill.content_margin_left = _px(9)
 	pill.content_margin_right = _px(9)
 	pill.content_margin_top = _px(3)
@@ -492,7 +492,7 @@ func _build_top_bar() -> void:
 	_timer_pill.visible = false
 	_timer_pill.resized.connect(func() -> void: _timer_pill.pivot_offset = _timer_pill.size / 2.0)
 	top.add_child(_timer_pill)
-	_timer_label = UiTheme.title("", _px(15), UiTheme.GOLD)
+	_timer_label = UiTheme.label("", _px(15), UiTheme.OUTLINE, true)
 	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_timer_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	# WHY: wide enough for two digits, so the pill does not twitch at 9s.
@@ -609,10 +609,10 @@ func _build_result_panel() -> void:
 	_result_rows.add_theme_constant_override("separation", _px(6))
 	result_box.add_child(_result_rows)
 	# Who collected what, company by company, in the quieter second voice.
-	_result_label = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_result_label = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	result_box.add_child(_result_label)
 	# Why there is no earnings report: said once, plainly (see _render_result).
-	_result_away = UiTheme.body("You were away, so a bot finished this game for you. It paid no XP.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT)
+	_result_away = UiTheme.body("You were away, so a bot finished this game for you. It paid no XP.", _px(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
 	_result_away.visible = false
 	result_box.add_child(_result_away)
 	var result_buttons := HBoxContainer.new()
@@ -739,7 +739,7 @@ func _layout() -> void:
 
 
 ## The countdown before the first turn: a gold 3-2-1 over rays, who starts,
-## then the seat order on a royal card. The shade covers the whole screen,
+## then the seat order on a cream card. The shade covers the whole screen,
 ## home indicator included; the top bar is lifted above it while it
 ## shows so Forfeit stays in reach.
 func _build_get_ready() -> void:
@@ -773,7 +773,7 @@ func _build_get_ready() -> void:
 	var card := PanelContainer.new()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
-	style.bg_color = UiTheme.ROYAL
+	style.bg_color = UiTheme.CREAM
 	style.border_color = UiTheme.OUTLINE
 	style.set_border_width_all(_px(2))
 	style.border_width_bottom = _px(5)
@@ -791,12 +791,12 @@ func _build_get_ready() -> void:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation", _px(6))
 	card.add_child(box)
-	var order_title := UiTheme.label("TURN ORDER", _px(11), UiTheme.LILAC, true)
+	var order_title := UiTheme.label("TURN ORDER", _px(11), UiTheme.INK_SOFT, true)
 	box.add_child(order_title)
-	_ready_seats = UiTheme.label("", _px(16), UiTheme.CREAM)
+	_ready_seats = UiTheme.label("", _px(16), UiTheme.OUTLINE)
 	_ready_seats.add_theme_constant_override("line_spacing", _px(2))
 	box.add_child(_ready_seats)
-	var tip := UiTheme.label("Collect shares, hold the most of a company, and cash in on dividend day.", _px(12), UiTheme.LILAC)
+	var tip := UiTheme.label("Collect shares, hold the most of a company, and cash in on dividend day.", _px(12), UiTheme.INK_SOFT)
 	tip.add_theme_font_override("font", UiTheme.body_font())
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.custom_minimum_size = Vector2(_px(244), 0)
@@ -841,8 +841,8 @@ func _build_notice() -> void:
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(holder)
 	_notice = PanelContainer.new()
-	_notice.theme = UiTheme.night_theme()
-	var toast := UiTheme.ink_box(Color(UiTheme.OUTLINE, 0.94), _px(14), maxi(2, _px(1.5)))
+	_notice.theme = UiTheme.paper_theme()
+	var toast := UiTheme.ink_box(UiTheme.CREAM, _px(14), maxi(2, _px(1.5)))
 	toast.content_margin_left = _px(14)
 	toast.content_margin_right = _px(14)
 	toast.content_margin_top = _px(3)
@@ -904,7 +904,7 @@ func _build_social_layer() -> void:
 	_emote_bar.offset_left = _px(10)
 	_emote_bar.offset_right = -_px(10)
 	_emote_bar.visible = false
-	var bar_style := UiTheme.ink_box(UiTheme.ROYAL, _px(14), maxi(2, _px(1.5)))
+	var bar_style := UiTheme.ink_box(UiTheme.CREAM, _px(14), maxi(2, _px(1.5)))
 	bar_style.border_width_bottom = maxi(2, _px(1.5)) + _px(3)
 	bar_style.set_content_margin_all(_px(8))
 	bar_style.content_margin_bottom = _px(11)
@@ -945,7 +945,7 @@ func _build_social_layer() -> void:
 	# Seat plates abbreviate names at crowded tables. Read-only headings
 	# show the full identity and balance without adding a tappable action.
 	_seat_menu.theme = Theme.new()
-	_seat_menu.theme.set_color("font_disabled_color", "PopupMenu", UiTheme.TEXT_SOFT)
+	_seat_menu.theme.set_color("font_disabled_color", "PopupMenu", UiTheme.INK_SOFT)
 	_seat_menu.add_item("", 3)
 	_seat_menu.set_item_disabled(0, true)
 	_seat_menu.set_item_auto_translate_mode(0, Node.AUTO_TRANSLATE_MODE_DISABLED)
@@ -1473,8 +1473,8 @@ func _update_urgency(remaining: int) -> void:
 	if urgent != _was_urgent:
 		_was_urgent = urgent
 		var pill: StyleBoxFlat = _timer_pill.get_theme_stylebox("panel")
-		pill.bg_color = UiTheme.BADGE if urgent else UiTheme.NIGHT
-		_timer_label.add_theme_color_override("font_color", Color.WHITE if urgent else UiTheme.GOLD)
+		pill.bg_color = UiTheme.BADGE if urgent else UiTheme.CREAM
+		_timer_label.add_theme_color_override("font_color", Color.WHITE if urgent else UiTheme.OUTLINE)
 	# On your own turn the pill wears a gold rim: with no turn words in the
 	# top bar, this is its sign that the move is yours.
 	var mine := _is_my_turn()

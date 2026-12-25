@@ -13,7 +13,7 @@ signal gifts_collected
 signal watch_started
 
 const ONLINE := UiTheme.MINT
-const OFFLINE := Color("#8F88C0")
+const OFFLINE := Color("#A79FCF")
 ## Minimum touch target on a phone.
 const TOUCH := 48
 ## Nakama friend states.
@@ -57,7 +57,7 @@ func _ready() -> void:
 func _build() -> void:
 	# The night panel supplies the look; this container only positions it.
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Friends", true, true)
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Friends", true)
 	add_child(deed["panel"])
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", UiTheme.dp(8))
@@ -109,7 +109,7 @@ func _build() -> void:
 	_row_menu.transparent_bg = true
 	# A read-only heading keeps the full name visible before removal.
 	_row_menu.theme = Theme.new()
-	_row_menu.theme.set_color("font_disabled_color", "PopupMenu", UiTheme.TEXT_SOFT)
+	_row_menu.theme.set_color("font_disabled_color", "PopupMenu", UiTheme.INK_SOFT)
 	_row_menu.add_item("", 1)
 	_row_menu.set_item_disabled(0, true)
 	_row_menu.set_item_auto_translate_mode(0, Node.AUTO_TRANSLATE_MODE_DISABLED)
@@ -201,7 +201,7 @@ func _friend_row(f: Dictionary) -> HBoxContainer:
 	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(dot)
 
-	var name_label := UiTheme.label(String(f.get("name", "?")), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.TEXT)
+	var name_label := UiTheme.label(String(f.get("name", "?")), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER

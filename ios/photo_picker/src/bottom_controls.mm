@@ -127,9 +127,13 @@ void BBSelectionTick(void) {
 		bar.tintColor = gold;
 		if (@available(iOS 26.0, *)) {
 		} else {
-			// The older bar's square backdrop shows inside the game's round one.
+			// The game's own round bar stays behind this one (native_bottom.gd).
 			UITabBarAppearance *look = [UITabBarAppearance new];
 			[look configureWithTransparentBackground];
+			// The system's grey is too faint on violet.
+			UIColor *lilac = [UIColor colorWithRed:0.82 green:0.79 blue:0.95 alpha:1];
+			look.stackedLayoutAppearance.normal.iconColor = lilac;
+			look.stackedLayoutAppearance.normal.titleTextAttributes = @{NSForegroundColorAttributeName: lilac};
 			bar.standardAppearance = look;
 		}
 		NSMutableArray<UITabBarItem *> *tabs = [NSMutableArray array];

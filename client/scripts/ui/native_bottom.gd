@@ -23,6 +23,10 @@ static func attach(scene: Control, row: HBoxContainer, surface: Control, dock: b
 	mirror._bridge = Engine.get_singleton("BBBottomControls")
 	mirror._row = row
 	mirror._surface = surface
+	# WHY: before iOS 26 Apple's bar has no glass of its own, so only the
+	# drawn tabs make way for it and the game's bar stays behind them.
+	if dock and mirror._bridge.has_method("has_glass") and not mirror._bridge.has_glass():
+		mirror._surface = row
 	mirror._dock = dock
 	mirror._blocked = blocked
 	scene.add_child(mirror)

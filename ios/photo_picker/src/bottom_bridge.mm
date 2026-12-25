@@ -18,6 +18,7 @@ class BBBottomControls : public Object {
 protected:
 	static void _bind_methods() {
 		ClassDB::bind_method(D_METHOD("supports_rows"), &BBBottomControls::supports_rows);
+		ClassDB::bind_method(D_METHOD("has_glass"), &BBBottomControls::has_glass);
 		ClassDB::bind_method(D_METHOD("present", "owner", "frame", "dock", "items"), &BBBottomControls::present);
 		ClassDB::bind_method(D_METHOD("take_press", "owner"), &BBBottomControls::take_press);
 		ClassDB::bind_method(D_METHOD("dismiss", "owner"), &BBBottomControls::dismiss);
@@ -26,6 +27,11 @@ protected:
 
 public:
 	bool supports_rows() const { return true; }
+
+	bool has_glass() const {
+		if (@available(iOS 26.0, *)) return true;
+		return false;
+	}
 
 	bool present(int64_t id, Rect2 frame, bool dock, Array items) {
 		if (!NSThread.isMainThread) return false;

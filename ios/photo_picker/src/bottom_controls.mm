@@ -179,6 +179,8 @@ void BBSelectionTick(void) {
 }
 
 - (void)fadeIn {
+	// A finger that was down when the row was hidden may have lifted since.
+	_pending = -1;
 	if (!_away) self.alpha = 0;
 	_away = NO;
 	self.userInteractionEnabled = YES;

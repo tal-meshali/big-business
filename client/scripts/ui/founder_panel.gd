@@ -198,20 +198,11 @@ func _build_studio(parent: Control) -> void:
 	top.add_child(right)
 	right.add_child(_heading("Company name"))
 	_name_edit = LineEdit.new()
+	SlotBox.attach(_name_edit)
 	_name_edit.max_length = Companies.NAME_MAX
 	_name_edit.placeholder_text = "Type a name"
 	_name_edit.custom_minimum_size = Vector2(0, ROW_HEIGHT)
 	_name_edit.add_theme_font_size_override("font_size", 22)
-	# WHY a lilac rim: the theme's well rim is lost on the night plate, and
-	# players did not see that the name is a field they can type in.
-	var rim := StyleBoxFlat.new()
-	rim.bg_color = UiTheme.WELL
-	rim.border_color = UiTheme.LILAC
-	rim.set_border_width_all(3)
-	rim.set_corner_radius_all(12)
-	rim.content_margin_left = 16
-	rim.content_margin_right = 16
-	_name_edit.add_theme_stylebox_override("normal", rim)
 	# The x empties the field in one tap.
 	_name_edit.clear_button_enabled = true
 	_name_edit.text_changed.connect(_on_name_typed)

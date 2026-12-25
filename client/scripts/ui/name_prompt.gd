@@ -108,6 +108,7 @@ func _ready() -> void:
 	body.add_child(_hint)
 
 	_edit = LineEdit.new()
+	SlotBox.attach(_edit)
 	_edit.placeholder_text = "Nickname"
 	_edit.max_length = NamesApi.MAX_LENGTH
 	_edit.custom_minimum_size = Vector2(0, _px(48))

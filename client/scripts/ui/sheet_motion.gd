@@ -33,6 +33,9 @@ enum Pull { NONE, WAITING, MOVING }
 static var _open: Array[SheetMotion] = []
 ## Tests and screenshots: sheets are in place at once.
 static var instant := false
+## A Dropdown whose list is open over the sheet: it has the touches and
+## Android's back until it closes.
+static var over: Control
 
 var _root: Control
 var _surface: Control
@@ -344,7 +347,9 @@ func _dismiss() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and not _open.is_empty() and _open.back() == self and not _closing:
-		if editing.is_valid() and editing.call():
+		if over != null:
+			over.call("close_list")
+		elif editing.is_valid() and editing.call():
 			end_edit.call()
 		elif can_dismiss:
 			_dismiss()
@@ -353,6 +358,8 @@ func _notification(what: int) -> void:
 ## WHY _input: buttons and lists under the finger take the touch, so the
 ## sheet watches it on the way in and only consumes it once it is a pull.
 func _input(event: InputEvent) -> void:
+	if over != null:
+		return
 	# Nothing on a leaving sheet may be tapped, also when it uncovers a new one.
 	if _closing and _root.is_visible_in_tree() and event is InputEventMouseButton and event.pressed \
 			and event.button_index == MOUSE_BUTTON_LEFT and _card.get_global_rect().has_point(event.position):

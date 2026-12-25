@@ -68,8 +68,9 @@ jobs:
           set -o pipefail
           ./godot --headless --path client --script res://tests/sheet_motion.gd 2>&1 | tee motion.log
           ./godot --headless --path client --script res://tests/button_press.gd 2>&1 | tee press.log
-          if grep -q "SCRIPT ERROR" motion.log press.log; then
-            echo "::error::The sheet or button test hit a script error (see the log above)."
+          ./godot --headless --path client --script res://tests/fields.gd 2>&1 | tee fields.log
+          if grep -q "SCRIPT ERROR" motion.log press.log fields.log; then
+            echo "::error::The sheet, button or field test hit a script error (see the log above)."
             exit 1
           fi
       - name: Founder and Designer sheets scroll by touch, names empty, pictures load

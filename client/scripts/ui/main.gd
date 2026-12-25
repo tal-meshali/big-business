@@ -697,6 +697,7 @@ func _build_join_sheet() -> void:
 	body.add_child(_join_hint)
 	_join_row = _row(body)
 	_code_edit = LineEdit.new()
+	SlotBox.attach(_code_edit)
 	_code_edit.placeholder_text = "Room code"
 	_code_edit.max_length = 16
 	_code_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -905,6 +906,7 @@ func _build_more_sheet() -> void:
 	server.add_child(UiTheme.caption("Server", _px(UiTheme.TYPE_CAPTION), UiTheme.INK_SOFT))
 	var server_row := _row(server)
 	_host_edit = LineEdit.new()
+	SlotBox.attach(_host_edit)
 	_host_edit.placeholder_text = "127.0.0.1 or https://your.domain"
 	_host_edit.text = Net.server_address()
 	_host_edit.custom_minimum_size = Vector2(0, maxf(48, _px(44)))

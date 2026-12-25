@@ -67,6 +67,7 @@ func _build() -> void:
 	add_row.add_theme_constant_override("separation", UiTheme.dp(8))
 	box.add_child(add_row)
 	_name_edit = LineEdit.new()
+	SlotBox.attach(_name_edit)
 	_name_edit.placeholder_text = "Friend's player name"
 	_name_edit.max_length = 16
 	_name_edit.custom_minimum_size = Vector2(0, maxi(TOUCH, UiTheme.dp(44)))

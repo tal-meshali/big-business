@@ -103,7 +103,7 @@ func _build_form() -> void:
 	_edit.add_theme_font_size_override("font_size", _px(UiTheme.TYPE_BODY))
 	_edit.add_theme_font_override("font", UiTheme.body_font())
 	_edit.text_changed.connect(_on_text_changed)
-	_form.add_child(_edit)
+	_form.add_child(SlotBox.frame_for(_edit))
 
 	# The count, only near the limit, right under the field.
 	_count = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
@@ -202,6 +202,7 @@ func _build_form() -> void:
 
 func _field(hint: String, max_length: int, keyboard: LineEdit.VirtualKeyboardType) -> LineEdit:
 	var f := LineEdit.new()
+	SlotBox.attach(f)
 	f.placeholder_text = hint
 	f.max_length = max_length
 	f.virtual_keyboard_type = keyboard

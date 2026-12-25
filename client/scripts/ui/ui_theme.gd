@@ -111,34 +111,20 @@ static func get_theme() -> Theme:
 	t.set_type_variation("DangerButton", "Button")
 	_gloss_styles(t, "DangerButton", Color("#B32948"))
 
-	# Text fields are wells sunk into the panel: night fill, cream text, a
-	# gold rim and caret while typing.
-	var edit := _box(WELL, OUTLINE, 3)
-	edit.set_corner_radius_all(12)
-	edit.content_margin_left = 16
-	edit.content_margin_right = 16
-	t.set_stylebox("normal", "LineEdit", edit)
-	var edit_focus := _box(WELL, GOLD, 3)
-	edit_focus.set_corner_radius_all(12)
-	edit_focus.content_margin_left = 16
-	edit_focus.content_margin_right = 16
-	t.set_stylebox("focus", "LineEdit", edit_focus)
-	t.set_stylebox("read_only", "LineEdit", edit)
+	# Text fields are slots cut into a raised frame, which turns gold while
+	# typing (SlotBox). The box itself follows the focus, so the engine's own
+	# focus box stays empty. Longer text (feedback) sits in the same slot, as
+	# a bare TextEdit: it draws its lines right to its own edge, over a frame.
+	t.set_stylebox("normal", "LineEdit", SlotBox.make())
+	t.set_stylebox("focus", "LineEdit", StyleBoxEmpty.new())
+	t.set_stylebox("read_only", "LineEdit", SlotBox.make(4.0, true))
+	for state in ["normal", "focus", "read_only"]:
+		t.set_stylebox(state, "TextEdit", StyleBoxEmpty.new())
 	t.set_color("font_color", "LineEdit", TEXT)
 	t.set_color("font_placeholder_color", "LineEdit", Color(TEXT_SOFT, 0.8))
 	t.set_color("caret_color", "LineEdit", GOLD)
 	t.set_color("selection_color", "LineEdit", Color(VIOLET, 0.7))
 	t.set_font_size("font_size", "LineEdit", 24)
-	# Longer text (feedback) uses the same well as a one-line field.
-	var area := edit.duplicate()
-	area.content_margin_top = 10
-	area.content_margin_bottom = 10
-	t.set_stylebox("normal", "TextEdit", area)
-	var area_focus := edit_focus.duplicate()
-	area_focus.content_margin_top = 10
-	area_focus.content_margin_bottom = 10
-	t.set_stylebox("focus", "TextEdit", area_focus)
-	t.set_stylebox("read_only", "TextEdit", area)
 	t.set_color("font_color", "TextEdit", TEXT)
 	t.set_color("font_placeholder_color", "TextEdit", Color(TEXT_SOFT, 0.8))
 	t.set_color("caret_color", "TextEdit", GOLD)
@@ -187,23 +173,18 @@ static func _menu_styles(t: Theme) -> void:
 	t.set_constant("item_start_padding", "PopupMenu", 24)
 	t.set_constant("item_end_padding", "PopupMenu", 32)
 
-	var pick := _box(WELL, OUTLINE, 3)
-	pick.set_corner_radius_all(12)
-	pick.content_margin_left = 16
-	var pick_on := _box(WELL, GOLD, 3)
-	pick_on.set_corner_radius_all(12)
-	pick_on.content_margin_left = 16
-	for state in ["normal", "hover", "disabled"]:
-		t.set_stylebox(state, "OptionButton", pick)
-	for state in ["pressed", "hover_pressed"]:
-		t.set_stylebox(state, "OptionButton", pick_on)
-	t.set_stylebox("focus", "OptionButton", StyleBoxEmpty.new())
-	t.set_font("font", "OptionButton", ui_font())
+	# A row of a Dropdown's list: bare until the finger is on it.
+	t.set_type_variation("DropdownRow", "Button")
+	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var bare := StyleBoxFlat.new()
+		bare.bg_color = Color(VIOLET, 1.0 if "pressed" in state else 0.0)
+		bare.set_corner_radius_all(10)
+		bare.content_margin_left = 16
+		bare.content_margin_right = 16
+		t.set_stylebox(state, "DropdownRow", bare)
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-		t.set_color(key, "OptionButton", TEXT)
 		t.set_color(key, "CheckButton", TEXT)
 	t.set_color("font_disabled_color", "CheckButton", Color(TEXT_SOFT, 0.6))
-	t.set_constant("outline_size", "OptionButton", 0)
 	t.set_constant("outline_size", "CheckButton", 0)
 	t.set_font("font", "CheckButton", ui_font())
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:

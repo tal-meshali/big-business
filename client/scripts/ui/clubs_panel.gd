@@ -8,8 +8,8 @@ signal closed
 
 var _status: Label
 var _content: VBoxContainer
-var _adjective: OptionButton
-var _noun: OptionButton
+var _adjective: Dropdown
+var _noun: Dropdown
 var _crest := 0
 var _crest_buttons: Array[Button] = []
 
@@ -139,8 +139,8 @@ func _build_start() -> void:
 	_content.add_child(_heading("Start a club"))
 	var names := HBoxContainer.new()
 	names.add_theme_constant_override("separation", UiTheme.dp(6))
-	_adjective = _picker(ClubsApi.ADJECTIVES)
-	_noun = _picker(ClubsApi.NOUNS)
+	_adjective = Dropdown.new(ClubsApi.ADJECTIVES)
+	_noun = Dropdown.new(ClubsApi.NOUNS)
 	names.add_child(_adjective)
 	names.add_child(_noun)
 	_content.add_child(names)
@@ -246,20 +246,6 @@ func _on_remove(user_id: String) -> void:
 		_say(ClubsApi.last_error)
 		return
 	await refresh()
-
-
-func _picker(words: Array[String]) -> OptionButton:
-	var o := OptionButton.new()
-	# On the lift, so a drag that starts here scrolls or pulls instead.
-	o.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
-	for w in words:
-		o.add_item(w)
-	o.custom_minimum_size = Vector2(0, UiTheme.dp(44))
-	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	o.add_theme_font_size_override("font_size", UiTheme.dp(UiTheme.TYPE_BODY))
-	o.get_popup().add_theme_font_size_override("font_size", UiTheme.dp(UiTheme.TYPE_BODY))
-	o.get_popup().transparent_bg = true
-	return o
 
 
 ## A section name, with air above it to part it from the section before.

@@ -70,6 +70,7 @@ func _init() -> void:
 	var pages := VBoxContainer.new()
 	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(pages)
+	TouchScroll.watch(scroll)
 	quests_page = VBoxContainer.new()
 	quests_page.add_theme_constant_override("separation", UiTheme.dp(6))
 	pages.add_child(quests_page)

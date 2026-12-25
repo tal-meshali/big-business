@@ -15,7 +15,11 @@
 @property(nonatomic, strong) UIView *pill;
 @end
 
+static BOOL haptics = YES;
+void BBSetHaptics(BOOL on) { haptics = on; }
+
 void BBSelectionTick(void) {
+	if (!haptics) return;
 	static UISelectionFeedbackGenerator *generator;
 	if (!generator) generator = [UISelectionFeedbackGenerator new];
 	[generator selectionChanged];
@@ -81,6 +85,7 @@ void BBSelectionTick(void) {
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+	if (![touches containsObject:self.finger]) return;
 	[self finish:YES];
 }
 

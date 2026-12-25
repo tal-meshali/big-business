@@ -822,6 +822,7 @@ func _build_friends_sheet() -> void:
 	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	foot.add_child(_friends_panel)
 	scroll.add_child(foot)
+	TouchScroll.watch(scroll)
 	var close := UiTheme.button("Close", _px(14), _px(48), "ghost")
 	close.pressed.connect(func() -> void: SheetMotion.close(shade))
 	column.add_child(close)
@@ -928,7 +929,7 @@ func _open_feedback_sheet() -> void:
 
 ## Lifts the lobby so a focused text field stays above the on-screen
 ## keyboard (phones report its height; desktops report 0).
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var lift := 0.0
 	var kb := _keyboard_height()
 	# The name step sizes its card to the room the keyboard leaves.
@@ -948,7 +949,12 @@ func _process(_delta: float) -> void:
 		if sheet != null:
 			lift = minf(lift, maxf(0.0, sheet.get_global_rect().position.y - shift - position.y - _insets.x - _px(8)))
 	_feedback_panel.compact = kb > 0 and focus != null and _feedback_panel.is_ancestor_of(focus)
-	if absf(position.y + lift) > 0.5:
+	# WHY eased on the way down only: a sheet closed with the keyboard up
+	# would drop by the keyboard's height in one frame.
+	if position.y < -lift - 0.5 and not UiTheme.reduce_motion():
+		lift = lerpf(-position.y, lift, 1.0 - exp(-30.0 * delta))
+		position.y = -lift
+	elif absf(position.y + lift) > 0.5 or (lift == 0.0 and position.y != 0.0):
 		position.y = -lift
 
 
@@ -988,6 +994,7 @@ func _build_season_sheet() -> void:
 	_board_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_board_rows.add_theme_constant_override("separation", _px(6))
 	_board_scroll.add_child(_board_rows)
+	TouchScroll.watch(_board_scroll)
 	# Your own place when it is past the top ten: under the list, always
 	# in view, never scrolled away.
 	_board_mine = VBoxContainer.new()
@@ -1047,6 +1054,7 @@ func _on_profile_navigate(to: String) -> void:
 			_on_open_clubs()
 		"look":
 			SheetMotion.open(_quests_panel)
+			_quests_panel.select_tab(1, false)
 		"plus":
 			_on_open_shop()
 

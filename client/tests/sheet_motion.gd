@@ -83,6 +83,10 @@ func _run() -> void:
 	await _pulls()
 	await _lists()
 	await _guards()
+	await _heights()
+	await _drags_scroll()
+	await _catches()
+	await _keyboard()
 	await _android_back()
 	await _reduced()
 	await _dock()
@@ -234,6 +238,160 @@ func _guards() -> void:
 	SheetMotion.close(shop)
 	await _wait(0.6)
 	_check(not shop.visible, "the shop closes")
+
+
+## A new sheet's text has not wrapped when it starts to slide. It must still
+## land inside the screen, with its Close button in reach.
+func _heights() -> void:
+	var tall: float = _lobby.get_viewport_rect().size.y
+	var shop = _lobby._shop_panel
+	for panel: Control in [_lobby._quests_panel, shop, _lobby._clubs_panel, shop.designer_panel, shop.founder_panel, shop.stats_panel]:
+		if panel.get_parent() == shop:
+			SheetMotion.open(shop)
+		await _open(panel)
+		var r := panel.get_global_rect()
+		_check(r.position.y >= -1.0 and r.end.y <= tall + 1.0, "%s lands inside the screen, was %s" % [panel.name, r])
+		_check(r.position.x >= -1.0 and r.end.x <= _lobby.get_viewport_rect().size.x + 1.0, "%s fits the width, was %s" % [panel.name, r])
+		SheetMotion.close(panel)
+		await _wait(0.5)
+	SheetMotion.close(shop)
+	await _wait(0.5)
+	# Rows that arrive during the slide do not throw the sheet upwards.
+	_lobby._show_board_rows([], "")
+	var sheet: Control = _lobby._season_sheet
+	SheetMotion.open(sheet)
+	await _wait(0.12)
+	var m := SheetMotion.of(sheet)
+	var rows := []
+	for i in 10:
+		rows.append({"rank": i + 1, "name": "P%d" % i, "score": 10, "wins": 1, "userId": "u%d" % i})
+	_lobby._show_board_rows(rows, "")
+	var last := m._card.get_global_rect().position.y
+	var jump := 0.0
+	for i in 40:
+		await process_frame
+		var top := m._card.get_global_rect().position.y
+		jump = maxf(jump, last - top)
+		last = top
+	_check(jump < 350.0, "rows arriving do not make the sheet jump (%s px in a frame)" % jump)
+	await _wait(0.6)
+	SheetMotion.close(sheet)
+	await _wait(0.5)
+
+
+## A finger scrolls the long lists, also when it starts on a row.
+func _drags_scroll() -> void:
+	var many := []
+	for i in 25:
+		many.append({"userId": "u-%d" % i, "name": "Friend %d" % i, "online": true, "state": 0})
+	var m := await _open(_lobby._friends_sheet)
+	_lobby._friends_panel.set_friends(many)
+	await _wait(0.2)
+	var scroll: ScrollContainer = _lobby._friends_sheet.find_children("*", "ScrollContainer", true, false)[0]
+	var at := scroll.get_global_rect().get_center()
+	for x in [60.0, 360.0, 600.0]:
+		scroll.scroll_vertical = 0
+		await _touch_drag(Vector2(x, at.y), Vector2(x, at.y - 300))
+		_check(scroll.scroll_vertical > 150, "a finger at x %d scrolls the friends (%d)" % [x, scroll.scroll_vertical])
+		_check(m._shift == 0.0, "and leaves the sheet in place")
+	SheetMotion.close(_lobby._friends_sheet)
+	await _wait(0.5)
+
+
+## What a phone sends: the touch, and the mouse events made from it.
+func _touch_drag(from: Vector2, to: Vector2) -> void:
+	var t := InputEventScreenTouch.new()
+	t.pressed = true
+	t.position = from
+	root.push_input(t, true)
+	_button(from, true)
+	var last := from
+	for i in 12:
+		var next := from.lerp(to, (i + 1) / 12.0)
+		var d := InputEventScreenDrag.new()
+		d.position = next
+		d.relative = next - last
+		root.push_input(d, true)
+		_move(last, next)
+		last = next
+		await _wait(0.015)
+	t = InputEventScreenTouch.new()
+	t.position = to
+	root.push_input(t, true)
+	_button(to, false)
+	await process_frame
+
+
+## Catching a sheet that is leaving: yes after a pull, no after a button.
+func _catches() -> void:
+	var sheet: Control = _lobby._more_sheet
+	var m := await _open(sheet)
+	var top := m._card.get_global_rect().position + Vector2(300, 30)
+	await _drag(top, top + Vector2(0, 150), 0.06, false)
+	await _wait(0.03)
+	_check(m._closing, "the flick is closing it")
+	var at := m._card.get_global_rect().position + Vector2(300, 60)
+	_button(at, true)
+	_move(at, at - Vector2(0, 100))
+	_check(not m._closing and m._pull == SheetMotion.Pull.MOVING, "a finger catches it, moving up")
+	_move(at - Vector2(0, 100), Vector2(at.x, top.y + 20))
+	await _wait(0.12)
+	_button(Vector2(at.x, top.y + 20), false)
+	await _wait(0.6)
+	_check(sheet.visible and absf(m._shift) < 0.5, "and it returns")
+	SheetMotion.close(sheet)
+	await _wait(0.04)
+	at = m._card.get_global_rect().position + Vector2(300, 60)
+	await _drag(at, at + Vector2(0, 20), 0.05)
+	await _wait(0.5)
+	_check(not sheet.visible, "a sheet closed by its button finishes")
+	# Flung upwards: no gap opens under it.
+	m = await _open(sheet)
+	_button(top, true)
+	_move(top, top + Vector2(0, 60))
+	await _wait(0.03)
+	_move(top + Vector2(0, 60), top - Vector2(0, 60))
+	_button(top - Vector2(0, 60), false)
+	var least := 0.0
+	for i in 20:
+		await process_frame
+		least = minf(least, m._shift)
+	_check(least > -25.0, "a fling upwards stays in place (%s)" % least)
+	# Covered in the middle of a pull: it goes back by itself.
+	_button(top, true)
+	_move(top, top + Vector2(0, 60))
+	_move(top + Vector2(0, 60), top + Vector2(0, 200))
+	SheetMotion.open(_lobby._season_sheet)
+	_button(top + Vector2(0, 200), false)
+	await _wait(0.7)
+	_check(absf(m._shift) < 0.5, "a sheet covered during a pull goes back (%s)" % m._shift)
+	SheetMotion.close(_lobby._season_sheet)
+	SheetMotion.close(sheet)
+	await _wait(0.6)
+
+
+## Closing with the keyboard up slides; it does not drop at once.
+func _keyboard() -> void:
+	var sheet: Control = _lobby._join_sheet
+	var m := await _open(sheet)
+	_lobby._code_edit.grab_focus()
+	_lobby.keyboard_override = 600.0
+	await _wait(0.2)
+	_check(_lobby.position.y < -100.0, "the keyboard lifts the sheet")
+	var last := m._card.get_global_rect().position.y
+	var jump := 0.0
+	SheetMotion.close(sheet)
+	_lobby.keyboard_override = 0.0
+	for i in 12:
+		await _wait(0.016)
+		if not sheet.visible:
+			break
+		var y := m._card.get_global_rect().position.y
+		jump = maxf(jump, y - last)
+		last = y
+	_check(jump < 420.0, "it slides away from the keyboard (%s px in a frame)" % jump)
+	await _wait(0.5)
+	_check(_lobby.position.y == 0.0, "the lobby is back in place")
 
 
 func _android_back() -> void:

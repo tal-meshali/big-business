@@ -22,6 +22,7 @@ protected:
 		ClassDB::bind_method(D_METHOD("present", "owner", "frame", "dock", "items"), &BBBottomControls::present);
 		ClassDB::bind_method(D_METHOD("take_press", "owner"), &BBBottomControls::take_press);
 		ClassDB::bind_method(D_METHOD("dismiss", "owner"), &BBBottomControls::dismiss);
+		ClassDB::bind_method(D_METHOD("set_haptics", "on"), &BBBottomControls::set_haptics);
 		ClassDB::bind_method(D_METHOD("tick"), &BBBottomControls::tick);
 	}
 
@@ -77,6 +78,7 @@ public:
 		[rows removeObjectForKey:@(id)];
 	}
 
+	void set_haptics(bool on) { BBSetHaptics(on); }
 	void tick() { BBSelectionTick(); }
 
 	~BBBottomControls() { for (BBBottomRow *row in rows.allValues) [row removeFromSuperview]; }

@@ -12,3 +12,5 @@
 @end
 
 void BBSelectionTick(void);
+// The game's own Vibration switch.
+void BBSetHaptics(BOOL on);

@@ -188,6 +188,8 @@ func _button(text: String, handler: Callable, kind := "") -> Button:
 func _switch(text: String) -> CheckButton:
 	var c := CheckButton.new()
 	c.text = text
+	# WHY wrapping: the longest one is wider than the smallest phone.
+	c.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	c.custom_minimum_size = Vector2(0, UiTheme.dp(44))
 	c.add_theme_font_size_override("font_size", UiTheme.dp(UiTheme.TYPE_LABEL))
 	return c
@@ -195,7 +197,7 @@ func _switch(text: String) -> CheckButton:
 
 ## Shows the panel and loads the player's Designer state.
 func open() -> void:
-	visible = true
+	SheetMotion.open(self)
 	await refresh()
 
 

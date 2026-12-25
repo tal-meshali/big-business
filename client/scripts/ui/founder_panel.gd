@@ -341,8 +341,9 @@ func _heading(text: String) -> Label:
 
 ## Shows the panel and loads the player's companies.
 func open() -> void:
-	visible = true
-	drafts = {}
+	SheetMotion.open(self)
+	# WHY the drafts stay: a slip of the finger closes the sheet, and must
+	# not cost the names and colours that were not saved yet.
 	close_crop()
 	await refresh()
 

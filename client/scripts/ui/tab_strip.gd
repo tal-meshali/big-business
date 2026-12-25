@@ -161,6 +161,8 @@ func _gui_input(event: InputEvent) -> void:
 			_pressed_tab = _tab_at(event.position.x)
 			_press_x = event.position.x
 		elif _sliding:
+			if event.canceled:
+				_set_pill(float(current))
 			_drop()
 		else:
 			# Like a button: letting go off the strip cancels the pick.

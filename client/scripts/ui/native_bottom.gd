@@ -36,16 +36,14 @@ func _exit_tree() -> void:
 	_dismiss()
 
 
-## Takes the native row away and shows Godot's own again. `covered` means a
-## sheet is over it: the dock's drawn icons then stay hidden, because they
-## would flash in for the moment before the sheet covers them.
-func _dismiss(covered := false) -> void:
-	if not _snapshot.is_empty():
-		_bridge.dismiss(get_instance_id())
-		_snapshot = []
-		_show_drawn(not (covered and _dock))
-	elif not covered and _surface.modulate.a < 1.0:
-		_show_drawn(true)
+## Takes the native row away and shows Godot's own again, also under a
+## sheet: a pull uncovers the dock before the sheet has left.
+func _dismiss() -> void:
+	if _snapshot.is_empty():
+		return
+	_bridge.dismiss(get_instance_id())
+	_snapshot = []
+	_show_drawn(true)
 
 
 func _show_drawn(on: bool) -> void:
@@ -61,7 +59,7 @@ func _show_drawn(on: bool) -> void:
 
 func _process(_delta: float) -> void:
 	if not _row.is_visible_in_tree() or _blocked.call():
-		_dismiss(true)
+		_dismiss()
 		return
 	var rect := _row.get_global_rect()
 	var viewport := _row.get_viewport_rect().size
@@ -92,6 +90,8 @@ func _process(_delta: float) -> void:
 		if _bridge.present(get_instance_id(), frame, _dock, items):
 			if _snapshot.is_empty():
 				_show_drawn(false)
+				if _bridge.has_method("set_haptics"):
+					_bridge.set_haptics(Sfx.vibration_on)
 			_snapshot = state
 		else:
 			_dismiss()

@@ -47,6 +47,9 @@ var _opened_with := ""
 var _shake: Tween
 var _shake_x := 0.0
 var _motion: SheetMotion
+var _band: Control
+## A press on the room round the sheet, until it lifts or becomes a pull.
+var _tapped := false
 var _column: VBoxContainer
 var _busy := false
 var _open := false
@@ -144,6 +147,9 @@ func _ready() -> void:
 	_motion = SheetMotion.attach(self, self, func() -> void:
 		_open = false
 		cancelled.emit())
+	_motion.dim_above()
+	_band = deed["band"]
+	SheetMotion.add_grabber(_band, Color(1, 1, 1, 0.55), func() -> bool: return _motion.can_dismiss)
 	_sheet.minimum_size_changed.connect(_fit)
 
 
@@ -176,7 +182,7 @@ func open(current: String, must_name: bool, level := 1) -> void:
 	_card.level = level
 	_card.show_face()
 	_on_typed(current)
-	_motion.can_dismiss = not required
+	_allow_pull(not required)
 	SheetMotion.open(self)
 	_fit()
 	_edit.grab_focus()
@@ -274,6 +280,17 @@ func _place_card() -> void:
 	_card.pivot_offset = _card.size / 2.0
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_SCROLL_BEGIN:
+		_tapped = false
+
+
+## A pull takes the step away only when Cancel is offered.
+func _allow_pull(on: bool) -> void:
+	_motion.can_dismiss = on
+	_band.queue_redraw()
+
+
 func _close() -> void:
 	_open = false
 	_edit.release_focus()
@@ -301,13 +318,13 @@ func _on_save() -> void:
 		_on_cancel()
 		return
 	_busy = true
-	_motion.can_dismiss = false
+	_allow_pull(false)
 	_save.disabled = true
 	_save.text = "Saving..."
 	_edit.editable = false
 	var problem: String = await NamesApi.save(wanted)
 	_busy = false
-	_motion.can_dismiss = _cancel.visible
+	_allow_pull(_cancel.visible)
 	_edit.editable = true
 	_save.text = _save_text()
 	if not problem.is_empty():
@@ -325,7 +342,7 @@ func _show_error(message: String) -> void:
 	# lobby asks again on the next connection.
 	if required and message in [NamesApi.OFFLINE, NamesApi.FAILED, NamesApi.BUSY]:
 		_cancel.text = "Not now"
-		_motion.can_dismiss = true
+		_allow_pull(true)
 		_cancel.visible = true
 		_link_focus()
 	_edit.grab_focus()
@@ -350,8 +367,15 @@ func _on_cancel() -> void:
 ## A tap outside the sheet cancels, where Cancel is offered and nothing
 ## was typed; with a name typed it only puts the keyboard away.
 func _on_backdrop_input(event: InputEvent) -> void:
-	if not (event is InputEventMouseButton and event.pressed):
+	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
 		return
+	if event.pressed:
+		_tapped = true
+		return
+	# WHY on the lift: the press may be the start of a pull.
+	if not _tapped or event.canceled:
+		return
+	_tapped = false
 	if _cancel.visible and NamesApi.clean(_edit.text) == _opened_with:
 		_on_cancel()
 	else:

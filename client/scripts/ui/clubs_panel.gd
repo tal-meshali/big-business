@@ -34,6 +34,7 @@ func _init() -> void:
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_content.add_theme_constant_override("separation", UiTheme.dp(6))
 	scroll.add_child(_content)
+	TouchScroll.watch(scroll)
 	var close := _button("Close", "ghost")
 	close.pressed.connect(func() -> void:
 		SheetMotion.close(self, closed.emit))
@@ -46,7 +47,7 @@ func _say(text: String) -> void:
 
 
 func open() -> void:
-	visible = true
+	SheetMotion.open(self)
 	await refresh()
 
 

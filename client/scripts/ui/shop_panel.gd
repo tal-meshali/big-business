@@ -82,6 +82,7 @@ func _init() -> void:
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override("separation", UiTheme.dp(6))
 	scroll.add_child(_list)
+	TouchScroll.watch(scroll)
 
 	_status = UiTheme.body("Connect to see the shop.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	column.add_child(_status)
@@ -122,7 +123,7 @@ func _button(text: String, kind := "") -> Button:
 
 ## Shows the panel and loads the catalog and prices.
 func open() -> void:
-	visible = true
+	SheetMotion.open(self)
 	_designer_button.visible = RemoteConfig.designer_enabled
 	_founder_button.visible = RemoteConfig.companies_enabled
 	await refresh()

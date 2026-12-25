@@ -29,6 +29,7 @@ func _init() -> void:
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", UiTheme.dp(8))
 	scroll.add_child(content)
+	TouchScroll.watch(scroll)
 	_rows = VBoxContainer.new()
 	_rows.add_theme_constant_override("separation", UiTheme.dp(6))
 	content.add_child(_rows)
@@ -40,7 +41,7 @@ func _init() -> void:
 
 
 func open() -> void:
-	visible = true
+	SheetMotion.open(self)
 	apply({})
 	_body.text = "Loading…"
 	var data: Dictionary = await DesignerApi.stats()

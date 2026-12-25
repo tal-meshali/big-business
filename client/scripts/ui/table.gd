@@ -828,6 +828,7 @@ func _build_forfeit_confirm() -> void:
 	deed["panel"].custom_minimum_size = Vector2(minf(get_viewport_rect().size.x - _px(48), _px(300)), 0)
 	center.add_child(deed["panel"])
 	SheetMotion.attach(_forfeit_overlay, center, Callable(), null, deed["panel"])
+	SheetMotion.add_grabber(deed["band"])
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", _px(14))
 	deed["body"].add_child(box)

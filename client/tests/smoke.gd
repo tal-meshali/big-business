@@ -2966,7 +2966,11 @@ func _name_step_checks() -> int:
 	# No way round a required step: a tap outside the sheet does nothing.
 	var outside := InputEventMouseButton.new()
 	outside.button_index = MOUSE_BUTTON_LEFT
+	outside.button_index = MOUSE_BUTTON_LEFT
+	# A tap: down, then up.
 	outside.pressed = true
+	prompt.gui_input.emit(outside)
+	outside.pressed = false
 	prompt.gui_input.emit(outside)
 	if not prompt.is_open():
 		push_error("a tap outside must not close the required name step")
@@ -3070,7 +3074,7 @@ func _name_step_checks() -> int:
 		push_error("with the keyboard up the name step's card shrinks and stays in view (screen %s, lobby y %s, card %s -> %s, top %s, buttons end %s)" % [screen, lobby.position.y, tall, prompt._card.size.y, card_top, buttons_bottom])
 		failures += 1
 	lobby.keyboard_override = -1.0
-	await create_timer(0.2).timeout
+	await create_timer(0.5).timeout
 	if absf(prompt._card.size.y - tall) > 1.0 or absf(lobby.position.y) > 0.5:
 		push_error("the name step returns to its size when the keyboard goes down")
 		failures += 1
@@ -3102,12 +3106,20 @@ func _name_step_checks() -> int:
 	events.clear()
 	prompt._edit.text = "Tal M"
 	prompt._edit.text_changed.emit("Tal M")
+	# A tap: down, then up.
+	outside.pressed = true
+	prompt.gui_input.emit(outside)
+	outside.pressed = false
 	prompt.gui_input.emit(outside)
 	if not prompt.is_open() or events != []:
 		push_error("a tap outside keeps a typed name, got %s" % [events])
 		failures += 1
 	prompt._edit.text = "Tal"
 	prompt._edit.text_changed.emit("Tal")
+	# A tap: down, then up.
+	outside.pressed = true
+	prompt.gui_input.emit(outside)
+	outside.pressed = false
 	prompt.gui_input.emit(outside)
 	if prompt.is_open() or events != ["cancelled"]:
 		push_error("a tap outside cancels a change of name, got %s" % [events])

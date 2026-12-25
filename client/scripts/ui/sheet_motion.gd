@@ -61,6 +61,13 @@ var _fresh := 0
 var _done: Callable
 ## While the sheet is being moved, its `resized` says nothing new.
 var _moving := false
+## The surface's last height, to keep its top edge still when it grows.
+var _tall := 0.0
+## The finger closed it, so the finger may catch it again. A button's close
+## has been acted on already (a name saved, a room joined) and must finish.
+var _pulled_away := false
+## A page that fills the screen: it dims the room showing above it.
+var _page := false
 var _pull := Pull.NONE
 var _from := Vector2.ZERO
 var _grabbed_at := 0.0
@@ -92,6 +99,17 @@ static func attach(root: Control, surface: Control, dismissed := Callable(), sha
 	return m
 
 
+## For a page as large as the screen, which has no room round it for a shade:
+## the room it uncovers on its way is dimmed instead.
+func dim_above() -> void:
+	_page = true
+	_root.draw.connect(func() -> void:
+		if _shift > 0.0:
+			var tall := _shift + UiTheme.dp(14)
+			var dim := Color(UiTheme.NIGHT, 0.72 * clampf(1.0 - _shift / _travel(), 0.0, 1.0))
+			_root.draw_rect(Rect2(0, -tall, _root.size.x, tall), dim))
+
+
 static func of(root: Control) -> SheetMotion:
 	return root.get_meta(META) if root.has_meta(META) else null
 
@@ -115,6 +133,7 @@ static func close(root: Control, done := Callable()) -> void:
 	if m._closing:
 		return
 	m._done = done
+	m._pulled_away = false
 	m._start(true)
 	if instant:
 		m._arrive()
@@ -143,6 +162,9 @@ func _on_visibility() -> void:
 	if _root.is_visible_in_tree():
 		if _open.has(self):
 			return
+		if not _open.is_empty() and _open.back()._pull != Pull.NONE:
+			# It is covered now and will not see the finger lift.
+			_open.back()._let_go()
 		_open.append(self)
 		get_tree().quit_on_go_back = false
 		_speed = 0.0
@@ -210,23 +232,33 @@ func _move_to(shift: float) -> void:
 	_shift = shift
 	if by != 0.0:
 		_moving = true
-		# WHY offsets for the rest: position would freeze the height of a sheet
-		# that grows and shrinks with its content. One stretched over the
-		# screen takes position, which moves it without a resize on the way.
-		if _surface.get_parent() is Container or _surface.anchor_top != _surface.anchor_bottom:
+		if _surface.get_parent() is Container:
 			_surface.position.y += by
 		else:
+			# WHY offsets, not position: position would freeze the height the
+			# sheet has now, and a new sheet's text has not wrapped yet.
 			_surface.offset_top += by
 			_surface.offset_bottom += by
 		_moving = false
+		_tall = _surface.size.y
+		if _page:
+			_root.queue_redraw()
 	if _shade != null:
 		_shade.self_modulate.a = clampf(1.0 - _shift / _travel(), 0.0, 1.0)
 
 
-## A sheet still opening may change height once its content is laid out.
+## A sheet still opening may change height once its content is laid out, or
+## when an answer from the server fills it.
 func _refresh() -> void:
-	if _fresh > 0 and _shift > 0.0 and not _moving:
+	if _moving:
+		return
+	var grown := _surface.size.y - _tall
+	_tall = _surface.size.y
+	if _fresh > 0 and _shift > 0.0:
 		_move_to(_travel())
+	elif not _settled and not _closing and _pull != Pull.MOVING and grown > 0.0 and _surface.anchor_top == 1.0:
+		# It stands on the bottom edge, so growing would throw its top up.
+		_move_to(_shift + grown)
 
 
 func _process(delta: float) -> void:
@@ -251,7 +283,12 @@ func _process(delta: float) -> void:
 	var pull := _speed + k * x
 	var fade := exp(-k * delta)
 	_speed = (_speed - k * pull * delta) * fade
-	_move_to(target + (x + pull * delta) * fade)
+	var next := target + (x + pull * delta) * fade
+	if not _closing and _shift > 0.0 and next < 0.0:
+		# Flung upwards: it stops at its place.
+		next = 0.0
+		_speed = 0.0
+	_move_to(next)
 	if (_closing and _shift >= travel * 0.985) or (not _closing and absf(_shift) < 0.5 and absf(_speed) < 20.0):
 		_arrive()
 
@@ -276,6 +313,7 @@ func _arrive() -> void:
 
 func _dismiss() -> void:
 	close(_root, _dismissed)
+	_pulled_away = true
 
 
 func _notification(what: int) -> void:
@@ -289,6 +327,10 @@ func _notification(what: int) -> void:
 ## WHY _input: buttons and lists under the finger take the touch, so the
 ## sheet watches it on the way in and only consumes it once it is a pull.
 func _input(event: InputEvent) -> void:
+	# Nothing on a leaving sheet may be tapped, also when it uncovers a new one.
+	if _closing and _root.is_visible_in_tree() and event is InputEventMouseButton and event.pressed \
+			and event.button_index == MOUSE_BUTTON_LEFT and _card.get_global_rect().has_point(event.position):
+		get_viewport().set_input_as_handled()
 	if _open.is_empty() or _open.back() != self or not _root.is_visible_in_tree():
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -308,8 +350,11 @@ func _press(at: Vector2) -> void:
 	if not _card.get_global_rect().has_point(at):
 		return
 	if _closing:
-		# Nothing on a leaving sheet may be tapped; it can only be caught.
-		get_viewport().set_input_as_handled()
+		# Caught at once, whichever way the finger goes next.
+		if _pulled_away and can_dismiss:
+			_from = at
+			_grab(at)
+		return
 	if editing.is_valid() and editing.call():
 		return
 	if can_dismiss and not _keeps_touch(_surface, at):
@@ -325,18 +370,9 @@ func _track(at: Vector2) -> void:
 		if d.y <= 0.0 or d.y <= absf(d.x):
 			_pull = Pull.NONE
 			return
-		_pull = Pull.MOVING
-		_fresh = 0
-		_uncover()
-		_closing = false
-		_settled = false
-		_speed = 0.0
 		# WHY from here: the slop is not added, so the sheet does not jump.
 		_from = at
-		_grabbed_at = _shift
-		_last_y = at.y
-		_last_us = Time.get_ticks_usec()
-		_root.modulate.a = 1.0
+		_grab(at)
 		# The same signal a scrolling list sends: a pressed button lets go.
 		_surface.propagate_notification(Control.NOTIFICATION_SCROLL_BEGIN)
 	var shift := _grabbed_at + at.y - _from.y
@@ -348,6 +384,28 @@ func _track(at: Vector2) -> void:
 		_last_y = at.y
 		_last_us = now
 	get_viewport().set_input_as_handled()
+
+
+func _grab(at: Vector2) -> void:
+	_pull = Pull.MOVING
+	_fresh = 0
+	_uncover()
+	_closing = false
+	_settled = false
+	_speed = 0.0
+	_grabbed_at = _shift
+	_last_y = at.y
+	_last_us = Time.get_ticks_usec()
+	_root.modulate.a = 1.0
+
+
+## Back to its place, for a pull that something else ended.
+func _let_go() -> void:
+	var moving := _pull == Pull.MOVING
+	_pull = Pull.NONE
+	if moving:
+		_speed = 0.0
+		_start(false)
 
 
 func _release(canceled: bool) -> void:
@@ -363,6 +421,9 @@ func _release(canceled: bool) -> void:
 	if away and not canceled:
 		_dismiss()
 	else:
+		if _shift < 0.0:
+			# Past its place it moved at a part of the finger's speed.
+			_speed *= GIVE
 		_start(false)
 
 
@@ -384,9 +445,12 @@ func _keeps_touch(n: Node, at: Vector2) -> bool:
 
 
 ## The short bar at the top of a sheet that says it can be pulled. `band` is
-## the title band; it needs about 12 dp free above its content.
-static func add_grabber(band: Control, color := Color(1, 1, 1, 0.55)) -> void:
+## the title band; it needs about 12 dp free above its content. `shown` says
+## whether the sheet can be pulled right now, when that changes.
+static func add_grabber(band: Control, color := Color(1, 1, 1, 0.55), shown := Callable()) -> void:
 	band.draw.connect(func() -> void:
+		if shown.is_valid() and not shown.call():
+			return
 		var bar := StyleBoxFlat.new()
 		bar.bg_color = color
 		bar.set_corner_radius_all(UiTheme.dp(2))

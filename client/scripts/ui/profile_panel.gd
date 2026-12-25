@@ -106,6 +106,7 @@ func _ready() -> void:
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_content.add_theme_constant_override("separation", _px(10))
 	_scroll.add_child(_content)
+	TouchScroll.watch(_scroll)
 	_content.add_child(_build_record())
 	_content.add_child(_build_plus())
 	_content.add_child(_build_account())
@@ -115,7 +116,13 @@ func _ready() -> void:
 	_column.add_child(_close_button)
 
 	_below = [xp_row, _scroll, _close_button]
-	SheetMotion.attach(self, self)
+	SheetMotion.attach(self, self).dim_above()
+	var grabber := Control.new()
+	grabber.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	grabber.offset_top = insets.x
+	grabber.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	SheetMotion.add_grabber(grabber)
+	add_child(grabber)
 	resized.connect(_fit)
 	_content.minimum_size_changed.connect(_fit.bind(true))
 	apply_progress({})

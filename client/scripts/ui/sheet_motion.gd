@@ -69,6 +69,8 @@ var _pulled_away := false
 ## A page that fills the screen: it dims the room showing above it.
 var _page := false
 var _pull := Pull.NONE
+## This touch has moved the sheet, so it is nothing else (a page swipe).
+var _took_touch := false
 var _from := Vector2.ZERO
 var _grabbed_at := 0.0
 var _last_y := 0.0
@@ -149,6 +151,12 @@ static func is_closing(root: Control) -> bool:
 static func is_stepping(root: Control) -> bool:
 	var m := of(root)
 	return m != null and m._moving
+
+
+## True when the finger now down, or just lifted, has pulled the sheet.
+static func took_touch(root: Control) -> bool:
+	var m := of(root)
+	return m != null and m._took_touch
 
 
 ## How far below its place the sheet holding `c` is right now, in px.
@@ -268,6 +276,12 @@ func _refresh() -> void:
 		# It stands on the bottom edge, so growing would throw its top up.
 		_grabbed_at += grown
 		_move_to(_shift + grown)
+	elif _settled and grown > 0.0 and _surface.anchor_top == 1.0 and _open.has(self) \
+			and not instant and not UiTheme.reduce_motion():
+		# An answer that comes after it has landed: it rises to its new height.
+		_move_to(grown)
+		_settled = false
+		set_process(true)
 
 
 func _process(delta: float) -> void:
@@ -356,6 +370,7 @@ func _input(event: InputEvent) -> void:
 
 func _press(at: Vector2) -> void:
 	_pull = Pull.NONE
+	_took_touch = false
 	if not _card.get_global_rect().has_point(at):
 		return
 	if _closing:
@@ -396,6 +411,7 @@ func _track(at: Vector2) -> void:
 
 
 func _grab(at: Vector2) -> void:
+	_took_touch = true
 	_pull = Pull.MOVING
 	_fresh = 0
 	_uncover()

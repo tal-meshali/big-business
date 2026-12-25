@@ -250,6 +250,8 @@ func _on_remove(user_id: String) -> void:
 
 func _picker(words: Array[String]) -> OptionButton:
 	var o := OptionButton.new()
+	# On the lift, so a drag that starts here scrolls or pulls instead.
+	o.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
 	for w in words:
 		o.add_item(w)
 	o.custom_minimum_size = Vector2(0, UiTheme.dp(44))

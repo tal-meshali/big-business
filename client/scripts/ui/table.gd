@@ -585,17 +585,6 @@ func _build_bottom_bar() -> void:
 	_sell_button = _make_button(buttons, "Sell to Market", _on_sell_pressed)
 	_cancel_button = _make_button(buttons, "Cancel", _on_cancel_pressed, "ghost")
 	_cancel_button.size_flags_horizontal = Control.SIZE_FILL
-	preload("res://scripts/ui/native_bottom.gd").attach(self, buttons, buttons, false, _actions_covered)
-
-
-func _actions_covered() -> bool:
-	if _ready_overlay.visible or _forfeit_overlay.visible or _result_backdrop.visible \
-			or _reconnect_overlay.visible or _seat_menu.visible or _peek != null or coach != null:
-		return true
-	for child in get_children():
-		if child is HelpScreen and child.visible:
-			return true
-	return false
 
 
 ## Dividend day: a gold-banded panel with the standings and each payout.

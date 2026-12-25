@@ -1,7 +1,9 @@
 @tool
 class_name GlossBox
 extends StyleBox
-## Satin face with a fine inset keyline and a short bevel.
+## A raised key: a rounded face lit from above, standing on a darker side of
+## its own colour, with a soft shadow on what is under it. ButtonPress moves
+## the button down onto its base; the side and the shadow get shorter with it.
 var face := Color("#5039AB"):
 	set(v):
 		face = v
@@ -33,8 +35,10 @@ var pressed := false:
 		pressed = v
 		_dirty = true
 		emit_changed()
-## Show the inset keyline (off for flat tiles).
+## Light along the top edge and a rounded shade (off for flat tiles).
 var shine := true
+## Always down on its base: a button that is off.
+var sunk := false
 
 var _dirty := true
 var _layers: Array[StyleBoxFlat] = []
@@ -53,46 +57,91 @@ static func make(face_color: Color, r: float, lip_px: float, border_px: float, i
 func _build() -> void:
 	_layers.clear()
 	var r := int(round(radius))
-	# 0: outline and lip, one dark rounded block.
-	var shell := StyleBoxFlat.new()
-	shell.bg_color = outline
-	shell.set_corner_radius_all(r)
-	shell.anti_aliasing = true
+	var inner_r := maxi(0, r - int(border))
+	# 0: the outline round face and side, with the shadow it casts.
+	var shell := _flat(outline, r)
 	_layers.append(shell)
-	# 1: the lip's own colour, a darker face peeking under the face.
-	var lip_box := StyleBoxFlat.new()
-	lip_box.bg_color = face.darkened(0.32)
-	lip_box.set_corner_radius_all(maxi(0, r - int(border)))
-	lip_box.anti_aliasing = true
-	_layers.append(lip_box)
-	var surface := StyleBoxFlat.new()
-	surface.bg_color = face
-	surface.set_corner_radius_all(maxi(0, r - int(border)))
-	if shine:
-		surface.border_color = face.lightened(0.23)
-		surface.set_border_width_all(maxi(1, roundi(border * 0.6)))
-	_layers.append(surface)
+	# 1: the side, 2: the light edge, 3: the face.
+	_layers.append(_flat(face.darkened(0.38), inner_r))
+	_layers.append(_flat(face.lightened(0.45), inner_r))
+	_layers.append(_flat(face, inner_r))
 	_dirty = false
+
+
+static func _flat(color: Color, r: int) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = color
+	box.set_corner_radius_all(r)
+	box.anti_aliasing = true
+	return box
+
+
+## Px the face goes down when pressed. A sliver of the side stays in view.
+func travel() -> float:
+	return maxf(0.0, lip * 0.75)
 
 
 func _draw(ci: RID, rect: Rect2) -> void:
 	if _dirty or _layers.is_empty():
 		_build()
-	var b := border
-	var sink := lip - 1.0 if pressed else 0.0
-	# The whole block: outline plus lip.
-	_layers[0].draw(ci, rect)
-	var inner := rect.grow_individual(-b, -b, -b, -b)
+	var item := get_current_item_drawn()
+	var down := 0.0
+	if sunk or item == null or not item.has_meta(ButtonPress.META):
+		# Nothing moves this one: it is drawn where it stands.
+		if sunk or pressed:
+			down = 1.0
+			rect = rect.grow_side(SIDE_TOP, -travel())
+	else:
+		# The item itself has moved down, so only the base comes up to meet it.
+		down = item.get_meta(ButtonPress.META)
+		rect.size.y -= travel() * down
+	var side := lip - travel() * down
+	var shell: StyleBoxFlat = _layers[0]
+	if lip > 0.0:
+		shell.shadow_color = Color(0, 0, 0, 0.3 if not sunk else 0.0)
+		shell.shadow_size = maxi(1, int(side * 0.7))
+		shell.shadow_offset = Vector2(0, side * 0.45)
+	shell.draw(ci, rect)
+	var inner := rect.grow(-border)
 	if inner.size.x <= 0 or inner.size.y <= 0:
 		return
 	_layers[1].draw(ci, inner)
-	# The face sits on the lip; pressed, it sinks most of the way down.
-	var face_rect := Rect2(inner.position + Vector2(0, sink), Vector2(inner.size.x, inner.size.y - lip))
-	if face_rect.size.y <= 2:
+	var top := inner.grow_side(SIDE_BOTTOM, -side)
+	if top.size.y <= 2:
 		return
-	_layers[2].draw(ci, face_rect)
+	if not shine or sunk or lip <= 0.0:
+		_layers[3].draw(ci, top)
+		return
+	_layers[2].draw(ci, top)
+	var rim := maxf(1.0, border * 0.8)
+	var body := top.grow_side(SIDE_TOP, -rim)
+	_layers[3].draw(ci, body)
+	_shade(ci, body.grow(-1.0))
 
 
-## Content sits on the face: margins grow by the outline, and the lip below.
+## The rounded shade: lighter at the top, a little darker at the foot.
+func _shade(ci: RID, r: Rect2) -> void:
+	if r.size.x < 4.0 or r.size.y < 4.0:
+		return
+	var c := minf(maxf(0.0, radius - border - 1.0), minf(r.size.x, r.size.y) / 2.0)
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var light := face.lightened(0.2)
+	var dark := face.darkened(0.08)
+	var corners := [r.position + Vector2(c, c), Vector2(r.end.x - c, r.position.y + c), r.end - Vector2(c, c), Vector2(r.position.x + c, r.end.y - c)]
+	for q in 4:
+		for i in 7:
+			var p: Vector2 = corners[q] + Vector2.LEFT.rotated((q + i / 6.0) * PI / 2.0) * c
+			points.append(p)
+			colors.append(light.lerp(dark, (p.y - r.position.y) / r.size.y))
+	# A fan: the outline is convex, and corners may meet on a small button.
+	var fan := PackedInt32Array()
+	for i in range(1, points.size() - 1):
+		fan.append_array([0, i, i + 1])
+	RenderingServer.canvas_item_add_triangle_array(ci, fan, points, colors)
+
+
+## Room the box itself needs. A button adds this to its label's height, so
+## the corners' height is left out: every button is taller than those.
 func _get_minimum_size() -> Vector2:
-	return Vector2(radius * 2.0 + border * 2.0, radius * 2.0 + border * 2.0 + lip)
+	return Vector2(radius * 2.0 + border * 2.0, border * 2.0 + lip)

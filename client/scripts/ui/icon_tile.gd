@@ -26,7 +26,6 @@ var lit := false:
 var s := 1.85
 var _t := 0.0
 var _tile_up: GlossBox
-var _tile_down: GlossBox
 
 
 func _init() -> void:
@@ -38,10 +37,14 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	_tile_up = GlossBox.make(face, 11 * s, 3.5 * s, 2 * s)
-	_tile_down = GlossBox.make(face, 11 * s, 3.5 * s, 2 * s, true)
+	_tile_up = GlossBox.make(face, 11 * s, 6 * s, 1.5 * s)
 	tooltip_text = caption
-	UiTheme.juice(self)
+	ButtonPress.attach(self)
+
+
+## What ButtonPress moves. The dock's tabs lie flat, like the system's.
+func raised_box() -> StyleBox:
+	return _tile_up if caption.is_empty() else null
 
 
 func _tile_rect() -> Rect2:
@@ -51,7 +54,7 @@ func _tile_rect() -> Rect2:
 
 
 func icon_center() -> Vector2:
-	return _tile_rect().get_center() - Vector2(0, 1.75 * s)
+	return _tile_rect().get_center() - Vector2(0, 3.0 * s if caption.is_empty() else 1.75 * s)
 
 
 func _process(delta: float) -> void:
@@ -68,14 +71,13 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var r := _tile_rect()
 	var down := is_pressed() or button_pressed and toggle_mode
-	var box := _tile_down if down else _tile_up
 	if disabled:
 		modulate = Color(1, 1, 1, 0.55)
 	else:
 		modulate = Color.WHITE
 	if caption.is_empty() or down or is_hovered():
-		draw_style_box(box, r)
-	var face_c := icon_center() + Vector2(0, 3.5 * s - 2 if down else 0.0)
+		draw_style_box(_tile_up, r)
+	var face_c := icon_center()
 	GameIcons.draw(self, icon_kind, face_c, r.size.x * (0.27 if caption.is_empty() else 0.32))
 	if not caption.is_empty():
 		var font := UiTheme.ui_font()

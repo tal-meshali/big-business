@@ -50,6 +50,7 @@ var _motion: SheetMotion
 var _band: Control
 ## A press on the room round the sheet, until it lifts or becomes a pull.
 var _tapped := false
+var _tapped_at := Vector2.ZERO
 var _column: VBoxContainer
 var _busy := false
 var _open := false
@@ -367,10 +368,13 @@ func _on_cancel() -> void:
 ## A tap outside the sheet cancels, where Cancel is offered and nothing
 ## was typed; with a name typed it only puts the keyboard away.
 func _on_backdrop_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and _tapped and event.position.distance_to(_tapped_at) > UiTheme.dp(SheetMotion.SLOP_DP):
+		_tapped = false
 	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	if event.pressed:
 		_tapped = true
+		_tapped_at = event.position
 		return
 	# WHY on the lift: the press may be the start of a pull.
 	if not _tapped or event.canceled:

@@ -9,6 +9,7 @@ static func decorate(button: Button, index: int, s: float) -> void:
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.custom_minimum_size = Vector2(0, 100 * s)
 	button.add_theme_constant_override("outline_size", 0)
+	UiTheme.raise(button, UiTheme.CREAM, roundi(8 * s), roundi(9 * s))
 	var art := Control.new()
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -21,8 +22,8 @@ static func decorate(button: Button, index: int, s: float) -> void:
 		var ink := UiTheme.OUTLINE
 		var tone: Color = [RED, BLUE, VIOLET][index]
 		var w := art.size.x
-		var down := button.is_pressed()
-		var y := (3 if down else 1) * s
+		# A card that is off lies on its base.
+		var y: float = s + (button.get_theme_stylebox("normal").travel() if button.disabled else 0.0)
 		var band := StyleBoxFlat.new()
 		band.bg_color = tone
 		band.corner_radius_top_left = int(7 * s)
@@ -30,7 +31,7 @@ static func decorate(button: Button, index: int, s: float) -> void:
 		band.border_width_bottom = int(2 * s)
 		band.border_color = ink
 		art.draw_style_box(band, Rect2(s, y, w - 2 * s, 14 * s))
-		var c := Vector2(w / 2, y + 39 * s)
+		var c := Vector2(w / 2, y + 37 * s)
 		var r := 19 * s
 		for n in 28:
 			var ray := Vector2.RIGHT.rotated(n * TAU / 28)
@@ -58,5 +59,5 @@ static func decorate(button: Button, index: int, s: float) -> void:
 						art.draw_line(p + Vector2(-3,line)*s, p + Vector2(3,line)*s, tone, s)
 		var font := UiTheme.display_font()
 		var px := int((22 if index == 0 else 18) * s)
-		art.draw_string(font, Vector2(0, y + 86*s), button.text, HORIZONTAL_ALIGNMENT_CENTER, w, px, ink)
+		art.draw_string(font, Vector2(0, y + 81*s), button.text, HORIZONTAL_ALIGNMENT_CENTER, w, px, ink)
 		art.self_modulate = Color(0.72,0.72,0.8) if button.disabled else Color.WHITE)

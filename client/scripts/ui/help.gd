@@ -527,6 +527,10 @@ func _input(event: InputEvent) -> void:
 			return
 		if _swipe_from == Vector2.INF:
 			return
+		if SheetMotion.took_touch(self):
+			_swipe_from = Vector2.INF
+			_dragging = false
+			return
 		var d: Vector2 = event.position - _swipe_from
 		var quick := Time.get_ticks_msec() - _swipe_at < 250
 		var was_dragging := _dragging

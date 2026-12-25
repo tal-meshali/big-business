@@ -1,5 +1,6 @@
 extends Node
-## Mirror an existing Godot button row. Godot owns layout, visibility and
+## Shows the lobby's dock as Apple's own tabs. The game's other buttons are
+## its own raised ones (GlossBox), which UIKit has no match for. Godot owns layout, visibility and
 ## game rules. UIKit only displays the current snapshot and returns taps.
 
 const SYMBOLS := {
@@ -10,13 +11,12 @@ const SYMBOLS := {
 var _bridge: Object
 var _row: HBoxContainer
 var _surface: Control
-var _dock: bool
 var _blocked: Callable
 var _snapshot: Array = []
 var _fade: Tween
 
 
-static func attach(scene: Control, row: HBoxContainer, surface: Control, dock: bool, blocked: Callable) -> void:
+static func attach(scene: Control, row: HBoxContainer, surface: Control, blocked: Callable) -> void:
 	if not Engine.has_singleton("BBBottomControls"):
 		return
 	var mirror := new()
@@ -25,9 +25,8 @@ static func attach(scene: Control, row: HBoxContainer, surface: Control, dock: b
 	mirror._surface = surface
 	# WHY: before iOS 26 Apple's bar has no glass of its own, so only the
 	# drawn tabs make way for it and the game's bar stays behind them.
-	if dock and mirror._bridge.has_method("has_glass") and not mirror._bridge.has_glass():
+	if mirror._bridge.has_method("has_glass") and not mirror._bridge.has_glass():
 		mirror._surface = row
-	mirror._dock = dock
 	mirror._blocked = blocked
 	scene.add_child(mirror)
 
@@ -84,9 +83,8 @@ func _process(_delta: float) -> void:
 		return
 	var state := [frame, viewport, items]
 	if _snapshot != state:
-		# The dock takes new badges in place. Other rows are replaced, which
-		# drops any pending touch on the old state.
-		if _bridge.present(get_instance_id(), frame, _dock, items):
+		# New badges are taken in place.
+		if _bridge.present(get_instance_id(), frame, true, items):
 			if _snapshot.is_empty():
 				_show_drawn(false)
 				if _bridge.has_method("set_haptics"):

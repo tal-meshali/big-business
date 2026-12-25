@@ -107,7 +107,7 @@ static func get_theme() -> Theme:
 	_button_text(t, "GhostButton", OUTLINE, Color(0, 0, 0, 0))
 	t.set_constant("outline_size", "GhostButton", 0)
 	t.set_type_variation("BigButton", "Button")
-	_gloss_styles(t, "BigButton", GOLD, 18, 8)
+	_gloss_styles(t, "BigButton", GOLD, 20, 16)
 	t.set_type_variation("GreenButton", "Button")
 	_gloss_styles(t, "GreenButton", Color("#166B50"))
 	t.set_type_variation("DangerButton", "Button")
@@ -437,13 +437,13 @@ static func _font_with_fallbacks(key: String, path: String) -> Font:
 	return font
 
 
-## Satin faces for every state of one button type. Pressed, the face
-## sinks into its lip and the label sinks with it.
-static func _gloss_styles(t: Theme, type: String, face: Color, radius := 14, lip := 6) -> void:
+## Raised faces for every state of one button type. ButtonPress moves the
+## button; the pressed look is only a shade darker.
+static func _gloss_styles(t: Theme, type: String, face: Color, radius := 16, lip := 12) -> void:
 	t.set_stylebox("normal", type, _gloss(face, radius, lip, false))
 	t.set_stylebox("hover", type, _gloss(face.lightened(0.06), radius, lip, false))
-	t.set_stylebox("pressed", type, _gloss(face.lightened(0.06), radius, lip, true))
-	t.set_stylebox("hover_pressed", type, _gloss(face.lightened(0.06), radius, lip, true))
+	t.set_stylebox("pressed", type, _gloss(face.darkened(0.06), radius, lip, true))
+	t.set_stylebox("hover_pressed", type, _gloss(face.darkened(0.06), radius, lip, true))
 	var focus := _box(Color.TRANSPARENT, GOLD_PALE, 3)
 	focus.set_corner_radius_all(radius + 2)
 	focus.set_expand_margin_all(2)
@@ -452,15 +452,21 @@ static func _gloss_styles(t: Theme, type: String, face: Color, radius := 14, lip
 		_button_text(t, type, OUTLINE, Color.TRANSPARENT)
 	# WHY one face for every kind: a greyed gold came out a muddy tan that
 	# is in no palette; off is off, whatever the button was.
-	t.set_stylebox("disabled", type, _gloss(Color("#615C79"), radius, lip, false))
+	# It lies on its base, and rises when it can be used.
+	var off := _gloss(Color("#615C79"), radius, lip, false)
+	off.sunk = true
+	off.content_margin_top += off.travel()
+	off.content_margin_bottom -= off.travel()
+	t.set_stylebox("disabled", type, off)
 
 
 static func _gloss(face: Color, radius: int, lip: int, pressed: bool) -> GlossBox:
-	var g := GlossBox.make(face, radius, 3, 2, pressed)
+	var g := GlossBox.make(face, radius, lip, 2, pressed)
 	g.content_margin_left = 16
 	g.content_margin_right = 16
-	g.content_margin_top = 9 + (2 if pressed else 0)
-	g.content_margin_bottom = 9 + lip - (2 if pressed else 0)
+	# Small, so a deep button is no taller than the row it stands in.
+	g.content_margin_top = 4
+	g.content_margin_bottom = 4 + lip
 	return g
 
 
@@ -484,27 +490,6 @@ static func reduce_motion() -> bool:
 		_reduce = DisplayServer.accessibility_should_reduce_animation() == 1
 		_reduce_checked_ms = now
 	return _reduce
-
-
-## Small press feedback, with the colour change alone for reduced motion.
-static func juice(b: BaseButton) -> void:
-	if reduce_motion():
-		return
-	var recenter := func() -> void: b.pivot_offset = b.size / 2.0
-	b.resized.connect(recenter)
-	b.button_down.connect(_press_scale.bind(b, Vector2(0.985, 0.97), 0.06))
-	b.button_up.connect(_press_scale.bind(b, Vector2.ONE, 0.16))
-
-
-static func _press_scale(b: BaseButton, target: Vector2, duration: float) -> void:
-	if b.has_meta("press_scale"):
-		var old: Tween = b.get_meta("press_scale")
-		old.kill()
-	b.pivot_offset = b.size / 2
-	var tw := b.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	b.set_meta("press_scale", tw)
-	tw.tween_property(b, "scale", target, duration)
-	tw.finished.connect(func() -> void: b.remove_meta("press_scale"))
 
 
 static func _box(bg: Color, border: Color, width: int) -> StyleBoxFlat:
@@ -832,8 +817,17 @@ static func button(text: String, px: int, height: float, kind := "") -> Button:
 			b.theme_type_variation = "GreenButton"
 		"danger":
 			b.theme_type_variation = "DangerButton"
-	juice(b)
+	ButtonPress.attach(b)
 	return b
+
+
+## Gives one button its own raised face, `lip` px deep, in every state.
+static func raise(b: Button, face: Color, radius: int, lip: int) -> void:
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		b.add_theme_stylebox_override(state, _gloss(face.darkened(0.06) if "pressed" in state else face, radius, lip, false))
+	var off := _gloss(Color("#615C79"), radius, lip, false)
+	off.sunk = true
+	b.add_theme_stylebox_override("disabled", off)
 
 
 ## The older white panel with an ink border and a coloured title band,

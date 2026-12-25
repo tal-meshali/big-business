@@ -224,7 +224,7 @@ func _build() -> void:
 		if _room_box.is_visible_in_tree():
 			_room_box.modulate.a = 0.0
 			_room_box.create_tween().tween_property(_room_box, "modulate:a", 1.0, 0.16))
-	_build_dock(dock_h, rooms)
+	_build_dock(dock_h)
 	_build_join_sheet()
 	_build_bots_sheet()
 	_build_friends_sheet()
@@ -565,7 +565,7 @@ func _build_room_box(box: VBoxContainer) -> void:
 ## The dock along the bottom edge: friends, quests and card backs, the
 ## shop, clubs, and More (rules, account, server). Quests carry a red badge
 ## while a quest waits to be claimed.
-func _build_dock(height: int, rooms: HBoxContainer) -> void:
+func _build_dock(height: int) -> void:
 	var bar := PanelContainer.new()
 	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.offset_top = -height
@@ -607,11 +607,8 @@ func _build_dock(height: int, rooms: HBoxContainer) -> void:
 			if overlay and overlay.visible and not overlay is Label:
 				return true
 		return false
-	# Older installed plugins have only one slot. Keep their dock intact.
-	if Engine.has_singleton("BBBottomControls") and Engine.get_singleton("BBBottomControls").has_method("supports_rows"):
-		NativeRow.attach(self, rooms, rooms, false, covered)
 	DockSlide.attach(dock, _s)
-	NativeRow.attach(self, dock, bar, true, covered)
+	NativeRow.attach(self, dock, bar, covered)
 
 
 func _dock_button(parent: Control, kind: String, caption: String) -> IconTile:
@@ -839,12 +836,14 @@ func _menu_row(caption: String) -> Button:
 	var row := UiTheme.button(caption, _px(14), _px(48))
 	row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	for state in ["normal", "hover", "pressed", "hover_pressed"]:
-		var face := UiTheme.ink_box(UiTheme.WELL if state == "normal" else UiTheme.ROYAL, _px(9), 0)
+		var face := GlossBox.make(UiTheme.WELL if state == "normal" else UiTheme.ROYAL, _px(9), _px(4), 2)
+		face.content_margin_top = _px(4)
+		face.content_margin_bottom = _px(8)
 		face.content_margin_left = _px(12)
 		face.content_margin_right = _px(32)
 		row.add_theme_stylebox_override(state, face)
 	row.draw.connect(func() -> void:
-		var center := Vector2(row.size.x - _px(17), row.size.y / 2)
+		var center := Vector2(row.size.x - _px(17), row.size.y / 2 - _px(2))
 		var offset := Vector2(_px(2), _px(4))
 		row.draw_polyline(PackedVector2Array([center - offset, center + Vector2(offset.x, 0),
 			center + Vector2(-offset.x, offset.y)]), UiTheme.LILAC, _px(1.5), true))
@@ -1379,6 +1378,8 @@ func _on_link_apple() -> void:
 ## a reinstall), so Net signed in to it; show that account's progress.
 func _on_account_switched(provider_name: String) -> void:
 	_account_switched = true
+	# Unsaved names and colours belong to the account that made them.
+	_shop_panel.founder_panel.drafts.clear()
 	_status.text = "Signed in to your existing %s account." % provider_name.capitalize()
 	_refresh_profile()
 

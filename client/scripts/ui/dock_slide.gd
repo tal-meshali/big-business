@@ -96,7 +96,7 @@ func _gui_input(event: InputEvent) -> void:
 			var picked := _on
 			_fade(0.0)
 			_light(null)
-			if picked != null and not picked.disabled and not event.canceled and not SheetMotion.any_up():
+			if picked != null and picked.visible and not picked.disabled and not event.canceled and not SheetMotion.any_up():
 				# It lets go of the glass on the tab it opens.
 				_to = _center(picked)
 				picked.hop()
@@ -105,6 +105,24 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _held:
 		_follow(event.position, true)
 		accept_event()
+
+
+## The bar's edges take the finger too, not only the row of tabs.
+func _has_point(at: Vector2) -> bool:
+	return Rect2(Vector2.ZERO, size).grow(8.0 * s).has_point(at)
+
+
+func _notification(what: int) -> void:
+	# The phone may not tell of the lift once another app is in front.
+	if _held and what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		_let_go()
+
+
+## The glass goes and the lift will open nothing.
+func _let_go() -> void:
+	_held = false
+	_light(null)
+	_fade(0.0)
 
 
 ## The bar went away under the finger.
@@ -144,10 +162,8 @@ func _follow(at: Vector2, sliding: bool) -> void:
 
 func _process(delta: float) -> void:
 	if _held and SheetMotion.any_up():
-		# Something opened by itself: the bar is covered and lets go.
-		_held = false
-		_light(null)
-		_fade(0.0)
+		# Something opened by itself: the bar is covered.
+		_let_go()
 	if UiTheme.reduce_motion():
 		_x = _to
 		_speed = 0.0

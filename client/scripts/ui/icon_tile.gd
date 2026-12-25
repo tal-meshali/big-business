@@ -43,6 +43,7 @@ func _init() -> void:
 func _ready() -> void:
 	_tile_up = GlossBox.make(face, 11 * s, 6 * s, 1.5 * s)
 	tooltip_text = caption
+	accessibility_name = caption
 	if caption.is_empty():
 		ButtonPress.attach(self)
 	else:

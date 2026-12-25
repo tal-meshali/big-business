@@ -466,6 +466,12 @@ func _dock() -> void:
 	_check(opened.is_empty(), "a sheet that opened by itself takes the touch, got %s" % [opened])
 	_lobby._more_sheet.visible = false
 	await _wait(0.1)
+	await _drag(first, first, 0.05, true, false)
+	root.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await _wait(0.4)
+	_check(not dock._lens.visible and not tabs[0].lit, "leaving the app takes the glass away")
+	_button(first, false)
+	_check(opened.is_empty(), "and its lift opens nothing, got %s" % [opened])
 	await _drag(first, first - Vector2(0, 300))
 	_check(opened.is_empty(), "lifting off the bar opens nothing")
 	await _drag(first, first, 0.05, false)

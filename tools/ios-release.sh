@@ -66,14 +66,23 @@ if [ "$status" -ne 0 ]; then
 fi
 [ -f "$plist" ] || fail "export did not write $plist, see $log"
 if [ -f client/addons/bb_photo_picker/bb_photo_picker.gdextension ]; then
-	[ -n "$(find "$out/BigBusiness/dylibs" -name libbb_photo_picker.framework 2>/dev/null)" ] \
+	plugin=$out/BigBusiness/dylibs/addons/bb_photo_picker/bin/libbb_photo_picker.ios.xcframework/ios-arm64
+	[ -d "$plugin/libbb_photo_picker.framework" ] \
 		|| fail "the Photos picker plugin is missing from the export: run tools/ios-photo-picker.sh again"
+	# A plugin built before the preset's iOS version changed, or without its
+	# debug symbols, makes App Store Connect warn or refuse the upload.
+	plugin_min=$(plutil -extract MinimumOSVersion raw "$plugin/libbb_photo_picker.framework/Info.plist")
+	[ "$plugin_min" = "$(opt application/min_ios_version)" ] && [ -d "$plugin/dSYMs/libbb_photo_picker.framework.dSYM" ] \
+		|| fail "the Photos picker plugin is out of date: run tools/ios-photo-picker.sh, then this again"
 else
 	echo "Note: no Photos picker plugin in this build (tools/ios-photo-picker.sh builds it)." >&2
 fi
 
 # Checks for the mistakes App Store Connect rejects an upload for.
 problems=""
+min_ios=$(opt application/min_ios_version)
+[ "${min_ios%%.*}" -ge 15 ] 2>/dev/null \
+	|| problems="$problems\n- application/min_ios_version is '$min_ios', App Store Connect needs 15.0 or later from April 2027"
 if grep -A1 'UsageDescription</key>' "$plist" | grep -q '<string></string>'; then
 	problems="$problems\n- an empty privacy usage description (fill privacy/*_usage_description in the iOS preset)"
 fi
@@ -91,6 +100,12 @@ privacy=$(sed -n 's/^const PRIVACY_URL := "\(.*\)"$/\1/p' client/scripts/game/ap
 echo
 echo "Version $(opt application/short_version) build $build, bundle id $(opt application/bundle_identifier), team $(opt application/app_store_team_id)"
 echo "Server: $server"
+sdk=$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || echo unknown)
+echo "iOS $min_ios or later, built with the iOS $sdk SDK"
+case $sdk in
+	[0-9]|1[0-9]|2[0-6]|[0-9].*|1[0-9].*|2[0-6].*)
+		echo "Note: from April 2027 App Store Connect only takes builds made with Xcode 27 or later (docs/testflight.md, section 1)." >&2 ;;
+esac
 if [ -n "$problems" ]; then
 	printf "Fix before uploading:%b\n" "$problems" >&2
 	exit 1

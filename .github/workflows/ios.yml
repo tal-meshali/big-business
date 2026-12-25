@@ -1,0 +1,66 @@
+name: iOS build
+
+# Builds the iOS app with the newest Xcode 27 and checks the archive against
+# Apple's upload rules (tools/ios-check-archive.sh). Nothing is signed or
+# uploaded. Runs only when something that shapes the iOS build changes.
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - .github/workflows/ios.yml
+      - client/export_presets.cfg
+      - client/project.godot
+      - ios/**
+      - tools/ios-*.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: Archive with Xcode 27
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      GODOT_VERSION: 4.6.3-stable
+      GODOT: /Users/runner/godot/Godot.app/Contents/MacOS/Godot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick the newest Xcode 27
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_27*.app | sort -V | tail -n 1)"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/Library/Application Support/Godot/export_templates
+          key: godot-ios-${{ env.GODOT_VERSION }}
+        id: godot
+      - name: Download Godot and its iOS template
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/$GODOT_VERSION
+          curl -sSfL -o godot.zip "$base/Godot_v${GODOT_VERSION}_macos.universal.zip" &
+          curl -sSfL -o templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          wait $!
+          mkdir -p ~/godot && unzip -q godot.zip -d ~/godot
+          dir="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION/-/.}"
+          mkdir -p "$dir"
+          unzip -q -j templates.tpz templates/ios.zip templates/version.txt -d "$dir"
+      - name: Build the Photos picker plugin
+        run: |
+          pipx install scons
+          tools/ios-photo-picker.sh
+      - name: Export the Xcode project
+        run: |
+          "$GODOT" --headless --path client --import
+          tools/ios-release.sh --no-bump
+      - name: Archive (unsigned) and check it
+        run: |
+          xcodebuild -quiet -project build/ios-release/BigBusiness.xcodeproj -scheme BigBusiness \
+            -destination 'generic/platform=iOS' -archivePath build/BigBusiness.xcarchive \
+            CODE_SIGNING_ALLOWED=NO archive
+          tools/ios-check-archive.sh build/BigBusiness.xcarchive

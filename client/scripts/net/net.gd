@@ -113,6 +113,10 @@ var _reconnect_attempts: int = 0
 ## Counts leave_match calls, so a reconnect can tell the player left the
 ## game while it was trying.
 var _leave_count: int = 0
+## The match a join was last asked for, and _leave_count at the time: the
+## messages of a join the player has since backed out of are not theirs.
+var _joining_id: String = ""
+var _joining_leaves: int = 0
 var _closing: bool = false
 var _reconnecting: bool = false
 ## Set to cut a reconnect's wait short (app resumed, or a tap needs it now).
@@ -438,6 +442,7 @@ func _persistent_device_id() -> String:
 
 ## Ask the server for an open public game (or a new one) and join it.
 func quick_play() -> bool:
+	var leaves := _leave_count
 	if not await _ready_to_play():
 		return false
 	tutorial_mode = false
@@ -446,13 +451,14 @@ func quick_play() -> bool:
 		server_error.emit("quick play failed: %s" % rpc.get_exception().message)
 		return false
 	var data: Dictionary = JSON.parse_string(rpc.payload)
-	return await _join_match(String(data.get("matchId", "")))
+	return await _join_match(String(data.get("matchId", "")), "", false, leaves)
 
 
 ## Start a game against `count` bots (MIN_BOTS to MAX_BOTS) right away
 ## instead of waiting for players. The count the server used is remembered
 ## for next time.
 func play_bots(count: int) -> bool:
+	var leaves := _leave_count
 	if not await _ready_to_play():
 		return false
 	tutorial_mode = false
@@ -466,8 +472,26 @@ func play_bots(count: int) -> bool:
 	# WHY the server's count: a server older than botCount seats two bots.
 	bot_count = clampi(int(data.get("botCount", DEFAULT_BOTS)), MIN_BOTS, MAX_BOTS)
 	save_settings()
-	bots_game = await _join_match(String(data.get("matchId", "")))
-	return bots_game
+	if not await _join_match(String(data.get("matchId", "")), "", false, leaves):
+		return false
+	bots_game = true
+	return true
+
+
+## Leaves the finished game and starts the same kind again: a game against
+## bots with as many bots, or else a quick play. False when it could not, or
+## when leave_match was called meanwhile (the player backed out).
+func play_again() -> bool:
+	# WHY read first: leaving the match forgets what kind of game it was.
+	var bots := bots_game
+	# WHY not awaited: on a connection that went silent the leave below would
+	# wait half a minute for its answer; this ping drops it after 3 seconds.
+	_beat(3.0)
+	var leaves := _leave_count + 1
+	await leave_match()
+	if _leave_count != leaves:
+		return false
+	return await play_bots(bot_count) if bots else await quick_play()
 
 
 ## Start a solo tutorial game against two slow bots with no timer.
@@ -569,7 +593,9 @@ func _fresh_session() -> void:
 
 ## Joins a match. Private rooms need their code: the server refuses a join
 ## by match id alone, since match ids can be listed by any client.
-func _join_match(id: String, code: String = "", watch: bool = false) -> bool:
+## `leaves` is _leave_count when the player asked for the game: if they have
+## left since, the join is dropped, or undone when it was already on its way.
+func _join_match(id: String, code: String = "", watch: bool = false, leaves: int = -1) -> bool:
 	if id.is_empty():
 		server_error.emit("no match id")
 		return false
@@ -577,10 +603,19 @@ func _join_match(id: String, code: String = "", watch: bool = false) -> bool:
 	# taking a seat under the old one.
 	if _identity_stale and match_id.is_empty() and not _reconnecting:
 		await refresh_identity()
+	if leaves >= 0 and leaves != _leave_count:
+		return false
+	_joining_id = id
+	_joining_leaves = _leave_count
 	var metadata = {"code": code} if not code.is_empty() else null
 	if watch:
 		metadata = {"watch": "1"}
 	var joined: NakamaRTAPI.Match = await socket.join_match_async(id, metadata)
+	if leaves >= 0 and leaves != _leave_count:
+		# WHY the check: the player may have joined this same lobby anew.
+		if not joined.is_exception() and _joining_leaves == leaves and socket != null:
+			await socket.leave_match_async(id)
+		return false
 	if joined.is_exception():
 		server_error.emit("join failed: %s" % joined.get_exception().message)
 		return false
@@ -612,8 +647,12 @@ func watch_friend(target_user_id: String) -> bool:
 
 func leave_match() -> void:
 	_leave_count += 1
-	if socket != null and not match_id.is_empty():
-		await socket.leave_match_async(match_id)
+	var left := match_id
+	if socket != null and not left.is_empty():
+		await socket.leave_match_async(left)
+		# Another leave finished first, and a new game may be on already.
+		if match_id != left:
+			return
 	match_id = ""
 	room_code = ""
 	last_view = {}
@@ -730,6 +769,8 @@ func is_muted(target_user_id: String) -> bool:
 
 
 func _on_match_state(state: NakamaRTAPI.MatchData) -> void:
+	if state.match_id == _joining_id and _joining_leaves != _leave_count:
+		return
 	var data = JSON.parse_string(state.data)
 	if data == null:
 		return

@@ -18,7 +18,9 @@ func _run() -> void:
 	# A script error stops only _run: end the test rather than hang.
 	create_timer(60.0).timeout.connect(_fail.bind("timed out"))
 	_net = root.get_node("Net")
-	_net.host = "127.0.0.1"
+	# WHY the whole address: reconnect.gd runs before this in CI and leaves
+	# its proxy's port in the saved settings.
+	_net.set_server_address("127.0.0.1:7350")
 	if not await _net.connect_to_server():
 		return _fail("could not connect")
 
@@ -61,7 +63,14 @@ func _run() -> void:
 		return _fail("Start with bots should start the game")
 	if _net.bots_game:
 		return _fail("an online game filled with bots is still an online game")
-	await _net.leave_match()
+
+	# Backing out while the join is on its way leaves no seat behind.
+	_net.play_again()
+	await create_timer(0.4).timeout
+	_net.leave_match()
+	await create_timer(1.5).timeout
+	if not _net.match_id.is_empty():
+		return _fail("a game the player backed out of must not seat them")
 	print("PLAY AGAIN OK")
 	quit(0)
 

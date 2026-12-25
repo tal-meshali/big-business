@@ -97,8 +97,9 @@ func _draw(ci: RID, rect: Rect2) -> void:
 	var shell: StyleBoxFlat = _layers[0]
 	if lip > 0.0:
 		shell.shadow_color = Color(0, 0, 0, 0.3 if not sunk else 0.0)
-		shell.shadow_size = maxi(1, int(side * 0.7))
-		shell.shadow_offset = Vector2(0, side * 0.45)
+		# Mostly below: a list cuts off what reaches past its sides.
+		shell.shadow_size = maxi(1, int(side * 0.35))
+		shell.shadow_offset = Vector2(0, side * 0.6)
 	shell.draw(ci, rect)
 	var inner := rect.grow(-border)
 	if inner.size.x <= 0 or inner.size.y <= 0:

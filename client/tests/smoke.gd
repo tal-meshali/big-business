@@ -57,6 +57,15 @@ func _run() -> void:
 	if table._draw_button.disabled:
 		push_error("draw button should be enabled on my take step")
 		failures += 1
+	# A view that arrives while Draw is held must not lose the tap.
+	var held := []
+	var on_hidden := func() -> void: held.append("hidden")
+	table._draw_button.hidden.connect(on_hidden)
+	table._on_view(fake_view.duplicate(true))
+	table._draw_button.hidden.disconnect(on_hidden)
+	if not held.is_empty() or not table._draw_button.visible:
+		push_error("a repeated view should leave the Draw button alone")
+		failures += 1
 	var market_cards: Array = table._market_row.get_children()
 	if market_cards.size() == 2 and (market_cards[0].disabled or not market_cards[1].disabled):
 		push_error("market selectability wrong: token-held company 5 must be disabled")

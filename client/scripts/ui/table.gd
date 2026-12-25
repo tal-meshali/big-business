@@ -1982,10 +1982,13 @@ func _hide_peek() -> void:
 func _update_prompt() -> void:
 	var phase := String(view.get("phase", ""))
 	var mine := _is_my_turn()
-	_draw_button.visible = false
-	_keep_button.visible = false
-	_sell_button.visible = false
-	_cancel_button.visible = false
+	# WHY set once, not hidden and shown again: hiding a button drops the
+	# finger on it, so a view arriving during a press would lose the tap.
+	var choosing := mine and phase != "take" and phase != "ended" and _selected_card >= 0
+	_draw_button.visible = mine and phase == "take"
+	_keep_button.visible = choosing
+	_sell_button.visible = choosing
+	_cancel_button.visible = choosing
 	_set_buttons_enabled(true)
 	_board.glow = {}
 	if phase == "ended":
@@ -2018,7 +2021,6 @@ func _update_prompt() -> void:
 			_prompt.text = "Draw for free or tap a Market share to take it and its coins."
 		else:
 			_prompt.text = "Pay the Market to draw, or tap a Market share to take it and its coins."
-		_draw_button.visible = true
 		_draw_button.disabled = not _allowed("take_supply")
 		if not _draw_button.disabled:
 			_board.glow = {"supply": true}
@@ -2037,9 +2039,6 @@ func _update_prompt() -> void:
 		_prompt.text = "You took %s from the Market. Keep it or pick another share." % Companies.name_of(company)
 	else:
 		_prompt.text = "Keep %s in your Portfolio or sell it to the Market?" % Companies.name_of(company)
-	_keep_button.visible = true
-	_sell_button.visible = true
-	_cancel_button.visible = true
 	_keep_button.disabled = not _allowed("play_portfolio", _selected_card)
 	_sell_button.disabled = not _allowed("play_market", _selected_card)
 	var glow := {}

@@ -389,7 +389,7 @@ func _keyboard() -> void:
 		var y := m._card.get_global_rect().position.y
 		jump = maxf(jump, y - last)
 		last = y
-	_check(jump < 420.0, "it slides away from the keyboard (%s px in a frame)" % jump)
+	_check(jump < 330.0, "it slides away from the keyboard (%s px in a frame)" % jump)
 	await _wait(0.5)
 	_check(_lobby.position.y == 0.0, "the lobby is back in place")
 

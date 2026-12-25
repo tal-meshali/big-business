@@ -236,7 +236,7 @@ func _save_text() -> String:
 ## The card takes the room the sheet leaves, within its smallest and
 ## largest size.
 func _fit() -> void:
-	if _stage == null or not visible:
+	if _stage == null or not visible or SheetMotion.is_stepping(self):
 		return
 	var room := size.y - bottom_inset - _sheet.get_combined_minimum_size().y - _px(72) - _keyboard_lift()
 	var least := CARD_MIN_DP if keyboard_height <= 0.0 else CARD_TIGHT_DP

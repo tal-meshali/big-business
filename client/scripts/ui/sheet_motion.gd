@@ -144,6 +144,13 @@ static func is_closing(root: Control) -> bool:
 	return m != null and m._closing
 
 
+## True inside a step of the sheet. A page as large as the screen changes
+## size on the way through one, which is nothing to lay out again for.
+static func is_stepping(root: Control) -> bool:
+	var m := of(root)
+	return m != null and m._moving
+
+
 ## How far below its place the sheet holding `c` is right now, in px.
 static func shift_of(c: Control) -> float:
 	var n: Node = c
@@ -256,8 +263,10 @@ func _refresh() -> void:
 	_tall = _surface.size.y
 	if _fresh > 0 and _shift > 0.0:
 		_move_to(_travel())
-	elif not _settled and not _closing and _pull != Pull.MOVING and grown > 0.0 and _surface.anchor_top == 1.0:
+	elif not _settled and not _closing and grown > 0.0 and _surface.anchor_top == 1.0 \
+			and (_pull == Pull.MOVING or not UiTheme.reduce_motion()):
 		# It stands on the bottom edge, so growing would throw its top up.
+		_grabbed_at += grown
 		_move_to(_shift + grown)
 
 

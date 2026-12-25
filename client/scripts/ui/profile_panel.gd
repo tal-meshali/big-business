@@ -299,7 +299,7 @@ func _build_account() -> Control:
 ## `eased`: a panel came or went under an open profile, so the card moves
 ## to its new size instead of jumping.
 func _fit(eased := false) -> void:
-	if _column == null or _content == null:
+	if _column == null or _content == null or SheetMotion.is_stepping(self):
 		return
 	var fixed := 0.0
 	for c in _below:

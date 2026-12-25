@@ -18,6 +18,8 @@ var _identity: Control
 var _profile_button: Button
 var _profile_panel: ProfilePanel
 var _name_prompt: NamePrompt
+## Speed of the lobby settling after the keyboard left, px per second.
+var _lift_speed := 0.0
 var _code_edit: LineEdit
 var _join_button: Button
 var _join_hint: Label
@@ -951,10 +953,16 @@ func _process(delta: float) -> void:
 	_feedback_panel.compact = kb > 0 and focus != null and _feedback_panel.is_ancestor_of(focus)
 	# WHY eased on the way down only: a sheet closed with the keyboard up
 	# would drop by the keyboard's height in one frame.
+	# The same spring as the sheet's, so it starts from rest.
 	if position.y < -lift - 0.5 and not UiTheme.reduce_motion():
-		lift = lerpf(-position.y, lift, 1.0 - exp(-30.0 * delta))
-		position.y = -lift
-	elif absf(position.y + lift) > 0.5 or (lift == 0.0 and position.y != 0.0):
+		var k := SheetMotion.CLOSE_SPEED
+		var x := -position.y - lift
+		var pull := _lift_speed + k * x
+		_lift_speed = (_lift_speed - k * pull * delta) * exp(-k * delta)
+		position.y = -lift - (x + pull * delta) * exp(-k * delta)
+		return
+	_lift_speed = 0.0
+	if absf(position.y + lift) > 0.5 or (lift == 0.0 and position.y != 0.0):
 		position.y = -lift
 
 

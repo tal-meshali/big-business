@@ -19,7 +19,6 @@ static BOOL haptics = YES;
 void BBSetHaptics(BOOL on) { haptics = on; }
 
 void BBSelectionTick(void) {
-	if (!haptics) return;
 	static UISelectionFeedbackGenerator *generator;
 	if (!generator) generator = [UISelectionFeedbackGenerator new];
 	[generator selectionChanged];
@@ -58,7 +57,7 @@ void BBSelectionTick(void) {
 		self.slid = YES;
 		self.over = item;
 		bar.selectedItem = item.enabled ? item : self.previous;
-		if (item.enabled) BBSelectionTick();
+		if (item.enabled && haptics) BBSelectionTick();
 	}
 	if (!self.slid) return;
 	if (!self.pill) {

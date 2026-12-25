@@ -33,7 +33,9 @@ static func attach(scene: Control, row: HBoxContainer, surface: Control, dock: b
 
 
 func _exit_tree() -> void:
-	_dismiss()
+	if not _snapshot.is_empty():
+		_bridge.dismiss(get_instance_id())
+		_surface.modulate.a = 1.0
 
 
 ## Takes the native row away and shows Godot's own again, also under a
@@ -49,12 +51,9 @@ func _dismiss() -> void:
 func _show_drawn(on: bool) -> void:
 	if _fade != null:
 		_fade.kill()
-	if on or not is_inside_tree():
-		_surface.modulate.a = 1.0 if on else 0.0
-		return
-	# The native row fades in over it (bottom_controls.mm, fadeIn).
+	# Across the native row's own fade (bottom_controls.mm, fadeIn, fadeOut).
 	_fade = create_tween()
-	_fade.tween_property(_surface, "modulate:a", 0.0, 0.2)
+	_fade.tween_property(_surface, "modulate:a", 1.0 if on else 0.0, 0.12 if on else 0.2)
 
 
 func _process(_delta: float) -> void:

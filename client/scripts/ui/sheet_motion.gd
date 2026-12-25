@@ -149,15 +149,6 @@ static func is_closing(root: Control) -> bool:
 	return m != null and m._closing
 
 
-## True once a leaving sheet has uncovered the screen down to `y`. With
-## reduced motion it fades where it stands, so it makes way at once.
-static func has_cleared(root: Control, y: float) -> bool:
-	var m := of(root)
-	if m == null or not (m._closing or m._pull == Pull.MOVING):
-		return false
-	return m._card.get_global_rect().position.y >= y or (m._closing and UiTheme.reduce_motion())
-
-
 ## True inside a step of the sheet. A page as large as the screen changes
 ## size on the way through one, which is nothing to lay out again for.
 static func is_stepping(root: Control) -> bool:

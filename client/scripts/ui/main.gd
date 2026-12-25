@@ -141,7 +141,6 @@ func _px(dp: float) -> int:
 
 
 const Hand := preload("res://scripts/ui/dealer_hand.gd")
-const NativeRow := preload("res://scripts/ui/native_bottom.gd")
 
 
 func _build() -> void:
@@ -571,9 +570,10 @@ func _build_dock(height: int) -> void:
 	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.offset_top = -height
 	var style := StyleBoxFlat.new()
-	style.bg_color = UiTheme.ROYAL
-	style.border_color = Color(UiTheme.LILAC, 0.35)
-	style.border_width_top = _px(1)
+	# The same cream as the bar under the table, so the rooms are one game.
+	style.bg_color = UiTheme.CREAM
+	style.border_color = UiTheme.OUTLINE
+	style.border_width_top = maxi(2, _px(1.5))
 	style.corner_radius_top_left = _px(18)
 	style.corner_radius_top_right = _px(18)
 	style.shadow_color = Color(0, 0, 0, 0.35)
@@ -601,19 +601,7 @@ func _build_dock(height: int) -> void:
 	var more := _dock_button(dock, "more", "More")
 	more.pressed.connect(func() -> void: SheetMotion.open(_more_sheet))
 	_quests_button = _quests_tab
-	var covered := func() -> bool:
-		# Still lifted for the keyboard: the dock is not in its place yet.
-		if position.y < -0.5:
-			return true
-		# Sheets, profile and help are added after the dock.
-		for i in range(bar.get_index() + 1, get_child_count()):
-			var overlay := get_child(i) as Control
-			if overlay and overlay.visible and not overlay is Label \
-					and not SheetMotion.has_cleared(overlay, dock.get_global_rect().get_center().y):
-				return true
-		return false
 	DockSlide.attach(dock, _s)
-	NativeRow.attach(self, dock, bar, covered)
 
 
 func _dock_button(parent: Control, kind: String, caption: String) -> IconTile:

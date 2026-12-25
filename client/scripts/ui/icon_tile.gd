@@ -1,8 +1,8 @@
 class_name IconTile
 extends Button
-## A tappable tile with a drawn icon (GameIcons), an optional
-## caption under it, and an optional red badge: the lobby dock's tabs and
-## the HUD's gift and trophy. `wiggle` shakes it every few seconds to ask
+## The HUD's gift and trophy: a tappable tile with a drawn icon (GameIcons)
+## and an optional red badge. With a caption it is a tab of the lobby's dock
+## instead: a cheerful picture (icons/dock) over its name, on no tile. `wiggle` shakes it every few seconds to ask
 ## for a tap, like a reward waiting in a mobile game.
 
 const WIGGLE_EVERY := 3.2
@@ -16,7 +16,7 @@ var badge := "":
 		badge = v
 		queue_redraw()
 var wiggle := false
-## The finger is on this tab (DockSlide): its caption turns gold.
+## The finger is on this tab (DockSlide): its caption turns violet.
 var lit := false:
 	set(v):
 		if lit != v:
@@ -26,6 +26,10 @@ var lit := false:
 var s := 1.85
 var _t := 0.0
 var _tile_up: GlossBox
+var _art: Texture2D
+## The tab's picture jumps when it is picked: 0 at rest, 1 at the top.
+var _hop := 0.0
+var _hop_tween: Tween
 
 
 func _init() -> void:
@@ -41,9 +45,28 @@ func _ready() -> void:
 	tooltip_text = caption
 	if caption.is_empty():
 		ButtonPress.attach(self)
+	else:
+		_art = load("res://icons/dock/%s.svg" % icon_kind)
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 
-## What ButtonPress moves. The dock's tabs lie flat, like the system's.
+## A small jump for joy as the tab opens. With reduced motion it stays put.
+func hop() -> void:
+	if UiTheme.reduce_motion():
+		return
+	if _hop_tween != null:
+		_hop_tween.kill()
+	_hop_tween = create_tween()
+	_hop_tween.tween_method(_set_hop, _hop, 1.0, 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_hop_tween.tween_method(_set_hop, 1.0, 0.0, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _set_hop(v: float) -> void:
+	_hop = v
+	queue_redraw()
+
+
+## What ButtonPress moves. The dock's tabs have no tile to press in.
 func raised_box() -> StyleBox:
 	return _tile_up
 
@@ -71,23 +94,23 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var r := _tile_rect()
-	var down := is_pressed() or button_pressed and toggle_mode
-	_tile_up.sunk = disabled
-	if disabled:
-		modulate = Color(1, 1, 1, 0.55)
-	else:
-		modulate = Color.WHITE
-	if caption.is_empty() or down or is_hovered():
+	modulate = Color(1, 1, 1, 0.55) if disabled else Color.WHITE
+	if caption.is_empty():
+		_tile_up.sunk = disabled
 		draw_style_box(_tile_up, r)
-	var face_c := icon_center()
-	if disabled and caption.is_empty():
-		face_c.y += _tile_up.travel()
-	GameIcons.draw(self, icon_kind, face_c, r.size.x * (0.27 if caption.is_empty() else 0.32))
-	if not caption.is_empty():
+		var face_c := icon_center()
+		if disabled:
+			face_c.y += _tile_up.travel()
+		GameIcons.draw(self, icon_kind, face_c, r.size.x * 0.27)
+	else:
+		# It stretches on the way up and squashes as it lands.
+		var side := 37.0 * s
+		var box := Vector2(side * (1.0 - _hop * 0.05), side * (1.0 + _hop * 0.1))
+		var foot := Vector2(size.x / 2.0, r.get_center().y + side / 2.0 - _hop * 5.0 * s)
+		draw_texture_rect(_art, Rect2(foot - Vector2(box.x / 2.0, box.y), box), false)
 		var font := UiTheme.ui_font()
-		var sz := int(11 * s)
+		var sz := int(11.5 * s)
 		var w := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
-		var p := Vector2((size.x - w) / 2.0, r.end.y + 11.0 * s)
-		draw_string(font, p, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, UiTheme.GOLD if lit else Color.WHITE)
+		draw_string(font, Vector2((size.x - w) / 2.0, r.end.y + 11.0 * s), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, UiTheme.SCORE if lit else UiTheme.OUTLINE)
 	if not badge.is_empty():
 		GameIcons.badge(self, Vector2(r.end.x - 2 * s, r.position.y + 3 * s), 8.5 * s, badge, UiTheme.display_font())

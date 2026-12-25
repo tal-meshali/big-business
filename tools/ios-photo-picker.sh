@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds native bottom controls and the iOS Photos picker plugin (ios/photo_picker) into
+# Builds the iOS plugin (ios/photo_picker: Photos picker, selection tick) into
 # client/addons/bb_photo_picker/, so iOS builds open Photos when a player
 # picks a logo (Founder) or card art (Designer). Run on the Mac once, and
 # again after ios/photo_picker/src changes; then export as usual

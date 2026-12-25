@@ -433,6 +433,15 @@ func _dock() -> void:
 	await _drag(first, end, 0.3, true, false)
 	_check(opened.is_empty(), "nothing opens while the finger is down")
 	_check(tabs[-1].lit and not tabs[0].lit, "the tab under the finger is lit")
+	await _wait(0.5)
+	var blur := func() -> float: return dock._glass.get_shader_parameter("blur")
+	_check(dock._lens.visible and absf(dock._lens.get_global_rect().get_center().x - end.x) < 2.0, "the glass comes to rest on it")
+	_check(blur.call() < 0.05, "clear on a tab, got %.2f" % blur.call())
+	_move(end, end.lerp(tabs[-2].get_global_rect().get_center(), 0.48))
+	await _wait(0.5)
+	_check(blur.call() > 0.5, "frosted between two, got %.2f" % blur.call())
+	_move(end, end)
+	await _wait(0.5)
 	_button(end, false)
 	_check(opened == [tabs[-1].caption], "lifting opens the tab under the finger, got %s" % [opened])
 	opened.clear()
@@ -440,6 +449,8 @@ func _dock() -> void:
 	_check(opened.is_empty(), "lifting off the bar opens nothing")
 	await _drag(first, first, 0.05, false)
 	_check(opened == [tabs[0].caption], "a tap opens its tab, got %s" % [opened])
+	await _wait(0.4)
+	_check(not dock._lens.visible and not dock.is_processing(), "the glass is gone and rests")
 
 
 func _strip() -> void:

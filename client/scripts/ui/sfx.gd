@@ -114,10 +114,8 @@ static func tick() -> void:
 		# 4 is HapticFeedbackConstants.CLOCK_TICK. Views belong to the UI thread.
 		activity.runOnUiThread(runtime.createRunnableFromGodotCallable(func() -> void:
 			activity.getWindow().getDecorView().performHapticFeedback(4)))
-	elif Engine.has_singleton("BBBottomControls"):
-		var controls := Engine.get_singleton("BBBottomControls")
-		if controls.has_method("tick"):
-			controls.call("tick")
+	elif Engine.has_singleton("BBHaptics"):
+		Engine.get_singleton("BBHaptics").call("tick")
 
 
 static func load_settings() -> void:

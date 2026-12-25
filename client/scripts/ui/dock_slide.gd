@@ -1,42 +1,70 @@
 class_name DockSlide
 extends Control
-## The finger on the lobby's bottom tabs, where the system has no bar of its
-## own to lend (Android; iPhones use Apple's, see native_bottom.gd). A
-## Material-style pill marks the tab under the finger and slides along with
-## it from tab to tab, with the phone's own light tick at each. Nothing opens
-## until the finger lifts, and lifting it away from the bar cancels.
+## The finger on the lobby's bottom tabs. A piece of glass lands on the tab
+## that is touched and runs along the bar with the finger: tabs blur as it
+## passes over them and come out clear and larger where it stops, with the
+## phone's own light tick at each. Nothing opens until the finger lifts, and
+## lifting it away from the bar cancels.
 ##
 ## It sits under the tabs and takes their touches; the tabs stay buttons, so
 ## screen readers and tests press them as before.
 
-## Material's active indicator, dp.
-const PILL := Vector2(60, 34)
+const LENS := preload("res://scripts/ui/dock_lens.gdshader")
+## The glass, dp: a little wider than a tab, and taller than the bar's row.
+const GLASS := Vector2(76, 70)
+const CORNER := 22.0
+## Room round it for its shadow, dp.
+const PAD := 14.0
 ## How far above the bar a finger still counts as on it, dp.
 const REACH := 28.0
+## The glass trails the finger like something with weight: a spring, per s².
+const PULL := 900.0
+const DRAG := 48.0
+## Tabs a second at which a passing tab is fully blurred.
+const FAST := 5.0
 
 var s := 1.85
 var _tabs: HBoxContainer
-## The tab under the finger, or -1.
+## The tab under the finger, or null.
 var _on: IconTile
 var _held := false
+## Where the glass goes, and where it is.
+var _to := 0.0
 var _x := 0.0
+var _speed := 0.0
 var _show := 0.0
 var _tween: Tween
-var _face := StyleBoxFlat.new()
+var _lens: ColorRect
+var _glass: ShaderMaterial
 
 
-## Adds the slide under `tabs`, in the bar that holds them.
+## Adds the slide under `tabs`, in the bar that holds them, and its glass
+## over them.
 static func attach(tabs: HBoxContainer, p_s: float) -> DockSlide:
 	var d := DockSlide.new()
 	d.s = p_s
 	d._tabs = tabs
-	d._face.bg_color = UiTheme.VIOLET
-	d._face.set_corner_radius_all(int(PILL.y * p_s / 2.0))
-	tabs.get_parent().add_child(d)
-	tabs.get_parent().move_child(d, tabs.get_index())
+	var bar := tabs.get_parent()
+	bar.add_child(d)
+	bar.move_child(d, tabs.get_index())
 	tabs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for t: IconTile in tabs.get_children():
 		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# WHY a holder: the bar is a container and would stretch the glass.
+	var over := Control.new()
+	over.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(over)
+	d._glass = ShaderMaterial.new()
+	d._glass.shader = LENS
+	d._glass.set_shader_parameter("corner", CORNER * p_s)
+	d._glass.set_shader_parameter("rim", UiTheme.VIOLET)
+	d._lens = ColorRect.new()
+	d._lens.material = d._glass
+	d._lens.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	d._lens.visible = false
+	over.add_child(d._lens)
+	d.set_process(false)
+	d.visibility_changed.connect(d._drop)
 	return d
 
 
@@ -52,11 +80,26 @@ func _gui_input(event: InputEvent) -> void:
 			_fade(0.0)
 			_light(null)
 			if picked != null and not picked.disabled and not event.canceled:
+				# It lets go of the glass on the tab it opens.
+				_to = _center(picked)
+				picked.hop()
 				picked.pressed.emit()
 		accept_event()
 	elif event is InputEventMouseMotion and _held:
 		_follow(event.position, true)
 		accept_event()
+
+
+## The bar went away under the finger.
+func _drop() -> void:
+	if is_visible_in_tree():
+		return
+	_held = false
+	_light(null)
+	if _tween != null:
+		_tween.kill()
+	_show = 0.0
+	_place()
 
 
 func _follow(at: Vector2, sliding: bool) -> void:
@@ -65,14 +108,59 @@ func _follow(at: Vector2, sliding: bool) -> void:
 	if tab != _on:
 		if sliding and tab != null and _on != null:
 			Sfx.tick()
-		_fade(1.0 if tab != null else 0.0)
+		if (tab == null) != (_on == null):
+			_fade(1.0 if tab != null else 0.0)
 		_light(tab)
 	if tab == null:
 		return
-	# A press lands on its tab; from there the pill is under the finger.
+	# A press lands on its tab; from there the glass is under the finger.
 	var ends := _ends()
-	_x = clampf(at.x, ends.x, ends.y) if sliding else _center(tab)
-	queue_redraw()
+	_to = clampf(at.x, ends.x, ends.y) if sliding else _center(tab)
+	if not sliding:
+		_x = _to
+		_speed = 0.0
+	set_process(true)
+	_place()
+
+
+func _process(delta: float) -> void:
+	if UiTheme.reduce_motion():
+		_x = _to
+		_speed = 0.0
+	else:
+		# Short steps: a dropped frame must not make the spring overshoot.
+		var left := minf(delta, 0.1)
+		while left > 0.0:
+			var step := minf(left, 1.0 / 120.0)
+			_speed += ((_to - _x) * PULL - _speed * DRAG) * step
+			_x += _speed * step
+			left -= step
+	_place()
+	if not _held and _show <= 0.0:
+		set_process(false)
+
+
+func _place() -> void:
+	_lens.visible = _show > 0.0
+	if not _lens.visible:
+		return
+	var glass := GLASS * s
+	var tab := _tab_at(_x)
+	var pitch := maxf(1.0, tab.size.x)
+	var rush := absf(_speed) / pitch / FAST
+	if not UiTheme.reduce_motion():
+		# It stretches along its way and keeps its volume.
+		var stretch := minf(rush, 1.0) * 0.14
+		glass *= Vector2(1.0 + stretch, 1.0 - stretch * 0.6) * lerpf(0.86, 1.0, _show)
+	# Clear when it rests on a tab, frosted between two or on the run.
+	var off := absf(_x - _center(tab)) / (pitch * 0.5)
+	_glass.set_shader_parameter("blur", clampf(maxf(smoothstep(0.12, 0.8, off), rush), 0.0, 1.0))
+	_glass.set_shader_parameter("glass", glass)
+	_glass.set_shader_parameter("shown", _show)
+	var quad := glass + Vector2.ONE * PAD * 2.0 * s
+	_glass.set_shader_parameter("quad", quad)
+	_lens.size = quad
+	_lens.position = Vector2(_x, tab.get_global_rect().get_center().y - global_position.y) - quad / 2.0
 
 
 ## Middle of the first and last tab.
@@ -106,19 +194,6 @@ func _light(tab: IconTile) -> void:
 func _fade(to: float) -> void:
 	if _tween != null:
 		_tween.kill()
+	set_process(true)
 	_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_tween.tween_method(func(v: float) -> void:
-		_show = v
-		queue_redraw(), _show, to, 0.12 if to > 0.0 else 0.2)
-
-
-func _draw() -> void:
-	if _show <= 0.0:
-		return
-	var box := PILL * s
-	# It widens out of its middle, as Material's indicator does.
-	if not UiTheme.reduce_motion():
-		box.x *= lerpf(0.6, 1.0, _show)
-	_face.bg_color.a = _show
-	var icon: Vector2 = (_shown()[0] as IconTile).icon_center()
-	draw_style_box(_face, Rect2(Vector2(_x, icon.y) - box / 2.0, box))
+	_tween.tween_method(func(v: float) -> void: _show = v, _show, to, 0.14 if to > 0.0 else 0.2)

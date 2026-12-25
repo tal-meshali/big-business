@@ -605,7 +605,8 @@ func _build_dock(height: int) -> void:
 		# Sheets, profile and help are added after the dock.
 		for i in range(bar.get_index() + 1, get_child_count()):
 			var overlay := get_child(i) as Control
-			if overlay and overlay.visible and not overlay is Label:
+			if overlay and overlay.visible and not overlay is Label \
+					and not SheetMotion.has_cleared(overlay, dock.get_global_rect().get_center().y):
 				return true
 		return false
 	DockSlide.attach(dock, _s)

@@ -5,9 +5,12 @@ extends SceneTree
 var items: Array = []
 var pending := -1
 var failures := 0
+var refuse := false
 
 
 func present(_id: int, _frame: Rect2, buttons: Array) -> bool:
+	if refuse:
+		return false
 	items = buttons
 	pending = -1
 	return true
@@ -52,11 +55,28 @@ func _run() -> void:
 	# Dismiss during the opening tween. The native rows must stay hidden until exit.
 	SheetMotion.close(lobby._more_sheet)
 	_check(items.is_empty(), "Closing sheet must still cover the dock")
-	await create_timer(0.6).timeout
+	# The drawn tabs look different, so they must not show in between, and
+	# Apple's are back by the time the sheet is gone.
+	var bar: Control = lobby._quests_tab.get_parent().get_parent()
+	var flashed := false
+	var gap := false
+	for i in 90:
+		await process_frame
+		flashed = flashed or bar.modulate.a > 0.0
+		gap = gap or (not lobby._more_sheet.visible and items.is_empty())
+	_check(not flashed, "The drawn tabs must not flash when a sheet closes")
+	_check(not gap, "Apple's tabs must be back before the sheet is gone")
 	_check(not lobby._more_sheet.visible and items.size() == 4, "Interrupted sheet must restore the dock")
 	lobby._quests_tab.badge = "3"
 	await _settle()
 	_check(items.size() >= 2 and items[1].badge == "3", "Quest count must reach UIKit")
+	refuse = true
+	lobby._quests_tab.badge = "4"
+	await create_timer(0.8).timeout
+	_check(bar.modulate.a == 1.0, "Without Apple's tabs the drawn ones must show")
+	refuse = false
+	await _settle()
+	_check(bar.modulate.a == 0.0 and items.size() == 4, "And make way again when they return")
 	lobby.queue_free()
 	await _settle()
 	_check(items.is_empty(), "Leaving the lobby must dismiss its dock")

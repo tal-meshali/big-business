@@ -1,7 +1,11 @@
 extends Node
 ## Shows the lobby's dock as Apple's own tabs. The game's other buttons are
-## its own raised ones (GlossBox), which UIKit has no match for. Godot owns layout, visibility and
-## game rules. UIKit only displays the current snapshot and returns taps.
+## its own raised ones (GlossBox), which UIKit has no match for. Godot owns
+## layout, visibility and game rules. UIKit only displays the current
+## snapshot and returns taps.
+##
+## The drawn tabs stay hidden for as long as Apple's can be had, also under a
+## sheet: they look different, and would flash before Apple's come back.
 
 const SYMBOLS := {
 	"friends": "person.2.fill", "quests": "list.bullet.rectangle",
@@ -13,7 +17,10 @@ var _row: HBoxContainer
 var _surface: Control
 var _blocked: Callable
 var _snapshot: Array = []
-var _fade: Tween
+## Seconds that UIKit has refused the row (no window yet, or none at all).
+var _refused := 0.0
+## Then the drawn tabs take over, so there is always a dock.
+const GIVE_UP := 0.5
 
 
 static func attach(scene: Control, row: HBoxContainer, surface: Control, blocked: Callable) -> void:
@@ -28,34 +35,25 @@ static func attach(scene: Control, row: HBoxContainer, surface: Control, blocked
 	if mirror._bridge.has_method("has_glass") and not mirror._bridge.has_glass():
 		mirror._surface = row
 	mirror._blocked = blocked
+	mirror._surface.modulate.a = 0.0
 	scene.add_child(mirror)
 
 
 func _exit_tree() -> void:
 	if not _snapshot.is_empty():
 		_bridge.dismiss(get_instance_id())
+	if is_instance_valid(_surface):
 		_surface.modulate.a = 1.0
 
 
-## Takes the native row away and shows Godot's own again, also under a
-## sheet: a pull uncovers the dock before the sheet has left.
 func _dismiss() -> void:
 	if _snapshot.is_empty():
 		return
 	_bridge.dismiss(get_instance_id())
 	_snapshot = []
-	_show_drawn(true)
 
 
-func _show_drawn(on: bool) -> void:
-	if _fade != null:
-		_fade.kill()
-	# Across the native row's own fade (bottom_controls.mm, fadeIn, fadeOut).
-	_fade = create_tween()
-	_fade.tween_property(_surface, "modulate:a", 1.0 if on else 0.0, 0.12 if on else 0.2)
-
-
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not _row.is_visible_in_tree() or _blocked.call():
 		_dismiss()
 		return
@@ -83,13 +81,16 @@ func _process(_delta: float) -> void:
 	if _snapshot != state:
 		# New badges are taken in place.
 		if _bridge.present(get_instance_id(), frame, items):
-			if _snapshot.is_empty():
-				_show_drawn(false)
-				if _bridge.has_method("set_haptics"):
-					_bridge.set_haptics(Sfx.vibration_on)
+			if _snapshot.is_empty() and _bridge.has_method("set_haptics"):
+				_bridge.set_haptics(Sfx.vibration_on)
 			_snapshot = state
+			_refused = 0.0
+			_surface.modulate.a = 0.0
 		else:
 			_dismiss()
+			_refused += delta
+			if _refused > GIVE_UP:
+				_surface.modulate.a = 1.0
 		return
 	var index: int = _bridge.take_press(get_instance_id())
 	if index >= 0 and index < _row.get_child_count():

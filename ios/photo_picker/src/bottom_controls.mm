@@ -9,7 +9,18 @@
 @property(nonatomic, weak) UITouch *finger;
 @property(nonatomic, weak) UITabBarItem *previous;
 @property(nonatomic) BOOL cancelled;
+// Before iOS 26 the bar has no sliding selection. This one follows the finger.
+@property(nonatomic, weak) UITabBarItem *over;
+@property(nonatomic) BOOL slid;
+@property(nonatomic, strong) UIView *pill;
 @end
+
+void BBSelectionTick(void) {
+	static UISelectionFeedbackGenerator *generator;
+	if (!generator) generator = [UISelectionFeedbackGenerator new];
+	[generator selectionChanged];
+	[generator prepare];
+}
 
 @implementation BBDockTouch
 - (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
@@ -20,6 +31,48 @@
 	self.finger = touches.anyObject;
 	self.previous = ((UITabBar *)self.view).selectedItem;
 	self.cancelled = NO;
+	self.slid = NO;
+	self.over = [self itemAt:[self.finger locationInView:self.view]];
+}
+
+- (UITabBarItem *)itemAt:(CGPoint)point {
+	UITabBar *bar = (UITabBar *)self.view;
+	if (!CGRectContainsPoint(bar.bounds, point) || !bar.items.count) return nil;
+	NSInteger count = bar.items.count;
+	NSInteger index = MIN(count - 1, (NSInteger)(point.x / bar.bounds.size.width * count));
+	if (bar.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft) index = count - 1 - index;
+	return bar.items[index];
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+	if (@available(iOS 26.0, *)) return; // UIKit slides its own glass.
+	if (![touches containsObject:self.finger]) return;
+	UITabBar *bar = (UITabBar *)self.view;
+	CGPoint point = [self.finger locationInView:bar];
+	UITabBarItem *item = [self itemAt:point];
+	if (item != self.over) {
+		self.slid = YES;
+		self.over = item;
+		bar.selectedItem = item.enabled ? item : self.previous;
+		if (item.enabled) BBSelectionTick();
+	}
+	if (!self.slid) return;
+	if (!self.pill) {
+		self.pill = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 64, 34)];
+		self.pill.backgroundColor = [UIColor colorWithRed:0.72 green:0.68 blue:0.9 alpha:0.28];
+		self.pill.layer.cornerRadius = 17;
+		self.pill.userInteractionEnabled = NO;
+		self.pill.alpha = 0;
+		[self.row insertSubview:self.pill belowSubview:bar];
+	}
+	CGFloat half = bar.bounds.size.width / bar.items.count / 2;
+	self.pill.center = CGPointMake(MIN(MAX(point.x, half), bar.bounds.size.width - half), 18);
+	[self showPill:item.enabled];
+}
+
+- (void)showPill:(BOOL)shown {
+	[UIView animateWithDuration:0.15 delay:0 options:UIViewAnimationOptionBeginFromCurrentState
+		animations:^{ self.pill.alpha = shown ? 1 : 0; } completion:nil];
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
@@ -34,6 +87,13 @@
 - (void)finish:(BOOL)cancelled {
 	self.finger = nil;
 	self.cancelled = cancelled;
+	[self showPill:NO];
+	if (self.slid && !cancelled && self.over.enabled) {
+		// The button first touched still tracks the finger; its own late
+		// selection is ignored while `slid` is set.
+		self.row.pending = self.over.tag;
+	}
+	if (self.slid) dispatch_async(dispatch_get_main_queue(), ^{ if (!self.finger) self.slid = NO; });
 	if (cancelled) {
 		self.row.pending = -1;
 		UITabBar *bar = (UITabBar *)self.view;
@@ -65,6 +125,13 @@
 		bar.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 		bar.itemPositioning = UITabBarItemPositioningFill;
 		bar.tintColor = gold;
+		if (@available(iOS 26.0, *)) {
+		} else {
+			// The older bar's square backdrop shows inside the game's round one.
+			UITabBarAppearance *look = [UITabBarAppearance new];
+			[look configureWithTransparentBackground];
+			bar.standardAppearance = look;
+		}
 		NSMutableArray<UITabBarItem *> *tabs = [NSMutableArray array];
 		for (NSDictionary *item in items) {
 			UITabBarItem *tab = [[UITabBarItem alloc] initWithTitle:item[@"title"]
@@ -136,6 +203,36 @@
 	return self;
 }
 
+- (BOOL)updateFrame:(CGRect)frame items:(NSArray<NSDictionary *> *)items {
+	UITabBar *bar = (UITabBar *)self.touch.view;
+	if (!bar || bar.items.count != items.count) return NO;
+	for (NSUInteger i = 0; i < items.count; i++) {
+		if (bar.items[i].tag != [items[i][@"index"] integerValue] || ![bar.items[i].title isEqualToString:items[i][@"title"]]) return NO;
+	}
+	self.frame = frame;
+	for (NSUInteger i = 0; i < items.count; i++) {
+		UITabBarItem *tab = bar.items[i];
+		BOOL enabled = [items[i][@"enabled"] boolValue];
+		if (tab.enabled != enabled) tab.enabled = enabled;
+		if (!enabled && _pending == tab.tag) _pending = -1;
+		NSString *count = [items[i][@"badge"] length] ? items[i][@"badge"] : nil;
+		if (count != tab.badgeValue && ![count isEqualToString:tab.badgeValue]) tab.badgeValue = count;
+	}
+	return YES;
+}
+
+- (void)fadeIn {
+	self.alpha = 0;
+	[UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionAllowUserInteraction
+		animations:^{ self.alpha = 1; } completion:nil];
+}
+
+- (void)fadeOut {
+	self.userInteractionEnabled = NO;
+	self.accessibilityElementsHidden = YES;
+	[UIView animateWithDuration:0.12 animations:^{ self.alpha = 0; } completion:^(BOOL done) { [self removeFromSuperview]; }];
+}
+
 // Godot polls every frame. Keep intermediate selections private until lift.
 - (NSInteger)pending {
 	return self.touch.finger || self.touch.cancelled ? -1 : _pending;
@@ -144,7 +241,7 @@
 // Only a committed selection opens a sheet. Preserve the Godot index even
 // when remote configuration removes Shop from the middle of the bar.
 - (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item {
-	if (!self.touch.cancelled && item.enabled && self.pending < 0) self.pending = item.tag;
+	if (!self.touch.cancelled && !self.touch.slid && item.enabled && self.pending < 0) self.pending = item.tag;
 }
 
 - (void)tapped:(UIButton *)sender {

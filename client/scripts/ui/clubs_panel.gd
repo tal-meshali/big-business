@@ -90,7 +90,7 @@ func apply_state(data: Dictionary, listing: Dictionary = {}) -> void:
 
 func _build_club(club: Dictionary, max_members: int) -> void:
 	var members: Array = club.get("members", [])
-	var club_name := UiTheme.title(String(club.get("name", "")), UiTheme.dp(UiTheme.TYPE_TITLE), UiTheme.OUTLINE)
+	var club_name := UiTheme.label(String(club.get("name", "")), UiTheme.dp(UiTheme.TYPE_TITLE), UiTheme.OUTLINE, true)
 	club_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_content.add_child(club_name)
 	var rank := int(club.get("rank", 0))

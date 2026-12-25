@@ -715,7 +715,9 @@ static func well(lead := false) -> PanelContainer:
 
 ## The well's box on its own, for a Label that carries its own surface.
 static func well_box(lead := false) -> StyleBoxFlat:
-	var face := ink_box(Color(VIOLET, 0.55) if lead else WELL, dp(10), maxi(2, dp(1.2)))
+	# WHY opaque: see-through violet turned lilac on the cream sheets, and
+	# the white name on it could not be read.
+	var face := ink_box(ROYAL.lerp(VIOLET, 0.55) if lead else WELL, dp(10), maxi(2, dp(1.2)))
 	face.content_margin_left = dp(10)
 	face.content_margin_right = dp(10)
 	face.content_margin_top = dp(8)

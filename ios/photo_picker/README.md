@@ -43,4 +43,6 @@ Run `godot --headless --path client --script res://tests/native_bottom.gd` to ch
 
 On an iOS 26 phone, hold Friends and slowly slide to More. Pause over Shop and again over More. No sheet should open until lift. Release on More and check that only More opens. Repeat in reverse, then repeat with a fast slide. Drag above the bar and release to cancel. Check a normal tap afterwards. Repeat with Shop hidden to verify the remaining tabs still open their own sheets.
 
+Before iOS 26 `UITabBar` has no sliding selection, so `BBDockTouch` moves a soft pill with the finger, with a selection haptic at each tab. The same check applies there. Badges and enabled states change in place, so a finger on the bar keeps its slide.
+
 UIKit tracks the tab selection. A passive touch observer holds callbacks until release and discards off-bar releases. VoiceOver and keyboard selections can commit without a finger on the screen.

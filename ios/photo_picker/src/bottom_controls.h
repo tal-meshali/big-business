@@ -4,4 +4,11 @@
 @interface BBBottomRow : UIView
 @property(nonatomic) NSInteger pending;
 - (instancetype)initWithFrame:(CGRect)frame dock:(BOOL)dock items:(NSArray<NSDictionary *> *)items;
+// Takes new badges and states without dropping a touch. NO when the buttons
+// themselves changed and the row must be built again.
+- (BOOL)updateFrame:(CGRect)frame items:(NSArray<NSDictionary *> *)items;
+- (void)fadeIn;
+- (void)fadeOut;
 @end
+
+void BBSelectionTick(void);

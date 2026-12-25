@@ -21,6 +21,7 @@ protected:
 		ClassDB::bind_method(D_METHOD("present", "owner", "frame", "dock", "items"), &BBBottomControls::present);
 		ClassDB::bind_method(D_METHOD("take_press", "owner"), &BBBottomControls::take_press);
 		ClassDB::bind_method(D_METHOD("dismiss", "owner"), &BBBottomControls::dismiss);
+		ClassDB::bind_method(D_METHOD("tick"), &BBBottomControls::tick);
 	}
 
 public:
@@ -47,10 +48,13 @@ public:
 				@"primary": @(bool(item["primary"])), @"index": @(int(item["index"])),
 				@"x": @(double(item["x"])), @"width": @(double(item["width"]))}];
 		}
-		dismiss(id);
+		BBBottomRow *old = rows[@(id)];
+		if (old && old.superview == host && [old updateFrame:rect items:buttons]) return true;
 		BBBottomRow *row = [[BBBottomRow alloc] initWithFrame:rect dock:dock items:buttons];
 		rows[@(id)] = row;
 		[host addSubview:row];
+		if (old) [old removeFromSuperview];
+		else [row fadeIn];
 		return true;
 	}
 
@@ -63,9 +67,12 @@ public:
 	}
 
 	void dismiss(int64_t id) {
-		[rows[@(id)] removeFromSuperview];
+		[rows[@(id)] fadeOut];
 		[rows removeObjectForKey:@(id)];
 	}
+
+	void tick() { BBSelectionTick(); }
+
 	~BBBottomControls() { for (BBBottomRow *row in rows.allValues) [row removeFromSuperview]; }
 };
 

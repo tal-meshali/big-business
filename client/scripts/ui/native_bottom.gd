@@ -13,6 +13,7 @@ var _surface: Control
 var _dock: bool
 var _blocked: Callable
 var _snapshot: Array = []
+var _fade: Tween
 
 
 static func attach(scene: Control, row: HBoxContainer, surface: Control, dock: bool, blocked: Callable) -> void:
@@ -31,17 +32,32 @@ func _exit_tree() -> void:
 	_dismiss()
 
 
-func _dismiss() -> void:
-	if _snapshot.is_empty():
+## Takes the native row away and shows Godot's own again. `covered` means a
+## sheet is over it: the dock's drawn icons then stay hidden, because they
+## would flash in for the moment before the sheet covers them.
+func _dismiss(covered := false) -> void:
+	if not _snapshot.is_empty():
+		_bridge.dismiss(get_instance_id())
+		_snapshot = []
+		_show_drawn(not (covered and _dock))
+	elif not covered and _surface.modulate.a < 1.0:
+		_show_drawn(true)
+
+
+func _show_drawn(on: bool) -> void:
+	if _fade != null:
+		_fade.kill()
+	if on or not is_inside_tree():
+		_surface.modulate.a = 1.0 if on else 0.0
 		return
-	_bridge.dismiss(get_instance_id())
-	_snapshot = []
-	_surface.modulate.a = 1.0
+	# The native row fades in over it (bottom_controls.mm, fadeIn).
+	_fade = create_tween()
+	_fade.tween_property(_surface, "modulate:a", 0.0, 0.2)
 
 
 func _process(_delta: float) -> void:
 	if not _row.is_visible_in_tree() or _blocked.call():
-		_dismiss()
+		_dismiss(true)
 		return
 	var rect := _row.get_global_rect()
 	var viewport := _row.get_viewport_rect().size
@@ -67,10 +83,12 @@ func _process(_delta: float) -> void:
 		return
 	var state := [frame, viewport, items]
 	if _snapshot != state:
-		# Replacing the native row drops any pending touch on the old state.
+		# The dock takes new badges in place. Other rows are replaced, which
+		# drops any pending touch on the old state.
 		if _bridge.present(get_instance_id(), frame, _dock, items):
+			if _snapshot.is_empty():
+				_show_drawn(false)
 			_snapshot = state
-			_surface.modulate.a = 0.0
 		else:
 			_dismiss()
 		return

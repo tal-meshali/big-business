@@ -799,7 +799,6 @@ func _build_friends_sheet() -> void:
 	column.offset_bottom = -_insets.y - _px(12)
 	column.add_theme_constant_override("separation", _px(10))
 	shade.add_child(column)
-	SheetMotion.attach(shade, column)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -815,13 +814,21 @@ func _build_friends_sheet() -> void:
 		_in_lobby = false
 		_room_code = ""
 		_friends_panel.room_code = "")
-	scroll.add_child(_friends_panel)
+	# A short list stands on the Close button, like the other sheets.
+	var foot := VBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_END
+	foot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	foot.add_child(_friends_panel)
+	scroll.add_child(foot)
 	var close := UiTheme.button("Close", _px(14), _px(48), "ghost")
 	close.pressed.connect(func() -> void: SheetMotion.close(shade))
 	column.add_child(close)
 	# FriendsPanel shows and hides itself with the sheet.
 	shade.visibility_changed.connect(func() -> void: _friends_panel.visible = shade.visible)
 	_friends_panel.visible = false
+	SheetMotion.attach(shade, column)
 
 
 ## A full-width navigation target with a trailing chevron.

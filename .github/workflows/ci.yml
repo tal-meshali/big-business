@@ -168,16 +168,25 @@ jobs:
       - name: Start with generated secrets
         run: |
           tools/make-prod-env.sh localhost > .env
-          docker compose -f docker-compose.prod.yml up -d --build
-          for i in $(seq 1 60); do curl -skf https://localhost/ >/dev/null && break; sleep 2; done
+          # WHY other host ports: something on GitHub's runners sometimes
+          # holds 443, and Caddy then cannot start. Only the host side moves.
+          cat > ci-ports.yml <<'YAML'
+          services:
+            caddy:
+              ports: !override
+                - "8080:80"
+                - "8443:443"
+          YAML
+          docker compose -f docker-compose.prod.yml -f ci-ports.yml up -d --build
+          for i in $(seq 1 60); do curl -skf https://localhost:8443/ >/dev/null && break; sleep 2; done
       - name: Every key from .env reaches Nakama
         run: |
           set -a; . ./.env; set +a
           docker compose -f docker-compose.prod.yml logs nakama > nakama.log
           grep -q "Big Business runtime loaded" nakama.log
           ! grep "insecure default" nakama.log
-          test "$(curl -sk -o /dev/null -w '%{http_code}' -u defaultkey: -X POST 'https://localhost/v2/account/authenticate/device?create=true' -d '{"id":"ci-device-000001"}')" = 401
-          curl -skf -u "$NAKAMA_SERVER_KEY:" -X POST 'https://localhost/v2/account/authenticate/device?create=true' -d '{"id":"ci-device-000001"}' > /dev/null
-          curl -skf -X POST "https://localhost/v2/rpc/analytics_report?http_key=$NAKAMA_HTTP_KEY&unwrap" -d '{"days":1}' > /dev/null
+          test "$(curl -sk -o /dev/null -w '%{http_code}' -u defaultkey: -X POST 'https://localhost:8443/v2/account/authenticate/device?create=true' -d '{"id":"ci-device-000001"}')" = 401
+          curl -skf -u "$NAKAMA_SERVER_KEY:" -X POST 'https://localhost:8443/v2/account/authenticate/device?create=true' -d '{"id":"ci-device-000001"}' > /dev/null
+          curl -skf -X POST "https://localhost:8443/v2/rpc/analytics_report?http_key=$NAKAMA_HTTP_KEY&unwrap" -d '{"days":1}' > /dev/null
       - if: failure()
         run: docker compose -f docker-compose.prod.yml logs

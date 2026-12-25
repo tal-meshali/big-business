@@ -276,12 +276,6 @@ func _refresh() -> void:
 		# It stands on the bottom edge, so growing would throw its top up.
 		_grabbed_at += grown
 		_move_to(_shift + grown)
-	elif _settled and grown > 0.0 and _surface.anchor_top == 1.0 and _open.has(self) \
-			and not instant and not UiTheme.reduce_motion():
-		# An answer that comes after it has landed: it rises to its new height.
-		_move_to(grown)
-		_settled = false
-		set_process(true)
 
 
 func _process(delta: float) -> void:

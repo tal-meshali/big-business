@@ -51,6 +51,7 @@ var _board_rows: VBoxContainer
 var _board_scroll: ScrollContainer
 var _board_mine: VBoxContainer
 var _season_sheet: Control
+var _board_body: Control
 var _friends_panel: FriendsPanel
 var _quests_button: Button
 var _quests_panel: QuestsPanel
@@ -482,7 +483,7 @@ func _tile(kind: String, caption: String, face: Color, side: int) -> IconTile:
 
 
 ## Wraps the Play button so it can breathe (scale the wrapper, so the
-## button's own press squash stays free), with a light sweep across it.
+## button's own press stays free), with a light sweep across it.
 func _breathing(b: Button) -> Control:
 	var wrap := MarginContainer.new()
 	wrap.add_child(b)
@@ -995,6 +996,7 @@ func _build_season_sheet() -> void:
 	body.add_child(_board_label)
 	# WHY a scroll: ten places plus your own are taller than a phone.
 	_board_scroll = ScrollContainer.new()
+	_board_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_board_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	body.add_child(_board_scroll)
 	_board_rows = VBoxContainer.new()
@@ -1008,6 +1010,7 @@ func _build_season_sheet() -> void:
 	_board_mine.visible = false
 	body.add_child(_board_mine)
 	body.add_child(_close_button(_season_sheet))
+	_board_body = body
 
 
 func _row(parent: Control) -> HBoxContainer:
@@ -1265,14 +1268,15 @@ func _on_show_board() -> void:
 
 
 ## Fills the season sheet: one row per place, yours lit up. The top ten
-## take the height they need up to what the screen has left, and scroll
-## beyond that; a place of yours past the top ten stays under the list.
+## scroll; a place of yours past the top ten stays under the list.
 func _show_board_rows(rows: Array, my_id: String) -> void:
+	# As tall as it can be from the start, like Quests and Shop, so it does
+	# not jump when the places arrive. The rest is the band and the margins.
+	_board_body.custom_minimum_size.y = get_viewport_rect().size.y - _insets.x - _insets.y - _px(110)
 	for box in [_board_rows, _board_mine]:
 		for child in box.get_children():
 			box.remove_child(child)
 			child.queue_free()
-	_board_scroll.visible = not rows.is_empty()
 	_board_mine.visible = false
 	if rows.is_empty():
 		_board_label.text = "No season games yet. Points come from games with other people, and the board resets every month."
@@ -1300,14 +1304,6 @@ func _show_board_rows(rows: Array, my_id: String) -> void:
 			_board_mine.visible = true
 		else:
 			_board_rows.add_child(row)
-	var gap := _px(6)
-	var tall := -float(gap)
-	for child in _board_rows.get_children():
-		tall += child.get_combined_minimum_size().y + gap
-	# Room for the band, the line above the list, your own row, Close and
-	# the margins.
-	var room := get_viewport_rect().size.y - _insets.x - _insets.y - _px(230 + (70 if _board_mine.visible else 0))
-	_board_scroll.custom_minimum_size.y = minf(maxf(tall, 0.0), room)
 
 
 ## What makes two standings records the same player: the user id, or

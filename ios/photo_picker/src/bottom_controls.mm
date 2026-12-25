@@ -117,97 +117,46 @@ void BBSelectionTick(void) {
 
 @implementation BBBottomRow
 
-- (instancetype)initWithFrame:(CGRect)frame dock:(BOOL)dock items:(NSArray<NSDictionary *> *)items {
+- (instancetype)initWithFrame:(CGRect)frame items:(NSArray<NSDictionary *> *)items {
 	self = [super initWithFrame:frame];
 	if (!self) return nil;
 	_pending = -1;
-	self.overrideUserInterfaceStyle = dock ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+	self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 	UIColor *gold = [UIColor colorWithRed:1 green:0.78 blue:0.24 alpha:1];
-	if (dock) {
-		// Let UIKit own the selection gesture, glass indicator and VoiceOver.
-		UITabBar *bar = [[UITabBar alloc] initWithFrame:self.bounds];
-		bar.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-		bar.itemPositioning = UITabBarItemPositioningFill;
-		bar.tintColor = gold;
-		if (@available(iOS 26.0, *)) {
-		} else {
-			// The game's own round bar stays behind this one (native_bottom.gd).
-			UITabBarAppearance *look = [UITabBarAppearance new];
-			[look configureWithTransparentBackground];
-			// The system's grey is too faint on violet.
-			UIColor *lilac = [UIColor colorWithRed:0.82 green:0.79 blue:0.95 alpha:1];
-			look.stackedLayoutAppearance.normal.iconColor = lilac;
-			look.stackedLayoutAppearance.normal.titleTextAttributes = @{NSForegroundColorAttributeName: lilac};
-			bar.standardAppearance = look;
-		}
-		NSMutableArray<UITabBarItem *> *tabs = [NSMutableArray array];
-		for (NSDictionary *item in items) {
-			UITabBarItem *tab = [[UITabBarItem alloc] initWithTitle:item[@"title"]
-				image:[UIImage systemImageNamed:item[@"symbol"]] tag:[item[@"index"] integerValue]];
-			tab.enabled = [item[@"enabled"] boolValue];
-			tab.accessibilityIdentifier = [@"bb.bottom." stringByAppendingString:item[@"title"]];
-			NSString *count = item[@"badge"];
-			tab.badgeValue = count.length ? count : nil;
-			[tabs addObject:tab];
-		}
-		bar.items = tabs;
-		bar.delegate = self;
-		self.touch = [[BBDockTouch alloc] initWithTarget:nil action:nil];
-		self.touch.row = self;
-		self.touch.delaysTouchesEnded = NO;
-		self.touch.cancelsTouchesInView = NO;
-		[bar addGestureRecognizer:self.touch];
-		[self addSubview:bar];
-		return self;
+	// Let UIKit own the selection gesture, glass indicator and VoiceOver.
+	UITabBar *bar = [[UITabBar alloc] initWithFrame:self.bounds];
+	bar.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+	bar.itemPositioning = UITabBarItemPositioningFill;
+	bar.tintColor = gold;
+	if (@available(iOS 26.0, *)) {
+	} else {
+		// The game's own round bar stays behind this one (native_bottom.gd).
+		UITabBarAppearance *look = [UITabBarAppearance new];
+		[look configureWithTransparentBackground];
+		// The system's grey is too faint on violet.
+		UIColor *lilac = [UIColor colorWithRed:0.82 green:0.79 blue:0.95 alpha:1];
+		look.stackedLayoutAppearance.normal.iconColor = lilac;
+		look.stackedLayoutAppearance.normal.titleTextAttributes = @{NSForegroundColorAttributeName: lilac};
+		bar.standardAppearance = look;
 	}
+	NSMutableArray<UITabBarItem *> *tabs = [NSMutableArray array];
 	for (NSDictionary *item in items) {
-		BOOL primary = [item[@"primary"] boolValue];
-		NSString *title = item[@"title"];
-		UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-		button.tag = [item[@"index"] integerValue];
-		button.accessibilityLabel = title;
-		button.accessibilityIdentifier = [@"bb.bottom." stringByAppendingString:title];
-		CGFloat width = self.bounds.size.width;
-		button.frame = CGRectMake(width * [item[@"x"] doubleValue], 0,
-			width * [item[@"width"] doubleValue], self.bounds.size.height);
-		if (@available(iOS 15.0, *)) {
-			UIButtonConfiguration *config;
-			if (@available(iOS 26.0, *)) {
-				config = primary ? [UIButtonConfiguration prominentGlassButtonConfiguration] : [UIButtonConfiguration glassButtonConfiguration];
-			} else {
-				config = primary ? [UIButtonConfiguration filledButtonConfiguration] : [UIButtonConfiguration tintedButtonConfiguration];
-			}
-			if (primary) {
-				config.baseBackgroundColor = gold;
-			} else {
-				// Keep ink legible on the lobby's dark rays and on the table.
-				config.background.backgroundColor = [UIColor colorWithRed:1 green:0.98 blue:0.92 alpha:0.94];
-			}
-			config.baseForegroundColor = [UIColor colorWithRed:0.09 green:0.06 blue:0.2 alpha:1];
-			config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-			config.contentInsets = NSDirectionalEdgeInsetsMake(0, 3, 0, 3);
-			config.title = title;
-			config.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *attributes) {
-				NSMutableDictionary *result = attributes.mutableCopy;
-				UIFont *font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-				result[NSFontAttributeName] = [UIFontMetrics.defaultMetrics scaledFontForFont:font maximumPointSize:19];
-				return result;
-			};
-			button.configuration = config;
-		} else {
-			[button setTitle:title forState:UIControlStateNormal];
-			button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-			[button setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
-			[button setTitleColor:UIColor.systemGrayColor forState:UIControlStateDisabled];
-			button.backgroundColor = primary ? gold : UIColor.secondarySystemBackgroundColor;
-			button.layer.cornerRadius = button.bounds.size.height / 2;
-		}
-		button.titleLabel.adjustsFontSizeToFitWidth = YES;
-		button.titleLabel.minimumScaleFactor = 0.72;
-		button.enabled = [item[@"enabled"] boolValue];
-		[button addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
-		[self addSubview:button];
+		UITabBarItem *tab = [[UITabBarItem alloc] initWithTitle:item[@"title"]
+			image:[UIImage systemImageNamed:item[@"symbol"]] tag:[item[@"index"] integerValue]];
+		tab.enabled = [item[@"enabled"] boolValue];
+		tab.accessibilityIdentifier = [@"bb.bottom." stringByAppendingString:item[@"title"]];
+		NSString *count = item[@"badge"];
+		tab.badgeValue = count.length ? count : nil;
+		[tabs addObject:tab];
 	}
+	bar.items = tabs;
+	bar.delegate = self;
+	self.touch = [[BBDockTouch alloc] initWithTarget:nil action:nil];
+	self.touch.row = self;
+	self.touch.delaysTouchesEnded = NO;
+	self.touch.cancelsTouchesInView = NO;
+	[bar addGestureRecognizer:self.touch];
+	[self addSubview:bar];
 	return self;
 }
 
@@ -250,9 +199,5 @@ void BBSelectionTick(void) {
 // when remote configuration removes Shop from the middle of the bar.
 - (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item {
 	if (!self.touch.cancelled && !self.touch.slid && item.enabled && self.pending < 0) self.pending = item.tag;
-}
-
-- (void)tapped:(UIButton *)sender {
-	if (sender.enabled && self.pending < 0) self.pending = sender.tag;
 }
 @end

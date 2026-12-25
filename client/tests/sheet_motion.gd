@@ -183,7 +183,7 @@ func _pulls() -> void:
 ## A list keeps its own scrolling until it is back at its top.
 func _lists() -> void:
 	var rows := []
-	for i in 10:
+	for i in 20:
 		rows.append({"rank": i + 1, "name": "P%d" % i, "score": 10, "wins": 1, "userId": "u%d" % i})
 	var sheet: Control = _lobby._season_sheet
 	SheetMotion.open(sheet)
@@ -192,8 +192,6 @@ func _lists() -> void:
 	var m := SheetMotion.of(sheet)
 	var scroll: ScrollContainer = _lobby._board_scroll
 	var at := scroll.get_global_rect().get_center()
-	scroll.custom_minimum_size.y = 300
-	await process_frame
 	scroll.scroll_vertical = 60
 	at = scroll.get_global_rect().get_center()
 	_check(scroll.scroll_vertical > 0, "the test's list scrolls")

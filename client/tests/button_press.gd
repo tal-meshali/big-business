@@ -20,6 +20,15 @@ func _touch(at: Vector2, down: bool) -> void:
 	root.push_input(e, true)
 
 
+func _slide(from: Vector2, to: Vector2) -> void:
+	var e := InputEventMouseMotion.new()
+	e.button_mask = MOUSE_BUTTON_MASK_LEFT
+	e.position = to
+	e.global_position = to
+	e.relative = to - from
+	root.push_input(e, true)
+
+
 func _depth(b: BaseButton) -> float:
 	return b.get_meta(ButtonPress.META)
 
@@ -56,15 +65,49 @@ func _run() -> void:
 		_check(presses.size() == 1, "one press, got %d" % presses.size())
 		b.free()
 
+	var b := UiTheme.button("Hold", 24, 80)
+	b.position = Vector2(100, 100)
+	b.size = Vector2(200, 90)
+	host.add_child(b)
+	await process_frame
+	var fired := []
+	b.pressed.connect(func() -> void:
+		fired.append(1)
+		b.disabled = true)
+	_touch(Vector2(200, 145), true)
+	await create_timer(0.12).timeout
+	_slide(Vector2(200, 145), Vector2(200, 500))
+	await create_timer(0.35).timeout
+	_check(is_zero_approx(_depth(b)), "sliding off lets the key up, got %s" % _depth(b))
+	_slide(Vector2(200, 500), Vector2(200, 145))
+	await create_timer(0.12).timeout
+	_check(_depth(b) == 1.0, "and sliding back presses it again, got %s" % _depth(b))
+	b.propagate_notification(Control.NOTIFICATION_SCROLL_BEGIN)
+	await create_timer(0.35).timeout
+	_check(is_zero_approx(_depth(b)), "a scroll lets the key up, got %s" % _depth(b))
+	_touch(Vector2(200, 145), false)
+	_check(fired.is_empty(), "a scrolled press is not a tap")
+	await create_timer(0.3).timeout
+	_touch(Vector2(200, 145), true)
+	await create_timer(0.1).timeout
+	_touch(Vector2(200, 145), false)
+	await process_frame
+	await process_frame
+	_check(fired.size() == 1 and not b.has_meta(ButtonPress._TWEEN), "a button that turns itself off lies still")
+	b.disabled = false
+	await create_timer(0.35).timeout
+	_check(is_zero_approx(_depth(b)), "and rises when it can be used again, got %s" % _depth(b))
+	b.free()
+
 	var pick := UiTheme.button("Pick", 24, 80)
 	pick.toggle_mode = true
 	host.add_child(pick)
 	await process_frame
 	pick.set_pressed_no_signal(true)
-	await create_timer(0.1).timeout
+	await create_timer(0.35).timeout
 	_check(is_equal_approx(_depth(pick), 0.6), "a picked button stays down, got %s" % _depth(pick))
 	pick.set_pressed_no_signal(false)
-	await create_timer(0.1).timeout
+	await create_timer(0.35).timeout
 	_check(is_zero_approx(_depth(pick)), "and rises when another is picked, got %s" % _depth(pick))
 	pick.free()
 

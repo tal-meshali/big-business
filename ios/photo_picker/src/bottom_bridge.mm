@@ -17,9 +17,8 @@ class BBBottomControls : public Object {
 
 protected:
 	static void _bind_methods() {
-		ClassDB::bind_method(D_METHOD("supports_rows"), &BBBottomControls::supports_rows);
 		ClassDB::bind_method(D_METHOD("has_glass"), &BBBottomControls::has_glass);
-		ClassDB::bind_method(D_METHOD("present", "owner", "frame", "dock", "items"), &BBBottomControls::present);
+		ClassDB::bind_method(D_METHOD("present", "owner", "frame", "items"), &BBBottomControls::present);
 		ClassDB::bind_method(D_METHOD("take_press", "owner"), &BBBottomControls::take_press);
 		ClassDB::bind_method(D_METHOD("dismiss", "owner"), &BBBottomControls::dismiss);
 		ClassDB::bind_method(D_METHOD("set_haptics", "on"), &BBBottomControls::set_haptics);
@@ -27,14 +26,12 @@ protected:
 	}
 
 public:
-	bool supports_rows() const { return true; }
-
 	bool has_glass() const {
 		if (@available(iOS 26.0, *)) return true;
 		return false;
 	}
 
-	bool present(int64_t id, Rect2 frame, bool dock, Array items) {
+	bool present(int64_t id, Rect2 frame, Array items) {
 		if (!NSThread.isMainThread) return false;
 		UIView *host = nil;
 		for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -52,12 +49,11 @@ public:
 			Dictionary item = items[i];
 			[buttons addObject:@{@"title": text(item["title"]), @"symbol": text(item["symbol"]),
 				@"badge": text(item["badge"]), @"enabled": @(bool(item["enabled"])),
-				@"primary": @(bool(item["primary"])), @"index": @(int(item["index"])),
-				@"x": @(double(item["x"])), @"width": @(double(item["width"]))}];
+				@"index": @(int(item["index"]))}];
 		}
 		BBBottomRow *old = rows[@(id)];
 		if (old && old.superview == host && [old updateFrame:rect items:buttons]) return true;
-		BBBottomRow *row = [[BBBottomRow alloc] initWithFrame:rect dock:dock items:buttons];
+		BBBottomRow *row = [[BBBottomRow alloc] initWithFrame:rect items:buttons];
 		rows[@(id)] = row;
 		[host addSubview:row];
 		if (old) [old removeFromSuperview];

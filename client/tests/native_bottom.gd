@@ -7,8 +7,7 @@ var pending := -1
 var failures := 0
 
 
-func present(_id: int, _frame: Rect2, _dock: bool, buttons: Array) -> bool:
-	_check(_dock, "Only the dock is Apple's; the other buttons are the game's own")
+func present(_id: int, _frame: Rect2, buttons: Array) -> bool:
 	items = buttons
 	pending = -1
 	return true

@@ -75,8 +75,6 @@ func _process(_delta: float) -> void:
 			"index": button.get_index(), "title": tile.caption if tile else button.text,
 			"symbol": SYMBOLS.get(tile.icon_kind, "") if tile else "",
 			"badge": tile.badge if tile else "", "enabled": not button.disabled,
-			"primary": button.theme_type_variation == &"PrimaryButton",
-			"x": button.position.x / rect.size.x, "width": button.size.x / rect.size.x,
 		})
 	if items.is_empty():
 		_dismiss()
@@ -84,7 +82,7 @@ func _process(_delta: float) -> void:
 	var state := [frame, viewport, items]
 	if _snapshot != state:
 		# New badges are taken in place.
-		if _bridge.present(get_instance_id(), frame, true, items):
+		if _bridge.present(get_instance_id(), frame, items):
 			if _snapshot.is_empty():
 				_show_drawn(false)
 				if _bridge.has_method("set_haptics"):

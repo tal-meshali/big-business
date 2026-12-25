@@ -35,8 +35,6 @@ var pressed := false:
 		pressed = v
 		_dirty = true
 		emit_changed()
-## Light along the top edge and a rounded shade (off for flat tiles).
-var shine := true
 ## Always down on its base: a button that is off.
 var sunk := false
 
@@ -109,7 +107,7 @@ func _draw(ci: RID, rect: Rect2) -> void:
 	var top := inner.grow_side(SIDE_BOTTOM, -side)
 	if top.size.y <= 2:
 		return
-	if not shine or sunk or lip <= 0.0:
+	if sunk or lip <= 0.0:
 		_layers[3].draw(ci, top)
 		return
 	_layers[2].draw(ci, top)
@@ -126,7 +124,8 @@ func _shade(ci: RID, r: Rect2) -> void:
 	var c := minf(maxf(0.0, radius - border - 1.0), minf(r.size.x, r.size.y) / 2.0)
 	var points := PackedVector2Array()
 	var colors := PackedColorArray()
-	var light := face.lightened(0.2)
+	# Less on dark faces: their white label needs the contrast.
+	var light := face.lightened(0.2 if face.get_luminance() > 0.4 else 0.13)
 	var dark := face.darkened(0.08)
 	var corners := [r.position + Vector2(c, c), Vector2(r.end.x - c, r.position.y + c), r.end - Vector2(c, c), Vector2(r.position.x + c, r.end.y - c)]
 	for q in 4:

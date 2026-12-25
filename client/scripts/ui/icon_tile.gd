@@ -16,6 +16,12 @@ var badge := "":
 		badge = v
 		queue_redraw()
 var wiggle := false
+## The finger is on this tab (DockSlide): its caption turns gold.
+var lit := false:
+	set(v):
+		if lit != v:
+			lit = v
+			queue_redraw()
 ## Design point size (px per dp).
 var s := 1.85
 var _t := 0.0
@@ -44,6 +50,10 @@ func _tile_rect() -> Rect2:
 	return Rect2(Vector2((size.x - side) / 2.0, 0), Vector2(side, side))
 
 
+func icon_center() -> Vector2:
+	return _tile_rect().get_center() - Vector2(0, 1.75 * s)
+
+
 func _process(delta: float) -> void:
 	if not wiggle or UiTheme.reduce_motion():
 		if rotation != 0.0:
@@ -65,14 +75,13 @@ func _draw() -> void:
 		modulate = Color.WHITE
 	if caption.is_empty() or down or is_hovered():
 		draw_style_box(box, r)
-	var lip := 3.5 * s
-	var face_c := r.get_center() + Vector2(0, (lip * 0.5 - 2) if down else -lip * 0.5)
+	var face_c := icon_center() + Vector2(0, 3.5 * s - 2 if down else 0.0)
 	GameIcons.draw(self, icon_kind, face_c, r.size.x * (0.27 if caption.is_empty() else 0.32))
 	if not caption.is_empty():
 		var font := UiTheme.ui_font()
 		var sz := int(11 * s)
 		var w := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 		var p := Vector2((size.x - w) / 2.0, r.end.y + 11.0 * s)
-		draw_string(font, p, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, Color.WHITE)
+		draw_string(font, p, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, UiTheme.GOLD if lit else Color.WHITE)
 	if not badge.is_empty():
 		GameIcons.badge(self, Vector2(r.end.x - 2 * s, r.position.y + 3 * s), 8.5 * s, badge, UiTheme.display_font())

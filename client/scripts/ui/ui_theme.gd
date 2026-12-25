@@ -686,6 +686,9 @@ static func panel(band_color: Color, title_text: String, vivid := false, paper :
 	band_style.anti_aliasing = true
 	band.add_theme_stylebox_override("panel", band_style)
 	column.add_child(band)
+	if vivid:
+		band_style.content_margin_top = dp(15)
+		SheetMotion.add_grabber(band)
 	var title_label := label(title_text, dp(TYPE_TITLE), TEXT, true)
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	band.add_child(title_label)

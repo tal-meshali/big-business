@@ -48,7 +48,7 @@ var _board_label: Label
 var _board_rows: VBoxContainer
 var _board_scroll: ScrollContainer
 var _board_mine: VBoxContainer
-var _season_sheet: ColorRect
+var _season_sheet: Control
 var _friends_panel: FriendsPanel
 var _quests_button: Button
 var _quests_panel: QuestsPanel
@@ -137,7 +137,6 @@ func _px(dp: float) -> int:
 	return int(round(dp * _s))
 
 
-const Motion := preload("res://scripts/ui/lobby_motion.gd")
 const Hand := preload("res://scripts/ui/dealer_hand.gd")
 const NativeRow := preload("res://scripts/ui/native_bottom.gd")
 
@@ -219,7 +218,10 @@ func _build() -> void:
 	_add_button(rooms, "Join with code", _open_join_sheet)
 
 	_build_room_box(box)
-	Motion.attach(_room_box, _room_box)
+	_room_box.visibility_changed.connect(func() -> void:
+		if _room_box.is_visible_in_tree():
+			_room_box.modulate.a = 0.0
+			_room_box.create_tween().tween_property(_room_box, "modulate:a", 1.0, 0.16))
 	_build_dock(dock_h, rooms)
 	_build_join_sheet()
 	_build_bots_sheet()
@@ -228,53 +230,25 @@ func _build() -> void:
 	_build_feedback_sheet()
 	_build_season_sheet()
 
-	# Quests overlay above the lobby, toggled by its button.
-	# A full-height royal sheet over a dimmed lobby, like the rules.
-	var quests_shade := ColorRect.new()
-	quests_shade.color = Color(UiTheme.NIGHT, 0.78)
-	quests_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	quests_shade.visible = false
-	add_child(quests_shade)
+	# Full-height sheets over the dimmed lobby.
 	_quests_panel = QuestsPanel.new()
-	_quests_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_quests_panel.offset_left = _px(10)
-	_quests_panel.offset_right = -_px(10)
-	_quests_panel.offset_top = _insets.x + _px(10)
-	_quests_panel.offset_bottom = -_insets.y - _px(10)
-	_quests_panel.visible = false
-	_quests_panel.visibility_changed.connect(func() -> void: quests_shade.visible = _quests_panel.visible)
 	_quests_panel.cosmetic_changed.connect(_on_cosmetic_changed)
 	# A quest collected by hand pays XP: the HUD's level and bar follow.
 	_quests_panel.progress_changed.connect(func(p: Dictionary) -> void:
 		_apply_progress(p, not _daily_button.disabled)
 		_refresh_quest_badge())
-	add_child(_quests_panel)
-	Motion.attach(_quests_panel, _quests_panel)
+	_full_sheet(_quests_panel, _quests_panel.closed.emit)
 
 	_shop_panel = ShopPanel.new()
-	_shop_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_shop_panel.offset_left = 24
-	_shop_panel.offset_right = -24
-	_shop_panel.offset_top = 60
-	_shop_panel.offset_bottom = -40
-	_shop_panel.visible = false
 	_shop_panel.cosmetic_changed.connect(_on_cosmetic_changed)
 	# Purchases change what the quests picker may offer; reload the profile.
 	_shop_panel.closed.connect(func() -> void:
 		if Net.is_connected_to_server():
 			_refresh_profile())
-	add_child(_shop_panel)
-	Motion.attach(_shop_panel, _shop_panel)
+	_full_sheet(_shop_panel, _shop_panel.closed.emit)
 
 	_clubs_panel = ClubsPanel.new()
-	_clubs_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_clubs_panel.offset_left = 24
-	_clubs_panel.offset_right = -24
-	_clubs_panel.offset_top = 60
-	_clubs_panel.offset_bottom = -40
-	_clubs_panel.visible = false
-	add_child(_clubs_panel)
-	Motion.attach(_clubs_panel, _clubs_panel)
+	_full_sheet(_clubs_panel, _clubs_panel.closed.emit)
 
 	_profile_panel = ProfilePanel.new()
 	_profile_panel.s = _s
@@ -612,7 +586,7 @@ func _build_dock(height: int, rooms: HBoxContainer) -> void:
 	dock.add_theme_constant_override("separation", _px(4))
 	bar.add_child(dock)
 	var friends_button := _dock_button(dock, "friends", "Friends")
-	friends_button.pressed.connect(func() -> void: _friends_sheet.visible = true)
+	friends_button.pressed.connect(func() -> void: SheetMotion.open(_friends_sheet))
 	_quests_tab = _dock_button(dock, "quests", "Quests")
 	_quests_tab.tooltip_text = "Quests & card backs"
 	_quests_tab.pressed.connect(_on_toggle_quests)
@@ -622,7 +596,7 @@ func _build_dock(height: int, rooms: HBoxContainer) -> void:
 	var clubs_button := _dock_button(dock, "clubs", "Clubs")
 	clubs_button.pressed.connect(_on_open_clubs)
 	var more := _dock_button(dock, "more", "More")
-	more.pressed.connect(func() -> void: _more_sheet.visible = true)
+	more.pressed.connect(func() -> void: SheetMotion.open(_more_sheet))
 	_quests_button = _quests_tab
 	var covered := func() -> bool:
 		# Sheets, profile and help are added after the dock.
@@ -634,6 +608,7 @@ func _build_dock(height: int, rooms: HBoxContainer) -> void:
 	# Older installed plugins have only one slot. Keep their dock intact.
 	if Engine.has_singleton("BBBottomControls") and Engine.get_singleton("BBBottomControls").has_method("supports_rows"):
 		NativeRow.attach(self, rooms, rooms, false, covered)
+	DockSlide.attach(dock, _s)
 	NativeRow.attach(self, dock, bar, true, covered)
 
 
@@ -653,18 +628,18 @@ func _refresh_quest_badge() -> void:
 	_quests_tab.badge = str(n) if n > 0 else ""
 
 
-## A night panel rising from the bottom over a dimmed lobby; a tap outside
+## A cream panel rising from the bottom over a dimmed lobby; a tap outside
 ## closes it. Returns {"root": the overlay, "body": a VBox for content}.
-func _sheet(title: String, paper := true) -> Dictionary:
+func _sheet(title: String) -> Dictionary:
 	var shade := ColorRect.new()
 	shade.color = Color(UiTheme.NIGHT, 0.72)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.visible = false
 	shade.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed:
-			Motion.close(shade))
+			SheetMotion.close(shade))
 	add_child(shade)
-	var deed := UiTheme.panel(Hand.VIOLET, title, true, paper)
+	var deed := UiTheme.panel(Hand.VIOLET, title, true, true)
 	var sheet: PanelContainer = deed["panel"]
 	# WHY it swallows taps: only a tap on the dimmed lobby closes the sheet.
 	sheet.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -674,7 +649,7 @@ func _sheet(title: String, paper := true) -> Dictionary:
 	sheet.offset_right = -_px(16)
 	sheet.offset_bottom = -_px(16) - _insets.y
 	shade.add_child(sheet)
-	Motion.attach(shade, sheet)
+	SheetMotion.attach(shade, sheet)
 	sheet.set_meta(LOBBY_SHEET, true)
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", _px(12))
@@ -682,10 +657,28 @@ func _sheet(title: String, paper := true) -> Dictionary:
 	return {"root": shade, "body": body}
 
 
+## A panel that fills the screen between the safe insets, over a shade.
+func _full_sheet(panel: Control, dismissed: Callable) -> void:
+	var shade := ColorRect.new()
+	shade.color = Color(UiTheme.NIGHT, 0.72)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.visible = false
+	add_child(shade)
+	panel.visible = false
+	panel.visibility_changed.connect(func() -> void: shade.visible = panel.visible)
+	add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.offset_left = _px(12)
+	panel.offset_right = -_px(12)
+	panel.offset_top = _insets.x + _px(12)
+	panel.offset_bottom = -_insets.y - _px(12)
+	SheetMotion.attach(panel, panel, dismissed, shade)
+
+
 func _close_button(sheet: Control) -> Button:
 	var close := UiTheme.button("Close", _px(14), _px(44))
 	close.theme_type_variation = "GhostButton"
-	close.pressed.connect(func() -> void: Motion.close(sheet))
+	close.pressed.connect(func() -> void: SheetMotion.close(sheet))
 	return close
 
 
@@ -706,7 +699,9 @@ func _build_join_sheet() -> void:
 	_code_edit.add_theme_font_override("font", UiTheme.display_font())
 	_code_edit.add_theme_font_size_override("font_size", _px(18))
 	_code_edit.add_theme_constant_override("minimum_character_width", 4)
-	_code_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_DEFAULT
+	# WHY the address keyboard: codes are Latin letters and numbers, and the
+	# default one opens in the phone's own language (Hebrew, say).
+	_code_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL
 	_code_edit.text_changed.connect(func(t: String) -> void:
 		_join_error = ""
 		var caret := _code_edit.caret_column
@@ -751,7 +746,7 @@ func _sync_join() -> void:
 func _open_join_sheet() -> void:
 	_join_error = ""
 	_sync_join()
-	_join_sheet.visible = true
+	SheetMotion.open(_join_sheet)
 	_code_edit.grab_focus()
 
 
@@ -785,7 +780,7 @@ func _build_bots_sheet() -> void:
 func _open_bots_sheet() -> void:
 	for b in _bot_buttons:
 		b.theme_type_variation = "PrimaryButton" if int(b.get_meta("bots")) == Net.bot_count else ""
-	_bots_sheet.visible = true
+	SheetMotion.open(_bots_sheet)
 
 
 ## Friends in a sheet that fills the screen between the safe insets.
@@ -804,7 +799,7 @@ func _build_friends_sheet() -> void:
 	column.offset_bottom = -_insets.y - _px(12)
 	column.add_theme_constant_override("separation", _px(10))
 	shade.add_child(column)
-	Motion.attach(shade, column)
+	SheetMotion.attach(shade, column)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -812,7 +807,7 @@ func _build_friends_sheet() -> void:
 	_friends_panel = FriendsPanel.new()
 	_friends_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_friends_panel.join_requested.connect(func(code: String) -> void:
-		_friends_sheet.visible = false
+		SheetMotion.close(_friends_sheet)
 		_on_invite_join(code))
 	_friends_panel.gifts_collected.connect(_refresh_profile)
 	# Watching left any lobby we were in; the table opens with the first view.
@@ -822,7 +817,7 @@ func _build_friends_sheet() -> void:
 		_friends_panel.room_code = "")
 	scroll.add_child(_friends_panel)
 	var close := UiTheme.button("Close", _px(14), _px(48), "ghost")
-	close.pressed.connect(func() -> void: Motion.close(shade))
+	close.pressed.connect(func() -> void: SheetMotion.close(shade))
 	column.add_child(close)
 	# FriendsPanel shows and hides itself with the sheet.
 	shade.visibility_changed.connect(func() -> void: _friends_panel.visible = shade.visible)
@@ -854,12 +849,12 @@ func _build_more_sheet() -> void:
 	var body: VBoxContainer = sheet["body"]
 	var rules := _menu_row("Rules and help")
 	rules.pressed.connect(func() -> void:
-		_more_sheet.visible = false
+		SheetMotion.close(_more_sheet)
 		_on_help())
 	body.add_child(rules)
 	var feedback := _menu_row("Send feedback or report a bug")
 	feedback.pressed.connect(func() -> void:
-		_more_sheet.visible = false
+		SheetMotion.close(_more_sheet)
 		_open_feedback_sheet())
 	body.add_child(feedback)
 
@@ -911,17 +906,17 @@ func _build_more_sheet() -> void:
 
 ## Feedback to the team (FeedbackPanel), from More.
 func _build_feedback_sheet() -> void:
-	var sheet := _sheet("Send feedback", false)
+	var sheet := _sheet("Send feedback")
 	_feedback_sheet = sheet["root"]
 	_feedback_panel = FeedbackPanel.new()
 	_feedback_panel.s = _s
-	_feedback_panel.closed.connect(func() -> void: _feedback_sheet.visible = false)
+	_feedback_panel.closed.connect(func() -> void: SheetMotion.close(_feedback_sheet))
 	sheet["body"].add_child(_feedback_panel)
 
 
 func _open_feedback_sheet() -> void:
 	_feedback_panel.reset_view()
-	_feedback_sheet.visible = true
+	SheetMotion.open(_feedback_sheet)
 
 
 ## Lifts the lobby so a focused text field stays above the on-screen
@@ -937,12 +932,14 @@ func _process(_delta: float) -> void:
 		# A field may name a control under it that must stay in view with it
 		# (the name step's error line and its Save button).
 		var keep: Control = focus.get_meta(NamePrompt.KEEP_IN_VIEW, focus)
-		var field_bottom := keep.get_global_rect().end.y - position.y + _px(12)
+		# Measured where the sheet will stand, not where it is on its way up.
+		var shift := SheetMotion.shift_of(focus)
+		var field_bottom := keep.get_global_rect().end.y - shift - position.y + _px(12)
 		lift = maxf(0.0, field_bottom - keyboard_top)
 		# Never past the top: a sheet's title stays below the status bar.
 		var sheet := _sheet_of(focus)
 		if sheet != null:
-			lift = minf(lift, maxf(0.0, sheet.get_global_rect().position.y - position.y - _insets.x - _px(8)))
+			lift = minf(lift, maxf(0.0, sheet.get_global_rect().position.y - shift - position.y - _insets.x - _px(8)))
 	_feedback_panel.compact = kb > 0 and focus != null and _feedback_panel.is_ancestor_of(focus)
 	if absf(position.y + lift) > 0.5:
 		position.y = -lift
@@ -970,29 +967,11 @@ func _keyboard_height() -> float:
 
 ## Season standings in a sheet that rises from the bottom.
 func _build_season_sheet() -> void:
-	_season_sheet = ColorRect.new()
-	_season_sheet.color = Color(UiTheme.NIGHT, 0.72)
-	_season_sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_season_sheet.visible = false
-	_season_sheet.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed:
-			Motion.close(_season_sheet))
-	add_child(_season_sheet)
-	var deed := UiTheme.panel(Hand.VIOLET, "Season standings", true)
-	var sheet: PanelContainer = deed["panel"]
-	sheet.mouse_filter = Control.MOUSE_FILTER_STOP
-	sheet.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	sheet.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	sheet.offset_left = _px(16)
-	sheet.offset_right = -_px(16)
-	sheet.offset_bottom = -_px(16) - _insets.y
-	_season_sheet.add_child(sheet)
-	Motion.attach(_season_sheet, sheet)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", _px(12))
-	deed["body"].add_child(body)
+	var sheet := _sheet("Season standings")
+	_season_sheet = sheet["root"]
+	var body: VBoxContainer = sheet["body"]
 	# One line above the rows: "Loading…", the empty state, or the reset rule.
-	_board_label = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_board_label = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	body.add_child(_board_label)
 	# WHY a scroll: ten places plus your own are taller than a phone.
 	_board_scroll = ScrollContainer.new()
@@ -1007,10 +986,7 @@ func _build_season_sheet() -> void:
 	_board_mine = VBoxContainer.new()
 	_board_mine.visible = false
 	body.add_child(_board_mine)
-	var close := UiTheme.button("Close", _px(14), _px(44))
-	close.flat = true
-	close.pressed.connect(func() -> void: Motion.close(_season_sheet))
-	body.add_child(close)
+	body.add_child(_close_button(_season_sheet))
 
 
 func _row(parent: Control) -> HBoxContainer:
@@ -1048,10 +1024,9 @@ func _show_name() -> void:
 	_avatar_label.text = who.substr(0, 1).to_upper() if not who.is_empty() else "?"
 
 
-## The profile grows out of the avatar it was opened from.
 func _open_profile() -> void:
 	_quests_panel.visible = false
-	_profile_panel.open(_avatar_label.get_global_rect())
+	_profile_panel.open()
 
 
 ## A row of the profile that belongs to another screen: close the profile
@@ -1064,7 +1039,7 @@ func _on_profile_navigate(to: String) -> void:
 		"clubs":
 			_on_open_clubs()
 		"look":
-			_quests_panel.visible = true
+			SheetMotion.open(_quests_panel)
 		"plus":
 			_on_open_shop()
 
@@ -1227,7 +1202,10 @@ func _float_xp(amount: int) -> void:
 
 
 func _on_toggle_quests() -> void:
-	_quests_panel.visible = not _quests_panel.visible
+	if _quests_panel.visible and not SheetMotion.is_closing(_quests_panel):
+		SheetMotion.close(_quests_panel)
+	else:
+		SheetMotion.open(_quests_panel)
 	_refresh_quest_badge()
 
 
@@ -1257,7 +1235,7 @@ func _on_cosmetic_changed(_slot: String, _id: String) -> void:
 
 
 func _on_show_board() -> void:
-	_season_sheet.visible = true
+	SheetMotion.open(_season_sheet)
 	_show_board_rows([], Net.user_id)
 	_board_label.text = "Loading…"
 	var rows: Array = await Net.season_leaderboard(10)
@@ -1421,7 +1399,7 @@ func _on_quick_play() -> void:
 
 
 func _on_play_bots(count: int) -> void:
-	_bots_sheet.visible = false
+	SheetMotion.close(_bots_sheet)
 	# Leave a lobby we are waiting in first, as for an invite below.
 	if not Net.match_id.is_empty():
 		await Net.leave_match()
@@ -1434,7 +1412,7 @@ func _on_play_bots(count: int) -> void:
 
 func _on_help() -> void:
 	# One rules sheet at a time (one fading out does not count).
-	if find_children("*", "HelpScreen", false, false).all(func(h: Node) -> bool: return h._closing):
+	if find_children("*", "HelpScreen", false, false).all(func(h: Node) -> bool: return h.is_closing()):
 		HelpScreen.open_over(self)
 
 
@@ -1502,8 +1480,7 @@ func _on_join_room() -> void:
 		_code_edit.grab_focus()
 		_code_edit.select_all()
 	if _in_lobby:
-		_join_sheet.visible = false
-		_code_edit.release_focus()
+		SheetMotion.close(_join_sheet)
 		_ready_button.visible = true
 		_show_room_box(true)
 

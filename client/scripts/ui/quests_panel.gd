@@ -4,8 +4,8 @@ extends PanelContainer
 ## bars (a finished quest pays its XP when its game ends; the button only
 ## collects a leftover), the free cosmetic track, and a picker for the card
 ## back and table felt (only unlocked ones enabled), on two tabs (Quests,
-## Looks) so neither needs scrolling on a phone. Built in code on a royal
-## sheet with the night scheme's text roles, wells and meters; fed by the
+## Looks) so neither needs scrolling on a phone. Built in code on the lobby's
+## cream sheet, with dark wells for the rows; fed by the
 ## `get_profile` dictionary through `apply_profile`.
 
 signal closed
@@ -41,19 +41,17 @@ var _status_is_hint := true
 
 
 func _init() -> void:
-	# The same royal sheet as the rules, so the overlays read as one family;
-	# sheet, tabs and text all follow the screen's design-point scale.
-	var k := UiTheme.dp_scale()
-	add_theme_stylebox_override("panel", UiTheme.royal_sheet_style(k))
-	theme = UiTheme.night_theme()
+	# The cream sheet of Friends, Shop and Clubs.
+	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Quests", true, true)
+	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(deed["panel"])
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", UiTheme.dp(8))
 	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(column)
-	# No title: the dock button and the tabs already say Quests; the
-	# track line leads.
+	deed["body"].add_child(column)
 	# Track summary stays visible above the scrolling list.
-	_track_label = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_BODY))
+	_track_label = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	column.add_child(_track_label)
 	_track_bar = UiTheme.meter(UiTheme.GOLD, UiTheme.dp(10))
 	column.add_child(_track_bar)
@@ -61,7 +59,7 @@ func _init() -> void:
 	# Two pages instead of one long list: the quests, and the looks the
 	# track unlocks. The status line stays under both.
 	tabs = TabStrip.new()
-	tabs.setup([{"label": "Quests"}, {"label": "Looks"}], k)
+	tabs.setup([{"label": "Quests"}, {"label": "Looks"}], UiTheme.dp_scale())
 	tabs.tab_selected.connect(func(i: int) -> void: select_tab(i))
 	column.add_child(tabs)
 
@@ -107,23 +105,20 @@ func _init() -> void:
 
 	# WHY outside the pages: this line also answers a tap on Collect, and at
 	# the end of a scrolling list nobody saw it.
-	_status = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_status = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	column.add_child(_status)
 	_show_hint()
 	# Opening from the dock always starts on the quests, where the badge
 	# points; the pill is already there when the sheet appears.
 	# A message from last time (an unlock) gives way to the hint again.
 	visibility_changed.connect(func() -> void:
-		if is_inside_tree():
-			# WHY: Android back closes the sheet instead of quitting the app.
-			get_tree().quit_on_go_back = not visible
 		if visible:
 			_status_is_hint = true
 			select_tab(0, false))
 
 	var close := UiTheme.button("Close", UiTheme.dp(14), UiTheme.dp(44), "ghost")
 	close.pressed.connect(func() -> void:
-		preload("res://scripts/ui/lobby_motion.gd").close(self, closed.emit))
+		SheetMotion.close(self, closed.emit))
 	column.add_child(close)
 	_refresh_track()
 	_refresh_picker()
@@ -131,7 +126,7 @@ func _init() -> void:
 
 ## A section name, with air above it to part it from the section before.
 func _heading(text: String) -> Control:
-	var l := UiTheme.caption(text, UiTheme.dp(UiTheme.TYPE_CAPTION))
+	var l := UiTheme.caption(text, UiTheme.dp(UiTheme.TYPE_CAPTION), UiTheme.INK_SOFT)
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_top", UiTheme.dp(6))
 	pad.add_child(l)
@@ -144,13 +139,6 @@ func _make_pick_button(parent: Control, slot: String, id: String) -> Button:
 	b.pressed.connect(func() -> void: _on_pick(slot, id))
 	parent.add_child(b)
 	return b
-
-
-## The phone's back gesture or button closes the sheet.
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_visible_in_tree():
-		visible = false
-		closed.emit()
 
 
 ## Shows the Quests (0) or Looks (1) page and moves the tab pill there.

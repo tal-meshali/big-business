@@ -69,9 +69,9 @@ func _run() -> void:
 	await _settle()
 	_check(lobby._more_sheet.visible and rooms.is_empty() and items.is_empty(), "More must open and cover the dock")
 	# Dismiss during the opening tween. The native rows must stay hidden until exit.
-	preload("res://scripts/ui/lobby_motion.gd").close(lobby._more_sheet)
+	SheetMotion.close(lobby._more_sheet)
 	_check(items.is_empty() and rooms.is_empty(), "Closing sheet must still cover both rows")
-	await create_timer(0.3).timeout
+	await create_timer(0.6).timeout
 	_check(not lobby._more_sheet.visible and rooms.size() == 2, "Interrupted sheet must restore the room buttons")
 	lobby._quests_tab.badge = "3"
 	await _settle()

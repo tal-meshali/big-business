@@ -66,6 +66,7 @@ var _picker: PicturePicker
 
 func _init() -> void:
 	add_theme_stylebox_override("panel", UiTheme.royal_sheet_style(K))
+	SheetMotion.add_grabber(self)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -749,18 +750,13 @@ func _on_upload() -> void:
 
 
 func _close() -> void:
-	close_crop()
-	visible = false
-	closed.emit()
+	SheetMotion.close(self, func() -> void:
+		close_crop()
+		closed.emit())
 
 
-## The phone's back gesture closes the crop first, then the sheet.
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_visible_in_tree():
-		if _crop_box.visible:
-			close_crop()
-		else:
-			_close()
+func is_cropping() -> bool:
+	return _crop_box.visible
 
 
 # ---- Pickers ------------------------------------------------------------------

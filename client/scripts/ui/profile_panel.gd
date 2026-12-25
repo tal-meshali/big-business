@@ -60,11 +60,8 @@ var _link_google_button: Button
 var _close_button: Button
 var _tween: Tween
 var _fit_tween: Tween
-## True while the card flies in from the avatar; a new size waits for it.
-var _flying := false
 ## An operator set the name after a report; it cannot be changed here.
 var _name_locked := false
-var _fit_waiting := false
 var _xp_tween: Tween
 var _xp := 0
 ## Bumped by every open, so answers to an earlier open are dropped.
@@ -118,6 +115,7 @@ func _ready() -> void:
 	_column.add_child(_close_button)
 
 	_below = [xp_row, _scroll, _close_button]
+	SheetMotion.attach(self, self)
 	resized.connect(_fit)
 	_content.minimum_size_changed.connect(_fit.bind(true))
 	apply_progress({})
@@ -301,9 +299,6 @@ func _fit(eased := false) -> void:
 		if c != _scroll:
 			fixed += c.get_combined_minimum_size().y
 	fixed += _column.get_theme_constant("separation") * _below.size()
-	if _flying:
-		_fit_waiting = true
-		return
 	var room := _column.size.y - fixed - _content.get_combined_minimum_size().y
 	var hero_h := clampf(room, _px(HERO_MIN_DP), _px(HERO_MAX_DP))
 	if _fit_tween != null:
@@ -315,7 +310,6 @@ func _fit(eased := false) -> void:
 		return
 	if changed:
 		_hero.custom_minimum_size.y = hero_h
-	# WHY always: a flight cut short by Close leaves the card where it was.
 	_place_card()
 
 
@@ -328,84 +322,30 @@ func _place_card() -> void:
 	card.position = (_hero.size - card.size) / 2.0 - Vector2(0, _px(3))
 
 
-## Shows the profile. `origin` is the avatar's rect on screen: the card
-## grows out of it, so the player sees where the screen came from.
-func open(origin := Rect2()) -> void:
+## Slides the profile up from the bottom, card and all.
+func open() -> void:
 	_serial += 1
-	visible = true
+	SheetMotion.open(self)
 	_scroll.scroll_vertical = 0
 	refresh_name()
 	card.show_face()
 	apply_look()
 	_refresh_rename()
-	_flying = false
 	_fit()
-	_play_open(origin)
+	if _tween != null:
+		_tween.kill()
+	_tween = create_tween()
+	_tween.tween_callback(card.play_sheen).set_delay(0.35)
+	_fill_xp(true)
 	_load()
 
 
 func close() -> void:
 	if not visible:
 		return
+	# Answers still on their way are for this visit only.
 	_serial += 1
-	_flying = false
-	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	if _tween != null:
-		_tween.kill()
-	# Out faster than in: the player is already looking at the lobby.
-	_tween = create_tween()
-	_tween.tween_property(self, "modulate:a", 0.0, 0.12).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_tween.tween_callback(func() -> void:
-		visible = false
-		modulate.a = 1.0)
-
-
-func _play_open(origin: Rect2) -> void:
-	if _tween != null:
-		_tween.kill()
-	modulate.a = 0.0
-	_flying = true
-	_fit_waiting = false
-	# A tap during the flight would flip the card against the flight's own
-	# scale.
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var rest := card.position
-	var tilt := deg_to_rad(LogoTitle.TILT_DEG)
-	card.pivot_offset = card.size / 2.0
-	var from_avatar := origin.size.y > 0 and card.size.y > 0
-	if from_avatar:
-		card.position = origin.get_center() - _hero.global_position - card.size / 2.0
-		card.scale = Vector2.ONE * (origin.size.y / card.size.y)
-		card.rotation = 0.0
-	else:
-		card.scale = Vector2(0.9, 0.9)
-		card.rotation = tilt
-	for c in _below:
-		c.modulate.a = 0.0
-	_tween = create_tween().set_parallel()
-	_tween.tween_property(self, "modulate:a", 1.0, 0.14).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	if from_avatar:
-		# One curve for the whole flight, so the card travels in a straight
-		# line and never grows past the screen's top edge.
-		_tween.tween_property(card, "position", rest, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_tween.tween_property(card, "rotation", tilt, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_tween.tween_property(card, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	else:
-		_tween.tween_property(card, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	var delay := 0.08
-	for c in _below:
-		_tween.tween_property(c, "modulate:a", 1.0, 0.2).set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		delay += 0.04
-	# WHY the re-place: a resize during the flight would leave the card at
-	# the spot it was heading for.
-	_tween.chain().tween_callback(func() -> void:
-		_flying = false
-		card.mouse_filter = Control.MOUSE_FILTER_STOP
-		_place_card()
-		if _fit_waiting:
-			_fit(true)
-		card.play_sheen())
-	_fill_xp(true)
+	SheetMotion.close(self)
 
 
 ## Fetches what the lobby does not already hold. Each answer lands on its

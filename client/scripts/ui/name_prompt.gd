@@ -46,7 +46,7 @@ var _room: LobbyBackdrop
 var _opened_with := ""
 var _shake: Tween
 var _shake_x := 0.0
-var _rise: Control
+var _motion: SheetMotion
 var _column: VBoxContainer
 var _busy := false
 var _open := false
@@ -66,10 +66,6 @@ func _ready() -> void:
 	_room.center = Vector2(0.5, 0.45)
 	add_child(_room)
 
-	_rise = Control.new()
-	_rise.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_rise.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_rise)
 	_column = VBoxContainer.new()
 	_column.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_column.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -78,7 +74,7 @@ func _ready() -> void:
 	_column.offset_bottom = -_px(16) - bottom_inset
 	_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_column.add_theme_constant_override("separation", _px(10))
-	_rise.add_child(_column)
+	add_child(_column)
 
 	# WHY a plain Control: a container would undo the card's tilt.
 	_stage = Control.new()
@@ -144,6 +140,10 @@ func _ready() -> void:
 	_edit.set_meta(KEEP_IN_VIEW, actions)
 
 	resized.connect(_fit)
+	# Pulled away (only a change of name can be): the same as Cancel.
+	_motion = SheetMotion.attach(self, self, func() -> void:
+		_open = false
+		cancelled.emit())
 	_sheet.minimum_size_changed.connect(_fit)
 
 
@@ -176,11 +176,15 @@ func open(current: String, must_name: bool, level := 1) -> void:
 	_card.level = level
 	_card.show_face()
 	_on_typed(current)
-	visible = true
+	_motion.can_dismiss = not required
+	SheetMotion.open(self)
 	_fit()
 	_edit.grab_focus()
 	_edit.select_all()
-	_play_open()
+	if _tween != null:
+		_tween.kill()
+	_tween = create_tween()
+	_tween.tween_callback(_card.play_sheen).set_delay(0.35)
 
 
 ## WHY: after a tap outside the sheet nothing holds focus, and the next Tab
@@ -252,9 +256,11 @@ func _keyboard_lift() -> float:
 	if keyboard_height <= 0.0:
 		return 0.0
 	# From the bottom of the buttons to the bottom of the screen.
+	# WHY the sheet, not the column: the column is measured before it has
+	# taken up the card's new height.
 	var pad := float(_px(14))
 	if _actions.size.y > 0:
-		pad = _column.get_global_rect().end.y - _actions.get_global_rect().end.y
+		pad = _sheet.get_global_rect().end.y - _actions.get_global_rect().end.y
 	var below := pad - _column.offset_bottom
 	return maxf(0.0, keyboard_height + _px(12) - below)
 
@@ -268,32 +274,10 @@ func _place_card() -> void:
 	_card.pivot_offset = _card.size / 2.0
 
 
-## The sheet rises and the card settles on top of it.
-func _play_open() -> void:
-	if _tween != null:
-		_tween.kill()
-	modulate.a = 0.0
-	_rise.position.y = _px(24)
-	_card.scale = Vector2(0.9, 0.9)
-	_tween = create_tween().set_parallel()
-	_tween.tween_property(self, "modulate:a", 1.0, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_tween.tween_property(_rise, "position:y", 0.0, 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_tween.tween_property(_card, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_tween.chain().tween_callback(_card.play_sheen)
-
-
-## Out faster than in: the player has already moved on.
 func _close() -> void:
 	_open = false
 	_edit.release_focus()
-	if _tween != null:
-		_tween.kill()
-	_tween = create_tween()
-	_tween.tween_property(self, "modulate:a", 0.0, 0.12).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_tween.tween_callback(func() -> void:
-		# Reopened while fading out: stay.
-		if not _open:
-			visible = false)
+	SheetMotion.close(self)
 
 
 func _on_typed(typed: String) -> void:
@@ -317,11 +301,13 @@ func _on_save() -> void:
 		_on_cancel()
 		return
 	_busy = true
+	_motion.can_dismiss = false
 	_save.disabled = true
 	_save.text = "Saving..."
 	_edit.editable = false
 	var problem: String = await NamesApi.save(wanted)
 	_busy = false
+	_motion.can_dismiss = _cancel.visible
 	_edit.editable = true
 	_save.text = _save_text()
 	if not problem.is_empty():
@@ -339,6 +325,7 @@ func _show_error(message: String) -> void:
 	# lobby asks again on the next connection.
 	if required and message in [NamesApi.OFFLINE, NamesApi.FAILED, NamesApi.BUSY]:
 		_cancel.text = "Not now"
+		_motion.can_dismiss = true
 		_cancel.visible = true
 		_link_focus()
 	_edit.grab_focus()

@@ -16,8 +16,6 @@ enum Tab { GOAL, TURN, MARKET, TOKENS, SCORING, SETTINGS }
 
 ## Page slide when the tab changes, seconds.
 const SLIDE := 0.2
-## Closing fade, seconds: exits are quicker than entrances.
-const CLOSE := 0.14
 ## Finger travel (dp) that turns a sideways drag into a page change.
 const SWIPE_DP := 56.0
 
@@ -90,7 +88,7 @@ var _page_holder: Control
 var _s := 1.85
 var _start_tab := 0
 var _page_tween: Tween
-var _closing := false
+var _shade: ColorRect
 ## A finger on the page: where it went down, when, and whether it is
 ## dragging the page sideways yet.
 var _swipe_from := Vector2.INF
@@ -107,11 +105,7 @@ func _ready() -> void:
 	_s = UiTheme.layout_scale(get_viewport_rect().size)
 	_build()
 	select_tab(_start_tab, false)
-	_play_open()
-	# WHY: on Android, back would otherwise also quit the app; here it
-	# closes the sheet. Put back when the sheet goes.
-	get_tree().quit_on_go_back = false
-	tree_exiting.connect(func() -> void: get_tree().quit_on_go_back = true)
+	SheetMotion.attach(self, _sheet, _finish, _shade)
 
 
 func _px(dp: float) -> int:
@@ -120,11 +114,11 @@ func _px(dp: float) -> int:
 
 func _build() -> void:
 	var insets := UiTheme.safe_insets(self)
-	var shade := ColorRect.new()
-	shade.color = Color(UiTheme.NIGHT, 0.78)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(shade)
+	_shade = ColorRect.new()
+	_shade.color = Color(UiTheme.NIGHT, 0.78)
+	_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_shade)
 
 	_sheet = PanelContainer.new()
 	_sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -133,6 +127,7 @@ func _build() -> void:
 	_sheet.offset_top = insets.x + _px(10)
 	_sheet.offset_bottom = -insets.y - _px(10)
 	_sheet.add_theme_stylebox_override("panel", UiTheme.royal_sheet_style(_s))
+	SheetMotion.add_grabber(_sheet)
 	add_child(_sheet)
 
 	var column := VBoxContainer.new()
@@ -515,23 +510,13 @@ func _shift(page: Control, x: float) -> void:
 	page.offset_right = x
 
 
-## The sheet rises a little and fades in, so it reads as one object arriving.
-func _play_open() -> void:
-	_sheet.pivot_offset = _sheet.size / 2.0
-	modulate.a = 0.0
-	_sheet.scale = Vector2(0.96, 0.96)
-	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(self, "modulate:a", 1.0, 0.16)
-	tw.tween_property(_sheet, "scale", Vector2.ONE, 0.22)
-
-
 ## The page follows a sideways drag and turns when let go far enough (or
 ## flicked); at the first and last page it gives a little and springs back.
 ## WHY _input: the page's ScrollContainer and its text take the touches,
 ## so the sheet watches them on the way in, without consuming any, and
 ## only for presses that start on the page itself.
 func _input(event: InputEvent) -> void:
-	if _closing or not is_visible_in_tree():
+	if is_closing() or not is_visible_in_tree():
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -608,24 +593,18 @@ func _set_switch(b: Button, on: bool) -> void:
 	b.theme_type_variation = "GreenButton" if on else "GhostButton"
 
 
-## The phone's back gesture or button closes the sheet, like any overlay.
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_visible_in_tree():
-		close_help()
-
-
-## Closes the sheet: a quick fade and settle, faster than it opened.
 func close_help() -> void:
-	if _closing:
-		return
-	_closing = true
+	SheetMotion.close(self, _finish)
+
+
+func _finish() -> void:
 	closed.emit()
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_sheet.pivot_offset = _sheet.size / 2.0
-	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(self, "modulate:a", 0.0, CLOSE)
-	tw.tween_property(_sheet, "scale", Vector2(0.98, 0.98), CLOSE)
-	tw.chain().tween_callback(queue_free)
+	queue_free()
+
+
+## True while the sheet is on its way out.
+func is_closing() -> bool:
+	return SheetMotion.is_closing(self)
 
 
 ## Opens the help overlay on top of `parent` at `start_tab` and returns it.

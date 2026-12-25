@@ -92,23 +92,28 @@ func _init() -> void:
 
 	var close := _button("Close", "ghost")
 	close.pressed.connect(func() -> void:
-		preload("res://scripts/ui/lobby_motion.gd").close(self, closed.emit))
+		SheetMotion.close(self, closed.emit))
 	column.add_child(close)
 
-	# A PanelContainer stacks its children, so the Designer covers the shop.
+	_deed_panel = deed["panel"]
 	designer_panel = DesignerPanel.new()
 	designer_panel.visible = false
-	_deed_panel = deed["panel"]
-	designer_panel.closed.connect(func() -> void: _deed_panel.visible = true)
-	add_child(designer_panel)
+	_stack(designer_panel, designer_panel.is_editing, designer_panel.close_editor)
 	founder_panel = FounderPanel.new()
 	founder_panel.visible = false
-	founder_panel.closed.connect(func() -> void: _deed_panel.visible = true)
-	add_child(founder_panel)
+	_stack(founder_panel, founder_panel.is_cropping, founder_panel.close_crop)
 	stats_panel = StatsPanel.new()
 	stats_panel.visible = false
-	stats_panel.closed.connect(func() -> void: _deed_panel.visible = true)
-	add_child(stats_panel)
+	_stack(stats_panel)
+
+
+## A panel opened from the shop slides up over it, as a sheet of its own.
+func _stack(panel: Control, editing := Callable(), end_edit := Callable()) -> void:
+	add_child(panel)
+	var motion := SheetMotion.attach(panel, panel, panel.closed.emit)
+	motion.behind = _deed_panel
+	motion.editing = editing
+	motion.end_edit = end_edit
 
 
 func _button(text: String, kind := "") -> Button:
@@ -124,17 +129,14 @@ func open() -> void:
 
 
 func _on_open_designer() -> void:
-	_deed_panel.visible = false
 	await designer_panel.open()
 
 
 func _on_open_founder() -> void:
-	_deed_panel.visible = false
 	await founder_panel.open()
 
 
 func _on_open_stats() -> void:
-	_deed_panel.visible = false
 	await stats_panel.open()
 
 

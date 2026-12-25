@@ -625,7 +625,7 @@ func _help_checks() -> int:
 		failures += 1
 	help._sound_button.pressed.emit()
 	help.close_help()
-	await create_timer(HelpScreen.CLOSE + 0.1).timeout
+	await create_timer(0.6).timeout
 	if main.find_children("*", "HelpScreen", true, false).size() != 0:
 		push_error("Close should remove the help screen")
 		failures += 1
@@ -1068,6 +1068,7 @@ func _forfeit_checks() -> int:
 		if b.text == "Keep playing":
 			keep_playing = b
 	keep_playing.pressed.emit()
+	await create_timer(0.6).timeout
 	if table._forfeit_overlay.visible:
 		push_error("Keep playing should close the confirmation")
 		failures += 1
@@ -2128,6 +2129,7 @@ func _send_feedback_checks() -> int:
 			push_error("Send feedback should open its sheet")
 			failures += 1
 		main[0]._feedback_panel.closed.emit()
+		await create_timer(0.5).timeout
 		if main[0]._feedback_sheet.visible:
 			push_error("Close should hide the feedback sheet")
 			failures += 1
@@ -2396,6 +2398,7 @@ func _designer_checks() -> int:
 		push_error("the shop offers Designer by default")
 		failures += 1
 	await shop._on_open_designer()
+	await create_timer(0.6).timeout
 	if not shop.designer_panel.visible or shop._deed_panel.visible:
 		push_error("Designer opens over the shop")
 		failures += 1
@@ -2832,22 +2835,20 @@ func _profile_checks() -> int:
 		push_error("the Club row closes the profile and opens the clubs, got %s" % [went])
 		failures += 1
 
-	# Closed in the middle of the card's flight and opened again: the card
-	# still lands in the middle of its place, and cannot be flipped in flight.
-	var avatar: Rect2 = lobby._avatar_label.get_global_rect()
-	profile.open(avatar)
-	var in_flight: int = profile.card.mouse_filter
+	# Closed on its way in and opened again: the profile turns round and
+	# still ends in its place.
+	profile.open()
 	await create_timer(0.1).timeout
 	profile.close()
 	await create_timer(0.05).timeout
-	profile.open(avatar)
-	await create_timer(0.6).timeout
+	profile.open()
+	await create_timer(0.7).timeout
 	var landed: Vector2 = (profile._hero.size - profile.card.size) / 2.0 - Vector2(0, lobby._px(3))
-	if in_flight != Control.MOUSE_FILTER_IGNORE or profile.card.mouse_filter != Control.MOUSE_FILTER_STOP or profile.card.position.distance_to(landed) > 1.0:
-		push_error("a reopened profile lands its card in place (at %s, expected %s)" % [profile.card.position, landed])
+	if not profile.visible or absf(profile.position.y) > 0.5 or profile.card.position.distance_to(landed) > 1.0:
+		push_error("a reopened profile lands in place (at %s, card %s, expected %s)" % [profile.position, profile.card.position, landed])
 		failures += 1
 	profile.close()
-	await create_timer(0.2).timeout
+	await create_timer(0.4).timeout
 
 	# A name a moderator locked: no answer ({}) changes nothing.
 	profile.apply_account({"device": true, "username": "Tal", "named": true, "nameLocked": true})

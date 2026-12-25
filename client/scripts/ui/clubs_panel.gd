@@ -36,7 +36,7 @@ func _init() -> void:
 	scroll.add_child(_content)
 	var close := _button("Close", "ghost")
 	close.pressed.connect(func() -> void:
-		preload("res://scripts/ui/lobby_motion.gd").close(self, closed.emit))
+		SheetMotion.close(self, closed.emit))
 	column.add_child(close)
 
 

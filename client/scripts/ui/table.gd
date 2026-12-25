@@ -827,6 +827,7 @@ func _build_forfeit_confirm() -> void:
 	var deed := UiTheme.panel(UiTheme.BADGE, "Forfeit this game?")
 	deed["panel"].custom_minimum_size = Vector2(minf(get_viewport_rect().size.x - _px(48), _px(300)), 0)
 	center.add_child(deed["panel"])
+	SheetMotion.attach(_forfeit_overlay, center, Callable(), null, deed["panel"])
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", _px(14))
 	deed["body"].add_child(box)
@@ -836,7 +837,7 @@ func _build_forfeit_confirm() -> void:
 	buttons.add_theme_constant_override("separation", _px(8))
 	box.add_child(buttons)
 	_make_button(buttons, "Forfeit", _on_forfeit_confirmed, "danger").visible = true
-	_make_button(buttons, "Keep playing", func() -> void: _forfeit_overlay.visible = false, "primary").visible = true
+	_make_button(buttons, "Keep playing", func() -> void: SheetMotion.close(_forfeit_overlay), "primary").visible = true
 
 
 ## The pill for one-off messages, centred in the gap between the top bar
@@ -1153,7 +1154,7 @@ func _step_reconnect_dots() -> void:
 func _on_reconnect_leave() -> void:
 	if _can_forfeit() and not _reconnect_dead:
 		move_child(_forfeit_overlay, -1)
-		_forfeit_overlay.visible = true
+		SheetMotion.open(_forfeit_overlay)
 	else:
 		_on_leave()
 
@@ -1267,7 +1268,7 @@ func _can_forfeit() -> bool:
 
 func _on_leave_pressed() -> void:
 	if _can_forfeit():
-		_forfeit_overlay.visible = true
+		SheetMotion.open(_forfeit_overlay)
 	else:
 		_on_leave()
 

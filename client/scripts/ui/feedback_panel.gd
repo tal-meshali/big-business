@@ -29,9 +29,6 @@ const THANKS_KID := "Your message reached the team. Thank you for helping make t
 const THANKS_DROPPED := "Your message reached the team. You told us you're under 13, so we didn't keep your name or email."
 ## The counter shows from here on, so it only speaks when it matters.
 const COUNT_FROM := 800
-## WHY not Companies.ALERT: that red is for the light deed panels; on the
-## night panel it is too dark to read, so problems use a soft coral.
-const PROBLEM := Color("#FF9AA6")
 
 var _form: VBoxContainer
 var _intro: Label
@@ -90,7 +87,7 @@ func _build_form() -> void:
 	_form = VBoxContainer.new()
 	_form.add_theme_constant_override("separation", _px(10))
 	add_child(_form)
-	_intro = UiTheme.body("Anything you want to tell us, please feel free, and we will answer as soon as we can 😊", _px(UiTheme.TYPE_BODY))
+	_intro = UiTheme.body("Anything you want to tell us, please feel free, and we will answer as soon as we can 😊", _px(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	_intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_form.add_child(_intro)
 
@@ -109,7 +106,7 @@ func _build_form() -> void:
 	_form.add_child(_edit)
 
 	# The count, only near the limit, right under the field.
-	_count = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_count = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_count.visible = false
 	_form.add_child(_count)
@@ -122,7 +119,7 @@ func _build_form() -> void:
 	_age_box.add_theme_constant_override("separation", _px(6))
 	_age_box.visible = false
 	_form.add_child(_age_box)
-	var ask := UiTheme.body("Want an answer by email? First, how old are you?", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	var ask := UiTheme.body("Want an answer by email? First, how old are you?", _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	ask.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_age_box.add_child(ask)
 	var ages := HBoxContainer.new()
@@ -136,7 +133,7 @@ func _build_form() -> void:
 		b.pressed.connect(_on_age.bind(answer[1]))
 		ages.add_child(b)
 
-	_kid_line = UiTheme.body("We don't ask kids under 13 for a name or email. If you'd like an answer, ask a grown-up to write to us.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_kid_line = UiTheme.body("We don't ask kids under 13 for a name or email. If you'd like an answer, ask a grown-up to write to us.", _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	_kid_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_kid_line.visible = false
 	_form.add_child(_kid_line)
@@ -156,10 +153,10 @@ func _build_form() -> void:
 			_on_send())
 	# WHY body, not caption: captions are spaced capitals for section names,
 	# too hard to read as a sentence.
-	var privacy := UiTheme.body("We use your email only to answer you.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	var privacy := UiTheme.body("We use your email only to answer you.", _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	privacy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_contact_box.add_child(privacy)
-	var keep_out := UiTheme.body("Please keep phone numbers and addresses out of the message.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	var keep_out := UiTheme.body("Please keep phone numbers and addresses out of the message.", _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	keep_out.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_form.add_child(keep_out)
 
@@ -171,15 +168,17 @@ func _build_form() -> void:
 	_details_switch.text = "Add device details"
 	_details_switch.custom_minimum_size = Vector2(0, _px(44))
 	_details_switch.add_theme_font_size_override("font_size", _px(UiTheme.TYPE_LABEL))
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		_details_switch.add_theme_color_override(key, UiTheme.OUTLINE)
 	_details_switch.toggled.connect(func(_on: bool) -> void:
 		_details_chosen = true
 		_show_details())
 	details.add_child(_details_switch)
-	_details_line = UiTheme.body(FeedbackApi.describe(FeedbackApi.device_details()), _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_details_line = UiTheme.body(FeedbackApi.describe(FeedbackApi.device_details()), _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	_details_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	details.add_child(_details_line)
 
-	_note = UiTheme.body("", _px(UiTheme.TYPE_LABEL), PROBLEM)
+	_note = UiTheme.body("", _px(UiTheme.TYPE_LABEL), Companies.ALERT)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_note.visible = false
 	_form.add_child(_note)
@@ -218,8 +217,8 @@ func _build_thanks() -> void:
 	_thanks.add_theme_constant_override("separation", _px(10))
 	_thanks.visible = false
 	add_child(_thanks)
-	_thanks.add_child(UiTheme.title("Thank you!", _px(UiTheme.TYPE_TITLE), UiTheme.GOLD))
-	_thanks_line = UiTheme.body("", _px(UiTheme.TYPE_BODY))
+	_thanks.add_child(UiTheme.label("Thank you!", _px(UiTheme.TYPE_TITLE), UiTheme.OUTLINE, true))
+	_thanks_line = UiTheme.body("", _px(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	_thanks_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_thanks.add_child(_thanks_line)
 	var done := UiTheme.button("Done", _px(14), _px(48), "primary")
@@ -298,7 +297,7 @@ func _pick_kind(i: int) -> void:
 
 
 func _show_details() -> void:
-	_details_line.modulate.a = 1.0 if _details_switch.button_pressed else 0.45
+	_details_line.modulate.a = 1.0 if _details_switch.button_pressed else 0.7
 
 
 func _on_text_changed() -> void:

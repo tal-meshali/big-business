@@ -33,6 +33,9 @@ var _track: StyleBoxFlat
 var _ring: StyleBoxFlat
 var _press: StyleBoxFlat
 var _pressed_tab := -1
+## The picked pill, held and sliding under the finger.
+var _sliding := false
+var _press_x := 0.0
 ## One child per icon, so each can fade on its own.
 var _icons: Array[Control] = []
 
@@ -156,6 +159,9 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			_pressed_tab = _tab_at(event.position.x)
+			_press_x = event.position.x
+		elif _sliding:
+			_drop()
 		else:
 			# Like a button: letting go off the strip cancels the pick.
 			var inside := Rect2(Vector2.ZERO, size).has_point(event.position)
@@ -166,12 +172,47 @@ func _gui_input(event: InputEvent) -> void:
 		_layout_icons()
 		queue_redraw()
 		accept_event()
+	elif event is InputEventMouseMotion and _pressed_tab >= 0:
+		_slide(event.position.x)
+		accept_event()
 	elif event.is_action_pressed("ui_right") or event.is_action_pressed("ui_left"):
 		var step := 1 if event.is_action_pressed("ui_right") else -1
 		if is_layout_rtl():
 			step = -step
 		_pick(clampi(current + step, 0, tabs.size() - 1))
 		accept_event()
+
+
+## The pill follows a finger that started on it, as in the system's own
+## segmented controls; the page changes when the finger lifts.
+func _slide(x: float) -> void:
+	if not _sliding:
+		if _pressed_tab != current or absf(x - _press_x) < UiTheme.dp(6):
+			return
+		_sliding = true
+		if _tween != null:
+			_tween.kill()
+	var pad := 4.0 * s
+	var w := (size.x - pad * 2.0) / tabs.size()
+	var at := (x - pad) / w - 0.5
+	if is_layout_rtl():
+		at = tabs.size() - 1 - at
+	var before := roundi(_pill_at)
+	_set_pill(clampf(at, 0.0, tabs.size() - 1.0))
+	_pressed_tab = current
+	if roundi(_pill_at) != before:
+		Sfx.tick()
+
+
+## The finger let go of a sliding pill: it settles on the nearest tab.
+func _drop() -> void:
+	_sliding = false
+	_pressed_tab = -1
+	var to := roundi(_pill_at)
+	if to == current:
+		select(to)
+	else:
+		_pick(to)
 
 
 func _draw() -> void:
@@ -213,6 +254,13 @@ func _draw() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED or what == NOTIFICATION_LAYOUT_DIRECTION_CHANGED:
+		_layout_icons()
+		queue_redraw()
+	elif what == NOTIFICATION_SCROLL_BEGIN:
+		# The sheet or a list took the finger over: no tab was tapped.
+		if _sliding:
+			_drop()
+		_pressed_tab = -1
 		_layout_icons()
 		queue_redraw()
 	elif what == NOTIFICATION_FOCUS_ENTER or what == NOTIFICATION_FOCUS_EXIT or what == NOTIFICATION_MOUSE_EXIT:

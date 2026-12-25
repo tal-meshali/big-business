@@ -17,6 +17,7 @@ func _init() -> void:
 	var deed := UiTheme.panel(UiTheme.VIOLET, "Your stats")
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
+	SheetMotion.add_grabber(deed["band"])
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", UiTheme.dp(8))
 	deed["body"].add_child(column)
@@ -34,9 +35,7 @@ func _init() -> void:
 	_body = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.TEXT_SOFT)
 	content.add_child(_body)
 	var close := UiTheme.button("Close", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.dp(44), "ghost")
-	close.pressed.connect(func() -> void:
-		visible = false
-		closed.emit())
+	close.pressed.connect(func() -> void: SheetMotion.close(self, closed.emit))
 	column.add_child(close)
 
 

@@ -57,6 +57,7 @@ func _init() -> void:
 	var deed := UiTheme.panel(UiTheme.VIOLET, "Designer")
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
+	SheetMotion.add_grabber(deed["band"])
 	# Close stays under the scrolling page, in reach however long it grows.
 	var frame := VBoxContainer.new()
 	frame.add_theme_constant_override("separation", UiTheme.dp(8))
@@ -167,9 +168,9 @@ func _init() -> void:
 	_status = _label("", UiTheme.TEXT_SOFT)
 	column.add_child(_status)
 	frame.add_child(_button("Close", func() -> void:
-		close_editor()
-		visible = false
-		closed.emit(), "ghost"))
+		SheetMotion.close(self, func() -> void:
+			close_editor()
+			closed.emit()), "ghost"))
 	apply_state({})
 
 
@@ -381,6 +382,10 @@ func open_editor(picture: Image, part: String) -> void:
 		_preview.setup(-1, int(part.substr(1)), 0, true)
 	_render_preview()
 	_status.text = "Framing the %s." % part_name(part).to_lower()
+
+
+func is_editing() -> bool:
+	return _editor.visible
 
 
 func close_editor() -> void:

@@ -2,8 +2,8 @@ class_name IconTile
 extends Button
 ## The HUD's gift and trophy: a tappable tile with a drawn icon (GameIcons)
 ## and an optional red badge. With a caption it is a tab of the lobby's dock
-## instead: a cheerful picture (icons/dock) over its name, on no tile. `wiggle` shakes it every few seconds to ask
-## for a tap, like a reward waiting in a mobile game.
+## instead: a cheerful picture (icons/dock) over its name, on no tile.
+## `wiggle` shakes it every few seconds to ask for a tap, like a reward waiting in a mobile game.
 
 const WIGGLE_EVERY := 3.2
 
@@ -113,4 +113,6 @@ func _draw() -> void:
 		var w := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 		draw_string(font, Vector2((size.x - w) / 2.0, r.end.y + 11.0 * s), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, UiTheme.SCORE if lit else UiTheme.OUTLINE)
 	if not badge.is_empty():
-		GameIcons.badge(self, Vector2(r.end.x - 2 * s, r.position.y + 3 * s), 8.5 * s, badge, UiTheme.display_font())
+		# On a tab it stays clear of the glass's rim.
+		var at := Vector2(2, 3) if caption.is_empty() else Vector2(5, 7)
+		GameIcons.badge(self, Vector2(r.end.x - at.x * s, r.position.y + at.y * s), 8.5 * s, badge, UiTheme.display_font())

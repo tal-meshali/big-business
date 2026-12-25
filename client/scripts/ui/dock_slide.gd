@@ -22,12 +22,16 @@ const PULL := 900.0
 const DRAG := 48.0
 ## Tabs a second at which a passing tab is fully blurred.
 const FAST := 5.0
+## How much nearer the next tab must be before it takes over, dp. WHY: a
+## finger resting between two tabs is never quite still.
+const STICK := 6.0
 
 var s := 1.85
 var _tabs: HBoxContainer
 ## The tab under the finger, or null.
 var _on: IconTile
 var _held := false
+var _from := Vector2.ZERO
 ## Where the glass goes, and where it is.
 var _to := 0.0
 var _x := 0.0
@@ -82,13 +86,17 @@ func _gui_input(event: InputEvent) -> void:
 		if event.pressed:
 			_held = true
 			_on = null
+			_from = event.position
 			_follow(event.position, false)
 		elif _held:
+			# A fast flick can lift far from its last movement.
+			if event.position != _from:
+				_follow(event.position, true)
 			_held = false
 			var picked := _on
 			_fade(0.0)
 			_light(null)
-			if picked != null and not picked.disabled and not event.canceled:
+			if picked != null and not picked.disabled and not event.canceled and not SheetMotion.any_up():
 				# It lets go of the glass on the tab it opens.
 				_to = _center(picked)
 				picked.hop()
@@ -114,6 +122,8 @@ func _drop() -> void:
 func _follow(at: Vector2, sliding: bool) -> void:
 	var on_bar := at.y > -REACH * s and at.y < size.y + REACH * s
 	var tab := _tab_at(at.x) if on_bar else null
+	if sliding and tab != null and _on != null and absf(_center(_on) - at.x) - absf(_center(tab) - at.x) < STICK * s:
+		tab = _on
 	if tab != _on:
 		if sliding and tab != null and _on != null:
 			Sfx.tick()
@@ -133,6 +143,11 @@ func _follow(at: Vector2, sliding: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	if _held and SheetMotion.any_up():
+		# Something opened by itself: the bar is covered and lets go.
+		_held = false
+		_light(null)
+		_fade(0.0)
 	if UiTheme.reduce_motion():
 		_x = _to
 		_speed = 0.0

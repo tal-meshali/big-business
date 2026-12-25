@@ -29,7 +29,8 @@ void fragment() {
 
 	// Near the rim the glass is thick and pulls the picture outwards.
 	float edge = smoothstep(-r * 0.3, 0.0, d);
-	vec2 from = p * mix(0.93, 1.1, edge * edge);
+	// It grows with the fade, or the tab would show twice while it goes.
+	vec2 from = p * mix(1.0, mix(0.93, 1.1, edge * edge), shown);
 	float spread = 11.0 * blur + edge * 3.0;
 	// Softer copies of the screen fill the gaps between the samples.
 	float lod = log2(1.0 + spread * 0.45);

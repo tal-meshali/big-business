@@ -144,6 +144,11 @@ static func close(root: Control, done := Callable()) -> void:
 		m._arrive()
 
 
+## True while a sheet is up, or on its way up.
+static func any_up() -> bool:
+	return _open.any(func(m: SheetMotion) -> bool: return not m._closing)
+
+
 static func is_closing(root: Control) -> bool:
 	var m := of(root)
 	return m != null and m._closing

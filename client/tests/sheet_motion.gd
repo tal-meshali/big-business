@@ -445,6 +445,27 @@ func _dock() -> void:
 	_button(end, false)
 	_check(opened == [tabs[-1].caption], "lifting opens the tab under the finger, got %s" % [opened])
 	opened.clear()
+	# A finger resting between two tabs trembles; the tab must not.
+	var middle: Vector2 = (first + tabs[1].get_global_rect().get_center()) / 2.0
+	await _drag(first, middle, 0.2, true, false)
+	var held: IconTile = dock._on
+	var turns := 0
+	for i in 10:
+		_move(middle, middle + Vector2(3.0 if i % 2 == 0 else -3.0, 0))
+		await process_frame
+		if dock._on != held:
+			held = dock._on
+			turns += 1
+	_check(turns <= 1, "a trembling finger keeps its tab, got %d turns" % turns)
+	_button(first - Vector2(0, 300), false)
+	_check(opened.is_empty(), "lifting off the bar without a movement opens nothing, got %s" % [opened])
+	await _drag(first, first, 0.05, true, false)
+	SheetMotion.open(_lobby._more_sheet)
+	await _wait(0.1)
+	_button(first, false)
+	_check(opened.is_empty(), "a sheet that opened by itself takes the touch, got %s" % [opened])
+	_lobby._more_sheet.visible = false
+	await _wait(0.1)
 	await _drag(first, first - Vector2(0, 300))
 	_check(opened.is_empty(), "lifting off the bar opens nothing")
 	await _drag(first, first, 0.05, false)

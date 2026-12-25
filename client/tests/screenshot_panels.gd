@@ -6,7 +6,7 @@ extends SceneTree
 ## Output: quests.png, quests_looks.png, shop.png, clubs_start.png, clubs_member.png,
 ## friends.png, friend_menu.png, designer.png, designer_editor.png,
 ## stats.png, season.png, season_full.png, join*.png, more.png, feedback*.png, room.png,
-## waiting.png, notice.png, emotes.png, reconnect.png, seat_menu.png,
+## waiting.png, notice.png, emotes.png, reconnect.png, reconnect_lost.png, seat_menu.png,
 ## long_names.png, seat_menu_long.png, friends_long.png, friend_menu_long.png, notch.png.
 ## After the folder: a locale ("en" is the default; the layout stays left
 ## to right in every locale), then the screen's height in px (1560 by
@@ -236,8 +236,10 @@ func _run() -> void:
 	table._toggle_emote_bar()
 	await _shot(out_dir, "emotes")
 	table._toggle_emote_bar()
-	table._on_reconnecting(2)
+	table._show_reconnect("Connection lost. Reconnecting", false)
 	await _shot(out_dir, "reconnect")
+	table._show_reconnect("Couldn't get back into the game.", true)
+	await _shot(out_dir, "reconnect_lost")
 	table._reconnect_overlay.visible = false
 	table._on_seat_pressed(2, Vector2(700, 260))
 	await _shot(out_dir, "seat_menu")

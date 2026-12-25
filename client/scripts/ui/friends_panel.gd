@@ -12,8 +12,8 @@ signal gifts_collected
 ## Joined a friend's game as a watcher; the table opens with the first view.
 signal watch_started
 
-const ONLINE := UiTheme.MINT
-const OFFLINE := Color("#A79FCF")
+const ONLINE := UiTheme.GREEN_INK
+const OFFLINE := UiTheme.INK_SOFT
 ## Minimum touch target on a phone.
 const TOUCH := 48
 ## Nakama friend states.
@@ -195,8 +195,9 @@ func _friend_row(f: Dictionary) -> HBoxContainer:
 	var state := int(f.get("state", STATE_FRIENDS))
 
 	var dot := Label.new()
-	dot.text = "●"
-	dot.add_theme_font_size_override("font_size", UiTheme.dp(11))
+	# Full or hollow, so it does not hang on the colour alone.
+	dot.text = "●" if bool(f.get("online", false)) else "○"
+	dot.add_theme_font_size_override("font_size", UiTheme.dp(18))
 	dot.add_theme_color_override("font_color", ONLINE if bool(f.get("online", false)) else OFFLINE)
 	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(dot)

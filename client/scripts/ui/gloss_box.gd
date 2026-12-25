@@ -122,7 +122,7 @@ func _draw(ci: RID, rect: Rect2) -> void:
 	_layers[3].draw(ci, body)
 	_shade(ci, body.grow(-1.0))
 	if glass:
-		reflect(ci, body.grow(-1.0), maxf(2.0, radius - border - 1.0), 0.2, down)
+		reflect(ci, body.grow(-1.0), maxf(2.0, radius - border - 1.0), 0.15, down)
 
 
 ## The rounded shade: lighter at the top, a little darker at the foot.

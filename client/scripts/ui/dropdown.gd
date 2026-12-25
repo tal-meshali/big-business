@@ -4,9 +4,6 @@ extends Button
 ## buttons, with an arrow on a cream disc. A tap presses it in and the list
 ## comes out of it: rows on a cream panel, the picked one a gold key. A tap
 ## on a row picks it; a tap elsewhere, or Android's back, closes the list.
-##
-## On an iPhone (iOS 17.4 and later) the key opens Apple's own menu instead,
-## in the system's look (ios/photo_picker/src/pick_menu.mm).
 
 signal item_selected(index: int)
 
@@ -14,6 +11,9 @@ signal item_selected(index: int)
 const ROWS := 5.5
 const OPEN := 0.16
 const CLOSE := 0.1
+## After a pick the screen takes no taps for this long: the second tap of a
+## double tap would press what the list covered, "Start club" among them.
+const PICK_GUARD := 0.3
 
 var options: Array[String] = []
 var selected := -1
@@ -24,12 +24,7 @@ var _scroll: ScrollContainer
 var _turn := 0.0
 var _tween: Tween
 var _panel_tween: Tween
-## After a pick the screen takes no taps for this long: the second tap of a
-## double tap would press what the list covered, "Start club" among them.
-const PICK_GUARD := 0.3
 var _picked := false
-## Apple's menu is open.
-var _native := false
 
 
 func _init(words: Array[String] = []) -> void:
@@ -70,7 +65,7 @@ func select(index: int) -> void:
 
 
 func is_open() -> bool:
-	return _layer != null or _native
+	return _layer != null
 
 
 func close_list() -> void:
@@ -113,8 +108,6 @@ func _open() -> void:
 	_drop_list()
 	_flip(1.0)
 	SheetMotion.over = self
-	if _open_native():
-		return
 	# WHY a layer of its own: the sheet's list would cut it off.
 	_layer = CanvasLayer.new()
 	_layer.layer = 60
@@ -196,41 +189,6 @@ func _hold_focus(rows: Control) -> void:
 		row.focus_neighbor_right = ^"."
 
 
-## False where there is no system menu to open from here.
-func _open_native() -> bool:
-	if not Engine.has_singleton("BBBottomControls"):
-		return false
-	var bridge := Engine.get_singleton("BBBottomControls")
-	if not bridge.has_method("show_menu"):
-		return false
-	var screen := get_viewport_rect().size
-	var key := _settled()
-	_native = bridge.call("show_menu", Rect2(key.position / screen, key.size / screen), PackedStringArray(options), selected)
-	set_process(_native)
-	return _native
-
-
-## The menu answers once: a pick, or -2 when it closed without one.
-func _process(_delta: float) -> void:
-	if not _native:
-		set_process(false)
-		return
-	var answer: int = Engine.get_singleton("BBBottomControls").call("take_menu")
-	if answer == -1:
-		return
-	_native = false
-	if answer >= 0 and answer < options.size() and answer != selected:
-		select(answer)
-		item_selected.emit(answer)
-	close_list()
-
-
-func _drop_native() -> void:
-	if _native:
-		_native = false
-		Engine.get_singleton("BBBottomControls").call("close_menu")
-
-
 func _row(index: int) -> Button:
 	var b := Button.new()
 	b.text = options[index]
@@ -260,7 +218,6 @@ func _close() -> void:
 	_flip(0.0)
 	if SheetMotion.over == self:
 		SheetMotion.over = null
-	_drop_native()
 	if _layer == null:
 		return
 	var layer := _layer
@@ -288,7 +245,6 @@ func _close() -> void:
 
 
 func _drop_list() -> void:
-	_drop_native()
 	if SheetMotion.over == self:
 		SheetMotion.over = null
 	if _layer != null:

@@ -5,6 +5,7 @@ These are recorded games and positions from the server's rules engine (`server/s
 Do not edit these files by hand. `server/src/engine/golden.ts` writes them.
 
 - **Check:** `npm test` in `server/` records everything again in memory and fails if a file here differs. It names the game and the first field that changed. CI runs it on every push, so a rule or bot change cannot merge with stale recordings.
+- **The app's copy:** `client/tests/golden.gd` replays every file here through the GDScript engine in `client/scripts/game/engine` and fails on the first difference in each recording. CI runs it on every push, so a rule change has to land in `server/src/engine` and in the GDScript engine together.
 - **Re-record** after an intended rule or bot change: run `cd server && npm run golden`, then commit this folder together with the change. Each game that now plays differently fails on its own, so the test output lists them all.
 - Files are compared byte for byte, with keys sorted. They must keep LF line endings (`.gitattributes` makes sure of that).
 
@@ -42,6 +43,7 @@ Do not edit these files by hand. `server/src/engine/golden.ts` writes them.
   - `view`: the active seat's whole view before the move.
   - `state`: the full state after the move.
   - `spectator`: a spectator's view after the move.
+  - `seatViews`: every seat's view after the move (a waiting seat sees its own hand and no draw cost).
 
   An odd interval means checkpoints land on take and play steps alike. The last step's `state` is the final state.
 - `endViews` holds every seat's view once the game has ended, then a spectator's.
@@ -68,10 +70,10 @@ Random dividend-day positions. Each case gives `seats` (portfolio, bronze, gold)
 The first 3 take-step and 3 play-step checkpoints of each game, in these variants:
 
 - `as_played`: the position as it happened.
-- `stalled`: the turn number pushed 40 turns later, which triggers the bot's stall guard (it never fires in natural games). A stalled bot draws when it takes, and keeps the Market from growing when it plays.
-- `crowded` (take steps only): shares moved from the top of the Supply onto the Market (share `k` of the Market gets `k mod 3` coins) until there are 7, or one share is left in the Supply. This covers draw costs above 3.
+- `stall_edge` and `stalled`: the turn number set so the Market takes so far (`turn - 1 - draws`) equal the bot's stall bound (`3 * draws + 15`, not stalled), or one more (stalled). The guard never fires in natural games. A stalled bot draws when it takes, and keeps the Market from growing when it plays.
+- `crowded`: shares moved from the top of the Supply onto the Market (share `k` of the Market gets `k mod 3` coins) until there are 4, 5, 6 or 7 (cycling through the crowded cases in file order), or one share is left in the Supply. This covers draw costs above 3, and the timeout move keeping lone shares when the Market holds 4 or more.
 
-Each case gives `state`, the active seat's `legal` and `drawCost`, `rngSeed`, the bot's pick `bot`, and `botDraws`. The bot decides from `playerView(state, state.active)`, using its own stream, `makeRng(rngSeed)`.
+Each case gives `state`, the active seat's `legal` and `drawCost`, `rngSeed`, the bot's pick `bot`, `botDraws`, and `auto`, what `autoAction(state, 0)` picks. The bot decides from `playerView(state, state.active)`, using its own stream, `makeRng(rngSeed)`.
 
 ## Bot randomness
 

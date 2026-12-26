@@ -1,3 +1,5 @@
+// Mirrored for offline play in client/scripts/game/engine/rules_rng.gd: a rule change
+// goes into both, and client/tests/golden.gd checks they still agree.
 /**
  * Small deterministic PRNG (mulberry32). The server keeps the seed private;
  * clients never see it. Deterministic so a match can be replayed from

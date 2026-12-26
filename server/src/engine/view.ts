@@ -1,3 +1,5 @@
+// Mirrored for offline play in client/scripts/game/engine/rules_view.gd: a rule change
+// goes into both, and client/tests/golden.gd checks they still agree.
 /**
  * Per-seat views (rules-spec section 10): what one client may see. The match
  * handler sends these, and the heuristic bot decides from one, so hidden

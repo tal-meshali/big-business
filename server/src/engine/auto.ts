@@ -1,3 +1,5 @@
+// Mirrored for offline play in client/scripts/game/engine/rules_auto.gd: a rule change
+// goes into both, and client/tests/golden.gd checks they still agree.
 /**
  * Simple auto-move policy (rules-spec section 8.1): plays for a human whose
  * step timer runs out and for the tutorial's bots. Real-game bots use the

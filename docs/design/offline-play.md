@@ -1,6 +1,6 @@
 # Offline play: plan
 
-Status: being built. Slice 1 (golden games) is in progress. Decision: D31 in `docs/decisions.md`.
+Status: being built. Slice 1 (golden games) is merged; slice 2 (the GDScript engine) is in progress. Decision: D31 in `docs/decisions.md`.
 
 Goal: a player with no connection (plane, subway, the home server down) can still play a full game against bots on their phone. A later step adds pass-and-play: several people sharing one phone.
 
@@ -28,12 +28,11 @@ A straight port, file for file, so a diff of a rule change reads side by side:
 
 | TypeScript | GDScript | Notes |
 |---|---|---|
-| `rng.ts` | `rng.gd` | mulberry32 with explicit 32-bit masking (`& 0xFFFFFFFF`) and an `imul` helper, since GDScript ints are 64-bit. Must return the same floats as JS for the same seed. |
-| `companies.ts`, `types.ts` | `companies.gd`, `rules_types.gd` | Constants and the shapes as Dictionaries/Arrays, using the same JSON field names as the server. |
-| `game.ts` | `rules.gd` | `create_game`, `apply_action`, `legal_actions`, `draw_cost`, dividends. Throws become a returned error string (`RulesError` -> `{error}`), since GDScript has no exceptions. |
-| `auto.ts` | `auto_move.gd` | Timeout move and the tutorial bot. |
-| `bot.ts` | `bot.gd` | Heuristic bot; takes an rng callable like the TS one. |
-| `view.ts` | `player_view.gd` | The per-seat view the table already understands. |
+| `rng.ts` | `rules_rng.gd` (`RulesRng`) | mulberry32 with explicit 32-bit masking and an `imul` helper, since GDScript ints are 64-bit. Returns the same floats as JS for the same seed. |
+| `companies.ts`, `game.ts` | `rules.gd` (`Rules`) | Constants, `create_game`, `apply_action`, `legal_actions`, `draw_cost`, dividends. States, cards and actions are Dictionaries with the server's JSON keys. A RulesError becomes a returned `{"error": message}`, since GDScript has no exceptions. |
+| `view.ts` | `rules_view.gd` (`RulesView`) | The per-seat view the table already understands. |
+| `auto.ts` | `rules_auto.gd` (`RulesAuto`) | Timeout move and the tutorial bot. |
+| `bot.ts` | `rules_bot.gd` (`RulesBot`) | Heuristic bot; takes an rng Callable like the TS one. Float sums keep bot.ts's order. |
 
 Layering: these files live in `scripts/game` (bottom layer), so `tools/graph_check.py` keeps them free of UI references.
 
@@ -63,7 +62,7 @@ Same local host with 2 to 7 human seats (bots optional to fill). Before each hum
 
 The risk of option A is drift: a rule change made in TypeScript and forgotten in GDScript. The guard is a set of recorded games both engines must replay identically, checked in CI on every push.
 
-1. **Recorder** (`server/src/engine/golden.ts`, `npm run golden` writes the files): plays 19 full games from fixed seeds, covering every seat count from 3 to 7, the heuristic bot, the tutorial bot, tie-broken auto moves, humans who time out (and so turn into bots), and a running clock. The bot rng is its own seeded stream. For every step it stores the legal moves, the draw cost, the heuristic bot's pick, the timeout pick, the move applied and its events. Every 8th step and the last one also carry the whole view and state. A separate file holds 150 random dividend-day positions with their results, because full games rarely reach shared ranks or deep shortfalls. Format: `shared/golden/README.md`.
+1. **Recorder** (`server/src/engine/golden.ts`, `npm run golden` writes the files): plays 19 full games from fixed seeds, covering every seat count from 3 to 7, the heuristic bot, the tutorial bot, tie-broken auto moves, humans who time out (and so turn into bots), and a running clock. The bot rng is its own seeded stream. For every step it stores the legal moves, the draw cost, the heuristic bot's pick, the timeout pick, the move applied and its events. Every 7th step and the last one also carry the whole view and state. A separate file holds 150 random dividend-day positions with their results, because full games rarely reach shared ranks or deep shortfalls. Format: `shared/golden/README.md`.
 2. **TypeScript check** (part of `npm test`, so CI runs it on every push): re-records everything in memory and fails if a committed file differs, naming the first differing field. That one check proves the engine still plays the games as recorded, and that the recordings are current. A test also fails if the set stops covering token moves, barred sales, timeouts, deadlines, majority ties, shortfalls or shared ranks.
 3. **GDScript check** (`client/tests/golden.gd`, a new CI step next to the smoke test, in slice 2): replays the same files through the ported engine and compares every legal list, bot choice, event, checkpoint view and state. Any difference fails CI with the game, step and field.
 

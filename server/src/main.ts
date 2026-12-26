@@ -14,6 +14,7 @@ import { MATCH_MODULE } from './match/protocol';
 import { beforeAddFriends, beforeDeleteStorageObjects, beforeWriteStorageObjects } from './match/reports';
 import {
   guardedAnalyticsReport,
+  guardedBuySkin,
   guardedGetRemoteConfig,
   guardedGrantUnlock,
   guardedRegisterPushToken,
@@ -86,6 +87,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('account_links', guardedAccountLinks);
   initializer.registerRpc('set_name', guardedSetName);
   initializer.registerRpc('store_catalog', guardedStoreCatalog);
+  initializer.registerRpc('buy_skin', guardedBuySkin);
   initializer.registerRpc('sync_purchases', guardedSyncPurchases);
   initializer.registerRpc('get_remote_config', guardedGetRemoteConfig);
   initializer.registerRpc('register_push_token', guardedRegisterPushToken);

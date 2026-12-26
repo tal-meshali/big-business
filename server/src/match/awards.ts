@@ -34,7 +34,7 @@ function gameRates(nk: nkruntime.Nakama, logger: nkruntime.Logger): Rates {
 
 /** What a seat a bot finished is paid: the bot earned that capital, not the player. */
 /** Versioned tries at the profile write before the last, unconditional one. */
-const GUARDED_SAVES = 2;
+const GUARDED_SAVES = 8;
 
 interface Settled {
   progress: Progress;
@@ -212,7 +212,17 @@ function trackGame(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: strin
 /** Records a forfeit on the player's profile. Best effort, like awardProgress. */
 export function awardForfeit(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string): void {
   try {
-    saveProfile(nk, userId, applyForfeit(loadProfile(nk, userId).progress));
+    // WHY versioned: the row also holds coins, which may have been bought
+    // with money a moment ago; a blind write could erase them.
+    for (let attempt = 0; ; attempt++) {
+      const row = loadProfile(nk, userId);
+      try {
+        saveProfile(nk, userId, applyForfeit(row.progress), row.version);
+        break;
+      } catch (e) {
+        if (attempt >= GUARDED_SAVES) throw e;
+      }
+    }
   } catch (e) {
     logger.warn('forfeit record failed for %s: %s', userId, String(e));
   }

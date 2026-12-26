@@ -256,6 +256,9 @@ func _settle(seconds: float) -> void:
 	copy.highlight = false
 	copy.visible = false
 	var swap := func() -> void:
+		# A render in this very frame may have replaced the copy already.
+		if copy.is_queued_for_deletion():
+			return
 		copy.visible = true
 		cv.visible = false
 	if seconds <= 0.0:

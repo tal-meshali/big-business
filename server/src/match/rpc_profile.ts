@@ -6,6 +6,8 @@ import { loadProfile, readProgress, saveProfile } from './profile';
 import { claimDaily, utcDate } from './progression';
 import { readOwned } from './purchases';
 import { profileExtras } from './rpc_quests';
+import { DESIGNER, FOUNDER, swagTier } from './store';
+import { publishSwag } from './swag';
 
 export const rpcGetProfile: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   void payload;
@@ -14,10 +16,19 @@ export const rpcGetProfile: nkruntime.RpcFunction = (ctx, logger, nk, payload) =
   // The lobby loads the profile on every visit, so this is the day-active signal.
   trackActive(nk, logger, userId, now);
   const stored = readProgress(nk, userId);
-  const owned = readOwned(nk, userId).owned;
+  const ownedRow = readOwned(nk, userId);
+  const owned = ownedRow.owned;
+  // WHY here too: accounts granted or bought before swag existed get their
+  // mark the next time they open the lobby, with no sync needed. Only for
+  // owners and for a timed unlock that may have lapsed (no sync removes
+  // that): any other loss is published by the sync or grant that removed
+  // it, so most players cost no extra account read.
+  const tier = swagTier(owned);
+  const timed = FOUNDER in ownedRow.expires || DESIGNER in ownedRow.expires;
+  const swag = tier || timed ? publishSwag(nk, logger, userId, owned) : tier;
   // A lapsed Plus (or a refund the webhook missed) shows the default skin.
   const p = { ...stored, equipped: dropUnavailable(stored.equipped, availableCosmetics(stored.trackXp, owned, now)) };
-  return JSON.stringify({ progress: p, dailyAvailable: p.lastDailyClaim !== utcDate(now), ...profileExtras(p, now, owned) });
+  return JSON.stringify({ progress: p, dailyAvailable: p.lastDailyClaim !== utcDate(now), swag, ...profileExtras(p, now, owned) });
 };
 
 /** RPC claim_daily: once per UTC day; streak grows on consecutive days. */

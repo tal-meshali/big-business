@@ -32,6 +32,12 @@ var tagline := "Independent investor":
 	set(v):
 		tagline = v
 		queue_redraw()
+## The player's swag (Swag.FOUNDER / Swag.DESIGNER, "" for none): the ring
+## and medal on the avatar, and the role on the footer.
+var swag := "":
+	set(v):
+		swag = Swag.normalize(v)
+		queue_redraw()
 var face_up := true
 ## Fill of the avatar disc (the local player's colour at the table).
 var avatar_color := SeatView.AVATARS[0]
@@ -203,7 +209,9 @@ func _draw() -> void:
 
 	var foot_y := size.y - (INSET + FOOT_H) * u
 	draw_line(Vector2(INSET * u, foot_y + 3 * u), Vector2(size.x - INSET * u, foot_y + 3 * u), Companies.INK, line)
-	_centered("Level %d investor" % level, Vector2(size.x / 2.0, foot_y + 12 * u), int(10 * u), Companies.INK, text, size.x - INSET * 2 * u)
+	# With swag the role takes the word "investor": "Level 5 Founder".
+	var foot := "Level %d %s" % [level, Swag.title(swag) if not swag.is_empty() else "investor"]
+	_centered(foot, Vector2(size.x / 2.0, foot_y + 12 * u), int(10 * u), Companies.INK, text, size.x - INSET * 2 * u)
 
 	if _sheen <= 1.0:
 		_draw_sheen(u)
@@ -218,14 +226,18 @@ func _draw_avatar(c: Vector2, r: float, u: float) -> void:
 		draw_colored_polygon(PackedVector2Array([c, c + Vector2.from_angle(a - w) * r, c + Vector2.from_angle(a + w) * r]), Color(UiTheme.GOLD, 0.55))
 	var disc := r * 0.62
 	draw_circle(c + Vector2(0, 2 * u), disc + 2.2 * u, Companies.INK, true, -1.0, true)
-	draw_circle(c, disc + 2.2 * u, Companies.INK, true, -1.0, true)
-	draw_circle(c, disc + 1.0 * u, Color.WHITE, true, -1.0, true)
-	draw_circle(c, disc - 1.2 * u, avatar_color, true, -1.0, true)
+	if swag.is_empty():
+		draw_circle(c, disc + 2.2 * u, Companies.INK, true, -1.0, true)
+		draw_circle(c, disc + 1.0 * u, Color.WHITE, true, -1.0, true)
+		draw_circle(c, disc - 1.2 * u, avatar_color, true, -1.0, true)
+	else:
+		Swag.draw_disc(self, c, disc + 2.2 * u, u, avatar_color, swag)
 	var initial := player_name.strip_edges().substr(0, 1).to_upper() if not player_name.strip_edges().is_empty() else "?"
 	var font := UiTheme.display_font()
 	var px := int(disc * 1.05)
 	var w := font.get_string_size(initial, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 	draw_string(font, c + Vector2(-w / 2.0, px * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.OUTLINE)
+	Swag.draw_medal(self, c, disc + 2.2 * u, u, swag)
 
 
 ## A slanted streak of light inside the card's border.

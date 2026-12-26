@@ -28,6 +28,7 @@ const SAVE_AFTER := 0.6
 ## Waits before a save that failed is sent again: the first, the second, every
 ## later one.
 const RETRY_AFTER := [2.0, 5.0, 15.0]
+const OPENING := "Opening your wardrobe…"
 const REFUSALS := {
 	"offline": "You are offline. Connect to change your avatar.",
 	"price changed": "The price has just changed. Look again.",
@@ -90,8 +91,14 @@ var _order: Dictionary = {}
 ## Failed saves in a row, and whether the next one waits for a connection.
 var _fails := 0
 var _held := false
-## What went wrong last, at the foot until the next tap ("": nothing).
+## A purchase whose end is not known; the next look at what is owned tells.
+var _unsure: Dictionary = {}
+## What went wrong last, at the foot until the next tap ("": nothing), and the
+## piece it is about ("": all of them).
 var _notice := ""
+var _notice_for := ""
+## Why the look is not saved yet. Gives way to anything else at the foot.
+var _save_note := ""
 
 
 func _ready() -> void:
@@ -326,7 +333,10 @@ func _own() -> void:
 	_trying = {}
 	_tint = {}
 	_order = {}
+	_unsure = {}
 	_notice = ""
+	_save_note = ""
+	_fails = 0
 	_forget_undo()
 	stage.look = _look
 
@@ -363,8 +373,7 @@ func _load() -> void:
 	_own()
 	_stale = true
 	_retry.visible = false
-	_notice = "Opening your wardrobe…" if _items.is_empty() else ""
-	_show_foot()
+	_tell(OPENING if _items.is_empty() else "")
 	_save()
 
 
@@ -402,62 +411,86 @@ func _send_look() -> void:
 	if who != _owner:
 		return
 	if not data.has("error"):
-		_saved = sending
-		if _fails > 0 or _held:
-			_tell("")
-		_fails = 0
+		_mark_saved(sending)
 		return
 	match data["error"]:
 		"locked piece":
-			# Back to what the server has, which leaves that piece out.
-			_look = _saved
-			_stale = true
+			# Back to what the server lets them wear, but for what was changed
+			# since this was sent.
+			var newer := {}
+			for key in _look:
+				if _look[key] != sending.get(key):
+					newer[key] = _look[key]
+			_look = Net.my_look()
+			_saved = _look
 			_tell(REFUSALS["locked piece"])
+			await _ask_state()
+			if who == _owner:
+				_look = _look.merged(newer, true)
+				stage.look = _worn()
+				_fill()
 		"offline":
 			_held = true
-			_tell("You are offline. This is saved when you are back.")
+			_save_note = "You are offline. This is saved when you are back."
 		_:
+			# It may have arrived all the same: whatever is on goes again.
+			_saved = {}
 			_save_timer.start(RETRY_AFTER[mini(_fails, RETRY_AFTER.size() - 1)])
 			_fails += 1
-			_tell("Your avatar is not saved yet. Trying again…")
+			_save_note = "Your avatar is not saved yet. Trying again…"
+	_show_foot()
+
+
+func _mark_saved(what: Dictionary) -> void:
+	_saved = what
+	_fails = 0
+	_save_note = ""
+	_show_foot()
 
 
 func _send_order() -> void:
 	var who := _owner
-	var order := _order
-	var it: Dictionary = order["it"]
+	var it: Dictionary = _order["it"]
 	var data := await AvatarApi.buy(it["id"], int(it["price"]))
-	var why := ""
-	if who == _owner and data.has("error"):
-		why = REFUSALS.get(data["error"], "")
-		if data["error"] != "offline":
-			# WHY the state: an answer lost on the way back says nothing about
-			# the coins. What is owned now does.
-			data = await AvatarApi.state()
-			if not data.has("error"):
-				var bought: bool = data.get("items", []).any(func(x: Dictionary) -> bool: return x["id"] == it["id"] and bool(x.get("owned", false)))
-				why = "" if bought else (why if why != "" else "That did not go through. Nothing was paid.")
-			else:
-				_retry.visible = true
-				if why == "":
-					why = "The answer did not come through. If the coins were taken, %s is yours." % it["name"]
 	if who != _owner:
 		return
-	_order = {}
-	if data.has("error"):
-		_tell(why)
+	if not data.has("error"):
+		_put_on(_order)
+		_order = {}
+		apply(data)
 		return
-	if why == "":
+	if data["error"] == "offline":
+		_order = {}
+		_tell(REFUSALS["offline"], it["id"])
+		return
+	# WHY the state: an answer lost on the way back says nothing about the
+	# coins. What is owned now does.
+	_unsure = _order.merged({"why": REFUSALS.get(data["error"], "")})
+	await _ask_state()
+	if who == _owner:
+		_order = {}
+		_show_foot()
+
+
+## `_unsure` against what the server says is owned.
+func _settle(items: Array) -> void:
+	var order := _unsure
+	var id: String = order["it"]["id"]
+	_unsure = {}
+	_order = {}
+	if items.any(func(x: Dictionary) -> bool: return x["id"] == id and bool(x.get("owned", false))):
 		_put_on(order)
-	apply(data)
-	_tell(why)
+		_tell("")
+	else:
+		_tell(order["why"] if order["why"] != "" else "That did not go through. Nothing was paid.", id)
 
 
 ## The piece just bought, unless something else was put there meanwhile.
 func _put_on(order: Dictionary) -> void:
 	var it: Dictionary = order["it"]
 	if _look[it["slot"]] == order["was"]:
-		_look = _look.merged(order["tint"], true).merged({it["slot"]: it["id"]}, true)
+		var tint: Dictionary = _tint if _trying.get("id", "") == it["id"] else order["tint"]
+		_look = _look.merged(tint, true).merged({it["slot"]: it["id"]}, true)
 	if _trying.get("id", "") == it["id"]:
 		_trying = {}
 		_tint = {}
@@ -476,14 +509,23 @@ func _ask_state() -> void:
 		return
 	if data.has("error"):
 		_retry.visible = true
-		_tell(REFUSALS.get(data["error"], "The wardrobe did not open. Try again in a moment."))
+		if not _unsure.is_empty():
+			var why: String = _unsure["why"]
+			_tell(why if why != "" else "The answer did not come through. If the coins were taken, %s is yours." % _unsure["it"]["name"])
+		elif _notice in ["", OPENING]:
+			_tell(REFUSALS.get(data["error"], "The wardrobe did not open. Try again in a moment."))
+		_show_foot()
 		return
 	# What was changed while waiting stays on.
 	if _look == _saved:
 		_look = Net.my_look()
 	_saved = Net.my_look()
-	if _items.is_empty():
+	if _look == _saved:
+		_mark_saved(_saved)
+	if _notice == OPENING:
 		_notice = ""
+	if not _unsure.is_empty():
+		_settle(data.get("items", []))
 	apply(data)
 
 
@@ -661,7 +703,11 @@ func _show_foot() -> void:
 	_close_button.text = "Done" if _trying.is_empty() else "Close"
 	_action.visible = false
 	if _trying.is_empty():
-		_say(_notice)
+		var about := String(_piece(_notice_for).get("name", ""))
+		if _notice.is_empty():
+			_say(_save_note)
+		else:
+			_say(_notice if about.is_empty() else "%s: %s" % [about, _notice])
 		return
 	var title := String(_trying["name"])
 	var need := int(_trying.get("level", 0))
@@ -681,12 +727,14 @@ func _show_foot() -> void:
 		line = "%s costs %d coins. You need %d more." % [title, price, price - Net.coins]
 	else:
 		line = "%s costs %d coins. You need %d more, and every game pays some." % [title, price, price - Net.coins]
-	_say(_notice if not _notice.is_empty() else line)
+	_say(_notice if not _notice.is_empty() and _notice_for in ["", _trying["id"]] else line)
 
 
-## Says what happened, at the foot until the next tap.
-func _tell(what: String) -> void:
+## Says what happened, at the foot until the next tap; `about` is the piece it
+## belongs to, so it never stands under another.
+func _tell(what: String, about := "") -> void:
 	_notice = what
+	_notice_for = about
 	_show_foot()
 
 

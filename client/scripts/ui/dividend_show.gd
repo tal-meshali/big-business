@@ -83,6 +83,8 @@ var _room: Control
 ## The company's screen, cut off at the agenda it comes down from.
 var _wall: Control
 var _stage: Control
+## The layer the players are being drawn on: the stage, or the agenda.
+var g: Control
 var _word: Control
 var _doors: Control
 var _card: Control
@@ -524,7 +526,8 @@ func _draw_stage() -> void:
 		return
 	var shot := _shots[_shot]
 	var t := _pose_time()
-	_stage.draw_set_transform_matrix(_base)
+	g = _stage
+	g.draw_set_transform_matrix(_base)
 	match String(shot["kind"]):
 		"intro":
 			_draw_intro(t)
@@ -580,7 +583,6 @@ func _draw_item(shot: Dictionary, t: float) -> void:
 	var side: Array = shot["side"]
 	var n := side.size()
 	var who: int = shot["winner"]
-	var most: int = shot["most"]
 	if since >= 0.0 and who >= 0 and not still:
 		_draw_burst(since)
 	var foot := _head_foot()
@@ -620,11 +622,20 @@ func _draw_item(shot: Dictionary, t: float) -> void:
 	# On top of the next row's heads.
 	for i in n:
 		_name_tag(side[i]["seat"], _side_spot(i, n), size.x * 0.26)
+	_draw_line(shot, t)
+
+
+## The line at the foot of an item, with the coins on their way.
+func _draw_line(shot: Dictionary, t: float) -> void:
+	var since := t - float(shot["hit"])
+	var n: int = shot["side"].size()
+	var most: int = shot["most"]
+	var who: int = shot["winner"]
 	var show := clampf((t - VOTE_AT) / 0.2, 0.0, 1.0)
 	if since < 0.0:
 		_draw_plate("Who holds the most shares?", show)
 		return
-	match kind:
+	match String(shot["kind"]):
 		"passed":
 			_draw_coins(shot, since)
 		"tied":
@@ -742,17 +753,17 @@ func _side_h(n: int) -> float:
 	return minf(size.x * 0.33, size.y * [0.185, 0.185, 0.15, 0.106, 0.076][mini(rows, 4)])
 
 
+## A player's name on a plate of their colour; your own is gold.
 func _name_tag(seat: int, spot: Vector2, room: float) -> void:
 	var font := UiTheme.ui_font()
-	var px := _px(UiTheme.TYPE_LABEL)
-	var fit := _fit_text(font, _name(seat), px, room - 12.0 * s)
-	px = fit[1]
+	var fit := _fit_text(font, _name(seat), _px(UiTheme.TYPE_HEADING), room - 14.0 * s)
+	var px: int = fit[1]
 	var w: float = fit[2]
-	var pill := Rect2(spot.x - w / 2.0 - 6.0 * s, spot.y - 1.0 * s, w + 12.0 * s, px * 1.4)
+	var pill := Rect2(spot.x - w / 2.0 - 7.0 * s, spot.y - 3.0 * s, w + 14.0 * s, px * 1.35)
 	# Inside the screen's edge, whatever the name's length.
 	pill.position.x = clampf(pill.position.x, 4.0 * s, size.x - 4.0 * s - pill.size.x)
-	_stage.draw_style_box(_box(UiTheme.PLATE_ON if seat == _my_seat else UiTheme.CREAM, 5.0, 1.2), pill)
-	_stage.draw_string(font, Vector2(pill.position.x + 6.0 * s, pill.get_center().y + px * 0.35), fit[0], HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.OUTLINE)
+	g.draw_style_box(_box(UiTheme.GOLD if seat == _my_seat else _suit_color(seat).lightened(0.35), 6.0, 2.0), pill)
+	g.draw_string(font, Vector2(pill.position.x + 7.0 * s, pill.get_center().y + px * 0.35), fit[0], HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.OUTLINE)
 
 
 ## The long table, seen from its free end.
@@ -1010,13 +1021,32 @@ func _draw_finale(shot: Dictionary, t: float) -> void:
 		var x := (i - (n - 1) / 2.0) * minf(big * 0.75, size.x * 0.84 / n)
 		var hop := absf(sin(t * 6.5 + i)) * 8.0 * s
 		var foot := Vector2(size.x / 2.0 + x, desk + big * 0.08)
-		_draw_chair(foot, big, true)
+		_draw_seat(foot, big, t)
 		_person(foot - Vector2(0, hop), big, winners[i], Mood.HAPPY, t * 1.6 + i, {"seated": false})
 		var land := clampf((t - 0.45) / 0.25, 0.0, 1.0)
 		if land > 0.0:
 			# It lands with a small dip.
 			var dip := sin(clampf((t - 0.7) / 0.16, 0.0, 1.0) * PI) * big * 0.035
 			_crown(foot - Vector2(0, hop - dip + big * 0.9 + (1.0 - land * land) * size.y * 0.07), big * 0.27)
+	_draw_desk(desk, n, t)
+	if n > 1:
+		for i in n:
+			var apart := minf(big * 0.75, size.x * 0.84 / n)
+			_name_tag(winners[i], Vector2(size.x / 2.0 + (i - (n - 1) / 2.0) * apart, desk + 2.0 * s), apart)
+	_draw_plate("%d capital each" % int(shot["score"]) if n > 1 else "%d capital" % int(shot["score"]), clampf((t - 0.4) / 0.25, 0.0, 1.0))
+
+
+## What the winner sits in.
+func _draw_seat(foot: Vector2, h: float, _t: float) -> void:
+	_draw_chair(foot, h, true)
+
+
+func _title(n: int) -> String:
+	return "CHAIR OF THE BOARD" if n == 1 else "CHAIRS OF THE BOARD"
+
+
+## The desk in front of `n` winners, with its top at `desk`.
+func _draw_desk(desk: float, n: int, _t: float) -> void:
 	# The desk, with what they made stacked on both ends.
 	var top := Rect2(size.x * 0.05, desk, size.x * 0.9, 26.0 * s)
 	_stage.draw_style_box(_box(WOOD_DARK, 4.0, 2.5), Rect2(size.x * 0.09, desk + 10.0 * s, size.x * 0.82, size.y))
@@ -1027,17 +1057,16 @@ func _draw_finale(shot: Dictionary, t: float) -> void:
 			var x: float = size.x * 0.5 + side * (size.x * 0.4 - i * 25.0 * s)
 			for k in stacks[i]:
 				_flat_coin(Vector2(x, desk + 9.0 * s - k * 5.0 * s), 12.0 * s, true)
-	if n > 1:
-		for i in n:
-			var apart := minf(big * 0.75, size.x * 0.84 / n)
-			_name_tag(winners[i], Vector2(size.x / 2.0 + (i - (n - 1) / 2.0) * apart, desk + 2.0 * s), apart)
+	_draw_plaque(desk, _title(n))
+
+
+func _draw_plaque(desk: float, title: String) -> void:
 	var font := UiTheme.display_font()
-	var fit := _fit_text(font, "CHAIR OF THE BOARD" if n == 1 else "CHAIRS OF THE BOARD", _px(17), size.x * 0.66)
+	var fit := _fit_text(font, title, _px(17), size.x * 0.66)
 	var w := float(fit[2]) + 28.0 * s
 	var sign_box := Rect2((size.x - w) / 2.0, desk + 34.0 * s, w, 34.0 * s)
 	_stage.draw_style_box(_box(UiTheme.GOLD, 6.0, 2.0), sign_box)
 	_stage.draw_string(font, Vector2(sign_box.position.x + 14.0 * s, sign_box.get_center().y + int(fit[1]) * 0.36), fit[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fit[1], UiTheme.OUTLINE)
-	_draw_plate("%d capital each" % int(shot["score"]) if n > 1 else "%d capital" % int(shot["score"]), clampf((t - 0.4) / 0.25, 0.0, 1.0))
 
 
 func _crown(at: Vector2, w: float) -> void:
@@ -1092,45 +1121,32 @@ func _draw_chair(foot: Vector2, h: float, tall := false) -> void:
 	var high := 1.02 if tall else 0.8
 	var wide := 0.62 if tall else 0.6
 	var back := Rect2(foot.x - h * wide / 2.0, foot.y - h * high, h * wide, h * (high + 0.02))
-	_stage.draw_style_box(_box(UiTheme.GOLD if tall else LEATHER.darkened(0.25), h * 0.14 / s, 2.0), back)
-	_stage.draw_style_box(_box(LEATHER, h * 0.1 / s, 1.2), back.grow_individual(-h * 0.055, -h * 0.055, -h * 0.055, -h * 0.03))
+	g.draw_style_box(_box(UiTheme.GOLD if tall else LEATHER.darkened(0.25), h * 0.14 / s, 2.0), back)
+	g.draw_style_box(_box(LEATHER, h * 0.1 / s, 1.2), back.grow_individual(-h * 0.055, -h * 0.055, -h * 0.055, -h * 0.03))
 
 
-## A player in a suit of their colour from the table, with their initial on
-## it: base at `foot`, `h` px high. `opts`: "votes" is how many shares of
+## A player as an animal in a suit of their colour from the table: base at `foot`, `h` px high. `opts`: "votes" is how many shares of
 ## "company" to hold up, how far "up", "lit" for the most, on which "side"; "grip" is a hand held somewhere
 ## (in parts of `h`); "tall" for the head's chair, "seated" false for none.
 func _person(foot: Vector2, h: float, seat: int, mood: Mood, t: float, opts := {}) -> void:
 	if opts.get("seated", true):
 		_draw_chair(foot, h, opts.get("tall", false))
 	_k = h
-	_stage.draw_set_transform_matrix(_base * Transform2D(0.0, foot))
+	g.draw_set_transform_matrix(_base * Transform2D(0.0, foot))
 	var ink := UiTheme.OUTLINE
 	var line := maxf(0.02, 1.6 * s / h)
-	var tint: Color = _colors.get(seat, SeatView.AVATARS[0])
+	var tint := _suit_color(seat)
 	var font := UiTheme.display_font()
 	var shape := _shape()
-	_stage.draw_mesh(_suit_body, null, Transform2D(0.0, Vector2(h, h), 0.0, Vector2.ZERO), tint)
+	g.draw_mesh(_suit_body, null, Transform2D(0.0, Vector2(h, h), 0.0, Vector2.ZERO), tint)
 	# Shirt, lapels and tie.
 	_part("shirt", [Vector2(-0.105, -0.51), Vector2(0.105, -0.51), Vector2(0, -0.29)], Color.WHITE)
 	_part("tie", [Vector2(-0.03, -0.5), Vector2(0.03, -0.5), Vector2(0.036, -0.38), Vector2(0, -0.31), Vector2(-0.036, -0.38)], UiTheme.BADGE)
 	for x in [-1.0, 1.0]:
 		_seg(Vector2(x * 0.115, -0.5), Vector2(0, -0.28), ink, line)
 	_line(shape, ink, line)
-	# The gavel is in front of the head's; the plate on the table names them.
-	if not opts.has("grip"):
-		var badge := Vector2(0, -0.155)
-		var bpx := maxi(_px(UiTheme.TYPE_CAPTION), int(h * 0.13))
-		var round_r := maxf(0.12, bpx * 0.8 / h)
-		_dot(badge, round_r, ink)
-		_dot(badge, round_r - 0.02, UiTheme.GOLD if seat == _my_seat else Companies.CARD_FACE)
-		var initial := _name(seat).substr(0, 1).to_upper()
-		_stage.draw_string(font, badge * h + Vector2(-_text_w(font, initial, bpx) / 2.0, bpx * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, bpx, ink)
 	_draw_arms(mood, t, line, tint, opts)
-	_dot(Vector2(0, -0.7), 0.2 + line * 0.6, ink)
-	_dot(Vector2(0, -0.7), 0.2 - line * 0.4, Companies.CARD_FACE)
-	_draw_face(mood, t, line)
-	_draw_look(seat, line)
+	_draw_head(seat, mood, t, line)
 	var votes: int = opts.get("votes", 0)
 	var up: float = opts.get("up", 0.0)
 	if votes > 0 and up > 0.0:
@@ -1138,15 +1154,15 @@ func _person(foot: Vector2, h: float, seat: int, mood: Mood, t: float, opts := {
 		var hand := _vote_hand(opts)
 		var at := (hand + Vector2(0, -0.22)) * h
 		var card := Rect2(at - Vector2(0.14, 0.2) * h, Vector2(0.28, 0.4) * h)
-		_stage.draw_style_box(_box(UiTheme.GOLD if opts.get("lit", false) else Companies.CARD_FACE, 0.045 * h / s, 1.8), card)
+		g.draw_style_box(_box(UiTheme.GOLD if opts.get("lit", false) else Companies.CARD_FACE, 0.045 * h / s, 1.8), card)
 		var edge := maxf(2.0, 1.8 * s)
-		_stage.draw_rect(Rect2(card.position + Vector2(edge, edge + 0.02 * h), Vector2(card.size.x - edge * 2.0, 0.07 * h)), Companies.color_of(opts["company"]))
+		g.draw_rect(Rect2(card.position + Vector2(edge, edge + 0.02 * h), Vector2(card.size.x - edge * 2.0, 0.07 * h)), Companies.color_of(opts["company"]))
 		var vpx := maxi(_px(UiTheme.TYPE_CAPTION), int(h * 0.2))
 		var text := str(votes)
-		_stage.draw_string(font, Vector2(at.x - _text_w(font, text, vpx) / 2.0, at.y + 0.025 * h + vpx * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, vpx, ink)
+		g.draw_string(font, Vector2(at.x - _text_w(font, text, vpx) / 2.0, at.y + 0.025 * h + vpx * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, vpx, ink)
 		_dot(hand, 0.058 + line * 0.7, ink)
 		_dot(hand, 0.058, Color.WHITE)
-	_stage.draw_set_transform_matrix(_base)
+	g.draw_set_transform_matrix(_base)
 
 
 ## The hand with the vote, from the lap to beside the head.
@@ -1191,32 +1207,102 @@ func _draw_arms(mood: Mood, t: float, line: float, tint: Color, opts: Dictionary
 		_dot(hand, 0.058, Color.WHITE)
 
 
-## A small thing of their own for each seat, so the row is not one face.
-func _draw_look(seat: int, line: float) -> void:
+## A stronger shade of the player's colour at the table.
+func _suit_color(seat: int) -> Color:
+	var c: Color = _colors.get(seat, SeatView.AVATARS[posmod(seat, 7)])
+	return Color.from_hsv(c.h, minf(1.0, c.s * 1.45 + 0.08), c.v * 0.94)
+
+
+## Every seat has an animal of its own, so that nobody is mistaken for
+## another: fox, bear, rabbit, owl, frog, bull, penguin.
+enum Animal { FOX, BEAR, RABBIT, OWL, FROG, BULL, PENGUIN }
+const FUR := [Color("#F28C3A"), Color("#A66A3C"), Color("#F6F1FB"), Color("#8FA3D1"), Color("#6CC04F"), Color("#C2583F"), Color("#33406B")]
+
+
+func _draw_head(seat: int, mood: Mood, t: float, line: float) -> void:
 	var ink := UiTheme.OUTLINE
-	match seat % 4:
-		0:
-			# A tuft of hair.
-			for a in [-0.5, 0.0, 0.5]:
-				_seg(Vector2(a * 0.06, -0.89), Vector2(a * 0.2, -0.97), ink, line * 1.5)
-		1:
-			for x in [-1.0, 1.0]:
-				_bow(Vector2(x * 0.078, -0.725), 0.072, 0.0, TAU, ink, line * 0.9)
-			_seg(Vector2(-0.01, -0.73), Vector2(0.01, -0.73), ink, line * 0.9)
-		2:
-			# A round hat.
-			_part("dome", _arc(Vector2(0, -0.85), Vector2(0.135, 0.15), PI, TAU), ink)
-			_seg(Vector2(-0.2, -0.85), Vector2(0.2, -0.85), ink, 0.04)
-			_seg(Vector2(-0.12, -0.885), Vector2(0.12, -0.885), UiTheme.GOLD, 0.025)
-		3:
-			# A side parting.
-			_part("hair", _arc(Vector2(0, -0.7), Vector2(0.205, 0.205), PI * 1.1, PI * 1.9), ink)
+	var kind := posmod(seat, 7)
+	var fur: Color = FUR[kind]
+	var cream := Color("#FFF3DC")
+	var pink := Color("#FF9DAE")
+	# Behind the head: ears and horns.
+	for x: float in [-1.0, 1.0]:
+		match kind:
+			Animal.FOX, Animal.OWL:
+				var tip := Vector2(x * 0.2, -1.03 if kind == Animal.FOX else -0.98)
+				var ear := PackedVector2Array([Vector2(x * 0.045, -0.87), tip, Vector2(x * 0.205, -0.74)])
+				_part("ear%d%d" % [kind, int(x)], ear, fur)
+				ear.append(ear[0])
+				_line(ear, ink, line)
+				if kind == Animal.FOX:
+					_part("in%d" % int(x), PackedVector2Array([Vector2(x * 0.1, -0.88), Vector2(x * 0.182, -0.98), Vector2(x * 0.18, -0.82)]), ink)
+			Animal.BEAR:
+				_dot(Vector2(x * 0.15, -0.86), 0.08 + line * 0.6, ink)
+				_dot(Vector2(x * 0.15, -0.86), 0.08 - line * 0.4, fur)
+				_dot(Vector2(x * 0.15, -0.86), 0.04, Color("#E8C79C"))
+			Animal.RABBIT:
+				_oval(Vector2(x * 0.085, -0.98), Vector2(0.06, 0.17), ink)
+				_oval(Vector2(x * 0.085, -0.98), Vector2(0.06, 0.17) - Vector2.ONE * line, fur)
+				_oval(Vector2(x * 0.085, -0.97), Vector2(0.024, 0.11), pink)
+			Animal.FROG:
+				_dot(Vector2(x * 0.105, -0.865), 0.075 + line * 0.6, ink)
+			Animal.BULL:
+				var horn := PackedVector2Array([Vector2(x * 0.15, -0.8), Vector2(x * 0.27, -0.84), Vector2(x * 0.3, -0.99)])
+				_line(horn, ink, 0.062 + line * 1.6)
+				_line(horn, cream, 0.062)
+				_dot(horn[2], 0.031, cream)
+	_dot(Vector2(0, -0.7), 0.2 + line * 0.6, ink)
+	_dot(Vector2(0, -0.7), 0.2 - line * 0.4, fur)
+	# The muzzle, light under every mouth.
+	match kind:
+		Animal.FOX:
+			_oval(Vector2(-0.065, -0.605), Vector2(0.085, 0.075), cream)
+			_oval(Vector2(0.065, -0.605), Vector2(0.085, 0.075), cream)
+		Animal.BEAR:
+			_oval(Vector2(0, -0.61), Vector2(0.105, 0.085), Color("#E8C79C"))
+		Animal.OWL:
+			for x: float in [-1.0, 1.0]:
+				_dot(Vector2(x * 0.08, -0.735), 0.085, cream)
+		Animal.FROG:
+			for x: float in [-1.0, 1.0]:
+				_dot(Vector2(x * 0.105, -0.865), 0.075 - line * 0.4, fur)
+				_dot(Vector2(x * 0.105, -0.865), 0.05, Color.WHITE)
+			_oval(Vector2(0, -0.6), Vector2(0.13, 0.075), Color("#C9EDB0"))
+		Animal.BULL:
+			_oval(Vector2(0, -0.605), Vector2(0.13, 0.085), Color("#F5C3A8"))
+		Animal.PENGUIN:
+			for x: float in [-1.0, 1.0]:
+				_dot(Vector2(x * 0.075, -0.715), 0.095, Color.WHITE)
+			_oval(Vector2(0, -0.61), Vector2(0.12, 0.09), Color.WHITE)
+	_draw_face(mood, t, line, -0.87 if kind == Animal.FROG else -0.735)
+	match kind:
+		Animal.FOX, Animal.BEAR:
+			_oval(Vector2(0, -0.665), Vector2(0.034, 0.024), ink)
+		Animal.RABBIT:
+			_oval(Vector2(0, -0.668), Vector2(0.024, 0.017), pink)
+		Animal.OWL, Animal.PENGUIN:
+			_part("beak", PackedVector2Array([Vector2(-0.042, -0.69), Vector2(0.042, -0.69), Vector2(0, -0.635)]), Color("#FFA51F"))
+		Animal.BULL:
+			for x: float in [-1.0, 1.0]:
+				_oval(Vector2(x * 0.045, -0.655), Vector2(0.015, 0.012), ink)
 
 
-func _draw_face(mood: Mood, t: float, line: float) -> void:
+func _oval(c: Vector2, r: Vector2, col: Color) -> void:
+	_ellipse(c * _k, r * _k, col)
+
+
+## A player's head alone, `r` px round, as the agenda shows who collected.
+func _head_icon(at: Vector2, r: float, seat: int) -> void:
+	_k = r / 0.24
+	g.draw_set_transform(at + Vector2(0, 0.735 * _k))
+	_draw_head(seat, Mood.CALM, 0.0, 0.03)
+	g.draw_set_transform(Vector2.ZERO)
+
+
+func _draw_face(mood: Mood, t: float, line: float, eyes: float) -> void:
 	var ink := UiTheme.OUTLINE
 	for x in [-1.0, 1.0]:
-		var eye := Vector2(x * 0.078, -0.725)
+		var eye := Vector2(x * (0.105 if eyes < -0.8 else 0.078), eyes)
 		match mood:
 			Mood.HAPPY:
 				_bow(eye + Vector2(0, 0.015), 0.038, PI * 1.05, PI * 1.95, ink, line * 1.3)
@@ -1227,7 +1313,7 @@ func _draw_face(mood: Mood, t: float, line: float) -> void:
 				if mood != Mood.CALM:
 					# Brows up in the middle.
 					_seg(eye + Vector2(x * 0.045, -0.05), eye + Vector2(-x * 0.03, -0.075), ink, line)
-	var mouth := Vector2(0, -0.61)
+	var mouth := Vector2(0, -0.595)
 	match mood:
 		Mood.HAPPY:
 			var grin := _arc(mouth - Vector2(0, 0.025), Vector2(0.075, 0.062), 0.0, PI)
@@ -1261,7 +1347,7 @@ static var _parts: Dictionary = {}
 func _part(key: String, pts: PackedVector2Array, col: Color) -> void:
 	if not _parts.has(key):
 		_parts[key] = _mesh(pts)
-	_stage.draw_mesh(_parts[key], null, Transform2D(0.0, Vector2(_k, _k), 0.0, Vector2.ZERO), col)
+	g.draw_mesh(_parts[key], null, Transform2D(0.0, Vector2(_k, _k), 0.0, Vector2.ZERO), col)
 
 
 static func _arc(c: Vector2, r: Vector2, from: float, to: float) -> PackedVector2Array:
@@ -1272,19 +1358,19 @@ static func _arc(c: Vector2, r: Vector2, from: float, to: float) -> PackedVector
 
 
 func _line(pts: PackedVector2Array, col: Color, wide: float) -> void:
-	_stage.draw_polyline(_scaled(pts), col, wide * _k, true)
+	g.draw_polyline(_scaled(pts), col, wide * _k, true)
 
 
 func _seg(a: Vector2, b: Vector2, col: Color, wide: float) -> void:
-	_stage.draw_line(a * _k, b * _k, col, wide * _k, true)
+	g.draw_line(a * _k, b * _k, col, wide * _k, true)
 
 
 func _dot(c: Vector2, r: float, col: Color) -> void:
-	_stage.draw_circle(c * _k, r * _k, col, true, -1.0, true)
+	g.draw_circle(c * _k, r * _k, col, true, -1.0, true)
 
 
 func _bow(c: Vector2, r: float, from: float, to: float, col: Color, wide: float) -> void:
-	_stage.draw_arc(c * _k, r * _k, from, to, 12, col, wide * _k, true)
+	g.draw_arc(c * _k, r * _k, from, to, 12, col, wide * _k, true)
 
 
 # ---------------------------------------------------------------------------
@@ -1297,6 +1383,7 @@ func _draw_agenda() -> void:
 	var frames := _shots.filter(func(x: Dictionary) -> bool: return x.has("company"))
 	if frames.is_empty():
 		return
+	g = _card
 	var font := UiTheme.display_font()
 	var title := "DIVIDEND DAY"
 	var tpx := _px(17)
@@ -1326,13 +1413,9 @@ func _draw_agenda() -> void:
 		var who: int = f["winner"]
 		var text := "+%d" % int(f["total"])
 		var tw := _text_w(font, text, px)
-		var r := 9.0 * s
+		var r := 11.0 * s
 		var x := box.get_center().x - (tw + r * 2.0 + 3.0 * s) / 2.0
-		_card.draw_circle(Vector2(x + r, mid), r, UiTheme.OUTLINE, true, -1.0, true)
-		_card.draw_circle(Vector2(x + r, mid), r - 1.3 * s, _colors.get(who, SeatView.AVATARS[0]), true, -1.0, true)
-		var initial := _name(who).substr(0, 1).to_upper()
-		var ipx := _px(UiTheme.TYPE_CAPTION)
-		_card.draw_string(font, Vector2(x + r - _text_w(font, initial, ipx) / 2.0, mid + ipx * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, ipx, UiTheme.OUTLINE)
+		_head_icon(Vector2(x + r, mid), r, who)
 		_card.draw_string(font, Vector2(x + r * 2.0 + 3.0 * s, mid + px * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.OUTLINE)
 
 
@@ -1409,7 +1492,7 @@ func _ellipse(c: Vector2, r: Vector2, col: Color) -> void:
 		for i in 32:
 			pts.append(Vector2.from_angle(TAU * i / 32.0))
 		_parts["round"] = _mesh(pts)
-	_stage.draw_mesh(_parts["round"], null, Transform2D(0.0, r, 0.0, c), col)
+	g.draw_mesh(_parts["round"], null, Transform2D(0.0, r, 0.0, c), col)
 
 
 ## Out past 1 and back, like TRANS_BACK with EASE_OUT.

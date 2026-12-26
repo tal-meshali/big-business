@@ -138,11 +138,16 @@ func _tap_checks() -> void:
 	_check(show._shot == 0 and show._shots[0]["seconds"] - show._t <= DividendShow.SHUT_SECONDS, "a tap closes the doors at once")
 	show._gui_input(tap)
 	_check(show._shot == 1, "a second tap does not wait for the doors")
-	for i in 5:
+	for i in range(1, 5):
 		show._t = 0.5
-		show._hurry()
-		if ends[0] == 0 and show._t > 0.0:
-			show.next_shot()
+		show._gui_input(tap)
+		show._gui_input(tap)
+		_check(show._shot == i + 1, "two taps lead to the next company")
+	show._t = 0.5
+	show._gui_input(tap)
+	_check(ends[0] == 0, "a tap does not end the show before the crown has landed")
+	show._t = 1.0
+	show._gui_input(tap)
 	_check(ends[0] == 1, "a tap in every shot ends the show once, got %d" % ends[0])
 	show.next_shot()
 	show._skip.pressed.emit()
@@ -158,10 +163,12 @@ func _table_checks() -> void:
 	table._on_view(Fixture.playing(5))
 	await process_frame
 	var last := Fixture.ended(5)
+	last["market"].append({"card": {"id": 21, "company": 3}, "coins": 0})
 	table._on_events(1, [{"type": "hands_revealed"}, {"type": "game_ended", "result": last["result"]}])
 	table._on_view(last)
 	_check(table._me_view.data["bronze"] == 7 and table._me_view.data["gold"] == 0, "the capital stays as it was while the shares are revealed")
 	_check(table._board.portfolios[0]["stacks"].size() > 2 and table._hand_cards.is_empty(), "the last shares are laid out before the show")
+	_check(table._market_row.get_child_count() == 2, "a share sold with the last play lies in the Market")
 	_check(table._leave_button.text == "Leave" and not table._forfeit_overlay.visible, "a finished game cannot be forfeited")
 	while table._show == null:
 		await process_frame

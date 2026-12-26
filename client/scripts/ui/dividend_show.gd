@@ -46,6 +46,7 @@ const COIN_WAIT := 0.22
 const COIN_FLIGHT := 0.55
 ## A tap this soon after a shot began is the tail of the last one.
 const TAP_GUARD := 0.2
+const CROWNED := 0.8
 ## A frame counts for at most this long (the app was in the background).
 const MAX_STEP := 0.1
 
@@ -272,14 +273,20 @@ func end() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _t > TAP_GUARD:
-		_hurry()
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		# The winner is crowned before a tap can end the show.
+		if _t > (CROWNED if _shots[_shot]["kind"] == "finale" else TAP_GUARD):
+			_hurry()
 
 
 ## A tap closes the doors on this shot at once; one more does not wait for them.
 func _hurry() -> void:
 	var close := float(_shots[_shot]["seconds"]) - SHUT_SECONDS
-	if still or _t >= close or _shot == _shots.size() - 1:
+	if still and _t < float(_shots[_shot]["hit"]):
+		# On to the picture that says what happened.
+		_t = float(_shots[_shot]["hit"])
+		_pose()
+	elif still or _t >= close or _shot == _shots.size() - 1:
 		next_shot()
 	else:
 		_t = close
@@ -315,12 +322,12 @@ var _drawn := Vector2.ZERO
 
 ## Redraws the shot as it is at `_t`.
 func _pose() -> void:
+	_shake()
 	_pose_word()
 	var now := Vector2(_shot, _pose_time())
 	if still and now == _drawn:
 		return
 	_drawn = now
-	_shake()
 	_wall.queue_redraw()
 	_stage.queue_redraw()
 	_doors.queue_redraw()
@@ -435,7 +442,7 @@ func _pose_word() -> void:
 			begin = 0.3
 	var k := clampf((t - begin) / 0.24, 0.0, 1.0)
 	_word.visible = k > 0.0
-	_word.position = at - _word.size / 2.0
+	_word.position = at - _word.size / 2.0 + _base.origin
 	_word.rotation = deg_to_rad(LogoTitle.TILT_DEG)
 	_word.scale = Vector2.ONE * lerpf(1.7, 1.0, _back_out(k))
 	_word.modulate.a = minf(1.0, k * 2.5)
@@ -717,7 +724,10 @@ func _side_spot(i: int, n: int) -> Vector2:
 	var rows := (n + 1) / 2
 	var y := size.y * 0.76
 	if rows > 1:
-		y = size.y * lerpf([0.0, 0.0, 0.67, 0.62, 0.605][mini(rows, 4)], [0.0, 0.0, 0.855, 0.875, 0.875][mini(rows, 4)], float(i / 2) / (rows - 1))
+		var first: float = size.y * [0.67, 0.62, 0.605][mini(rows, 4) - 2]
+		# The last names stay clear of the line below.
+		var last := minf(size.y * [0.855, 0.875, 0.875][mini(rows, 4) - 2], _plate_top() - 28.0 * s)
+		y = lerpf(first, last, float(i / 2) / (rows - 1))
 	return Vector2(size.x / 2.0 - _inward(i) * (_half(y) + size.x * 0.115), y)
 
 
@@ -1326,7 +1336,7 @@ func _draw_agenda() -> void:
 		_card.draw_string(font, Vector2(x + r * 2.0 + 3.0 * s, mid + px * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.OUTLINE)
 
 
-## True once the coins of shot `i` are on the plate (or it is clear that
+## True once the coins of shot `i` have landed (or it is clear that
 ## none are coming).
 func _paid_out(i: int) -> bool:
 	var shot := _shots[i]

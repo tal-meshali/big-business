@@ -2871,7 +2871,7 @@ func _play_dividends(result: Dictionary) -> void:
 		part.visible = true
 
 
-## The hands go down beside the kept shares. WHY not _render: the capital must
+## The hands go down beside the kept shares, and the Market as it ended. WHY not _render: the capital must
 ## still read as before the dividends, and the standings wait for the show.
 func _reveal_shares(seats: Array) -> void:
 	var before: Array = _last_view.get("seats", [])
@@ -2880,6 +2880,8 @@ func _reveal_shares(seats: Array) -> void:
 		for kind in ["bronze", "gold"]:
 			shown[i][kind] = before[i].get(kind, 0)
 	_render_seats(shown, -1, "ended")
+	# The last play may have been a sale.
+	_render_market("ended")
 	_render_portfolio(shown)
 	_render_hand(shown, "ended")
 	_prompt.text = "The last shares are out. Time to pay the dividends."

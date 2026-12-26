@@ -19,9 +19,9 @@ const STATUS_TEXT := {
 }
 ## What each state means at a glance: live, waiting, refused.
 const STATUS_COLOR := {
-	"Live": UiTheme.MINT,
-	"Waiting for review": UiTheme.GOLD,
-	"Not allowed": Color("#FF8A9A"),
+	"Live": UiTheme.GREEN_INK,
+	"Waiting for review": UiTheme.AMBER_INK,
+	"Not allowed": UiTheme.RED_INK,
 }
 
 ## The last designer_state answer.
@@ -49,14 +49,15 @@ var _picture: Image
 var _part: String = ""
 var _center := Vector2(0.5, 0.5)
 var _dragging: bool = false
-var _file_dialog: FileDialog
+var _picker: PicturePicker
 
 
 func _init() -> void:
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(UiTheme.VIOLET, "Designer")
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Designer")
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
+	UiTheme.add_grabber(deed["band"])
 	# Close stays under the scrolling page, in reach however long it grows.
 	var frame := VBoxContainer.new()
 	frame.add_theme_constant_override("separation", UiTheme.dp(8))
@@ -65,6 +66,7 @@ func _init() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	frame.add_child(scroll)
+	TouchScroll.watch(scroll)
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", UiTheme.dp(8))
@@ -114,7 +116,7 @@ func _init() -> void:
 	_parts_list = VBoxContainer.new()
 	_parts_list.add_theme_constant_override("separation", UiTheme.dp(6))
 	_deck_box.add_child(_parts_list)
-	_deck_box.add_child(_label("Pictures are checked before other players see them. Only use pictures you made or have the right to use; pictures that break the rules are removed, and repeat breaks end uploads.", UiTheme.TEXT_SOFT))
+	_deck_box.add_child(_label("Pictures are checked before other players see them. Only use pictures you made or have the right to use; pictures that break the rules are removed, and repeat breaks end uploads.", UiTheme.INK_SOFT))
 
 	_editor = VBoxContainer.new()
 	_editor.add_theme_constant_override("separation", UiTheme.dp(8))
@@ -127,6 +129,7 @@ func _init() -> void:
 	var preview_box := Control.new()
 	preview_box.custom_minimum_size = Vector2(CardView.W * 2, CardView.H * 2)
 	preview_box.gui_input.connect(_on_preview_input)
+	preview_box.set_meta(TouchScroll.KEEP, true)
 	preview_holder.add_child(preview_box)
 	_preview = CardView.new()
 	_preview.scale = Vector2(2, 2)
@@ -162,16 +165,16 @@ func _init() -> void:
 		CardArt.save_settings())
 	column.add_child(_show_public_toggle)
 
-	_status = _label("", UiTheme.TEXT_SOFT)
+	_status = _label("", UiTheme.INK_SOFT)
 	column.add_child(_status)
 	frame.add_child(_button("Close", func() -> void:
-		close_editor()
-		visible = false
-		closed.emit(), "ghost"))
+		SheetMotion.close(self, func() -> void:
+			close_editor()
+			closed.emit()), "ghost"))
 	apply_state({})
 
 
-func _label(text: String, color: Color = UiTheme.TEXT) -> Label:
+func _label(text: String, color: Color = UiTheme.OUTLINE) -> Label:
 	return UiTheme.body(text, UiTheme.dp(UiTheme.TYPE_LABEL), color)
 
 
@@ -185,6 +188,8 @@ func _button(text: String, handler: Callable, kind := "") -> Button:
 func _switch(text: String) -> CheckButton:
 	var c := CheckButton.new()
 	c.text = text
+	# WHY wrapping: the longest one is wider than the smallest phone.
+	c.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	c.custom_minimum_size = Vector2(0, UiTheme.dp(44))
 	c.add_theme_font_size_override("font_size", UiTheme.dp(UiTheme.TYPE_LABEL))
 	return c
@@ -192,7 +197,7 @@ func _switch(text: String) -> CheckButton:
 
 ## Shows the panel and loads the player's Designer state.
 func open() -> void:
-	visible = true
+	SheetMotion.open(self)
 	await refresh()
 
 
@@ -262,11 +267,11 @@ func _add_part_row(part: String, hash: String, status: String) -> void:
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(names)
-	var name_label := UiTheme.label(part_name(part), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.TEXT)
+	var name_label := UiTheme.label(part_name(part), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	names.add_child(name_label)
 	var state_text: String = STATUS_TEXT.get(status, "Standard") if not hash.is_empty() else "Standard"
-	var state_label := _label(state_text, STATUS_COLOR.get(state_text, UiTheme.TEXT_SOFT))
+	var state_label := _label(state_text, STATUS_COLOR.get(state_text, UiTheme.INK_SOFT))
 	state_label.add_theme_font_size_override("font_size", UiTheme.dp(UiTheme.TYPE_LABEL))
 	state_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	names.add_child(state_label)
@@ -353,32 +358,15 @@ func _on_clear(part: String) -> void:
 		_status.text = DesignerApi.last_error
 
 
-## Opens the system picture picker (or Godot's on desktop).
+## Opens the phone's own picture picker (Photos on iOS, the system picker on Android).
 func _pick_picture(part: String) -> void:
 	_part = part
-	var filters := PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Pictures"])
-	if DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
-		DisplayServer.file_dialog_show("Pick a picture", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE, filters,
-			func(ok: bool, paths: PackedStringArray, _filter: int) -> void:
-				if ok and paths.size() > 0:
-					_load_picture(paths[0]))
-		return
-	if _file_dialog == null:
-		_file_dialog = FileDialog.new()
-		_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-		_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
-		_file_dialog.filters = filters
-		_file_dialog.file_selected.connect(_load_picture)
-		add_child(_file_dialog)
-	_file_dialog.popup_centered_ratio(0.9)
-
-
-func _load_picture(path: String) -> void:
-	var img := Image.load_from_file(path)
-	if img == null or img.is_empty():
-		_status.text = "That picture could not be opened. Try a PNG or JPEG."
-		return
-	open_editor(img, _part)
+	if _picker == null:
+		_picker = PicturePicker.new()
+		_picker.picked.connect(func(img: Image) -> void: open_editor(img, _part))
+		_picker.failed.connect(func(message: String) -> void: _status.text = message)
+		add_child(_picker)
+	_picker.open("Pick a picture")
 
 
 ## Frames `picture` for `part`; public so tests can skip the file picker.
@@ -396,6 +384,10 @@ func open_editor(picture: Image, part: String) -> void:
 		_preview.setup(-1, int(part.substr(1)), 0, true)
 	_render_preview()
 	_status.text = "Framing the %s." % part_name(part).to_lower()
+
+
+func is_editing() -> bool:
+	return _editor.visible
 
 
 func close_editor() -> void:

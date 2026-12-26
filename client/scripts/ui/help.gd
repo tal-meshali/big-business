@@ -16,8 +16,6 @@ enum Tab { GOAL, TURN, MARKET, TOKENS, SCORING, SETTINGS }
 
 ## Page slide when the tab changes, seconds.
 const SLIDE := 0.2
-## Closing fade, seconds: exits are quicker than entrances.
-const CLOSE := 0.14
 ## Finger travel (dp) that turns a sideways drag into a page change.
 const SWIPE_DP := 56.0
 
@@ -74,8 +72,7 @@ const PAGES := [
 ]
 
 ## Text on the royal sheet: cream for reading, gold for the words that matter.
-const CREAM := Color("#FFF6DE")
-const KEYWORD := Color("#FFC83D")
+const KEYWORD := UiTheme.SCORE
 
 var tabs: TabStrip
 var pages: Array[Control] = []
@@ -90,7 +87,7 @@ var _page_holder: Control
 var _s := 1.85
 var _start_tab := 0
 var _page_tween: Tween
-var _closing := false
+var _shade: ColorRect
 ## A finger on the page: where it went down, when, and whether it is
 ## dragging the page sideways yet.
 var _swipe_from := Vector2.INF
@@ -107,11 +104,7 @@ func _ready() -> void:
 	_s = UiTheme.layout_scale(get_viewport_rect().size)
 	_build()
 	select_tab(_start_tab, false)
-	_play_open()
-	# WHY: on Android, back would otherwise also quit the app; here it
-	# closes the sheet. Put back when the sheet goes.
-	get_tree().quit_on_go_back = false
-	tree_exiting.connect(func() -> void: get_tree().quit_on_go_back = true)
+	SheetMotion.attach(self, _sheet, _finish, _shade)
 
 
 func _px(dp: float) -> int:
@@ -120,11 +113,11 @@ func _px(dp: float) -> int:
 
 func _build() -> void:
 	var insets := UiTheme.safe_insets(self)
-	var shade := ColorRect.new()
-	shade.color = Color(UiTheme.NIGHT, 0.78)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(shade)
+	_shade = ColorRect.new()
+	_shade.color = Color(UiTheme.NIGHT, 0.78)
+	_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_shade)
 
 	_sheet = PanelContainer.new()
 	_sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -132,7 +125,8 @@ func _build() -> void:
 	_sheet.offset_right = -_px(10)
 	_sheet.offset_top = insets.x + _px(10)
 	_sheet.offset_bottom = -insets.y - _px(10)
-	_sheet.add_theme_stylebox_override("panel", UiTheme.royal_sheet_style(_s))
+	_sheet.add_theme_stylebox_override("panel", UiTheme.paper_sheet_style(_s))
+	UiTheme.add_grabber(_sheet, Color(UiTheme.OUTLINE, 0.25))
 	add_child(_sheet)
 
 	var column := VBoxContainer.new()
@@ -215,7 +209,7 @@ func _page_scroll() -> ScrollContainer:
 
 
 func _page_title(text: String) -> Label:
-	var l := UiTheme.outlined(text, _px(25))
+	var l := UiTheme.label(text, _px(25), UiTheme.OUTLINE, true)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
 
@@ -224,14 +218,14 @@ func _add_section(box: VBoxContainer, section: Dictionary) -> void:
 	var group := VBoxContainer.new()
 	group.add_theme_constant_override("separation", _px(4))
 	if section.has("title"):
-		var h := UiTheme.outlined(section["title"], _px(20))
+		var h := UiTheme.label(section["title"], _px(20), UiTheme.OUTLINE, true)
 		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		group.add_child(h)
 	group.add_child(_body(section["body"]))
 	box.add_child(group)
 
 
-## A paragraph in cream, with **marked** words in gold.
+## A paragraph in ink, with **marked** words in violet.
 func _body(text: String) -> RichTextLabel:
 	var r := RichTextLabel.new()
 	r.bbcode_enabled = true
@@ -243,13 +237,13 @@ func _body(text: String) -> RichTextLabel:
 	r.add_theme_font_override("bold_font", UiTheme.ui_font())
 	r.add_theme_font_size_override("normal_font_size", _px(17.5))
 	r.add_theme_font_size_override("bold_font_size", _px(17.5))
-	r.add_theme_color_override("default_color", CREAM)
+	r.add_theme_color_override("default_color", UiTheme.OUTLINE)
 	r.add_theme_constant_override("line_separation", _px(2.5))
 	r.text = markup(text)
 	return r
 
 
-## "**word**" to gold bold BBCode; everything else escaped as plain text.
+## "**word**" to violet bold BBCode; everything else escaped as plain text.
 static func markup(text: String) -> String:
 	var parts := text.replace("[", "[lb]").split("**")
 	var out := ""
@@ -287,7 +281,7 @@ func _step(n: int, title: String, body: String) -> PanelContainer:
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.add_theme_constant_override("separation", _px(3))
 	row.add_child(text)
-	text.add_child(UiTheme.outlined(title, _px(20)))
+	text.add_child(UiTheme.label(title, _px(20), UiTheme.OUTLINE, true))
 	text.add_child(_body(body))
 	return plate
 
@@ -377,7 +371,7 @@ func _coin(gold: bool) -> Control:
 		c.draw_string_outline(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, px, _px(5), UiTheme.OUTLINE)
 		c.draw_string(font, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color.WHITE))
 	box.add_child(c)
-	var caption := UiTheme.label("Bronze: worth 1" if not gold else "Gold: worth 3", _px(14), UiTheme.LILAC, true)
+	var caption := UiTheme.label("Bronze: worth 1" if not gold else "Gold: worth 3", _px(14), UiTheme.INK_SOFT, true)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(caption)
 	return box
@@ -406,7 +400,7 @@ func _build_settings_page() -> ScrollContainer:
 	_email_button.visible = not AppInfo.SUPPORT_EMAIL.is_empty()
 	_privacy_button = _link_button(links, "Privacy policy", _unless_swiped(func() -> void: OS.shell_open(AppInfo.PRIVACY_URL)))
 	_privacy_button.visible = not AppInfo.PRIVACY_URL.is_empty()
-	var version := UiTheme.label("Big Business %s" % AppInfo.version(), _px(13), UiTheme.LILAC)
+	var version := UiTheme.label("Big Business %s" % AppInfo.version(), _px(13), UiTheme.INK_SOFT)
 	version.add_theme_font_override("font", UiTheme.body_font())
 	box.add_child(version)
 	return scroll
@@ -428,7 +422,7 @@ func _switch_row(box: VBoxContainer, text: String, handler: Callable) -> Button:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", _px(10))
 	plate.add_child(row)
-	var l := UiTheme.outlined(text, _px(18))
+	var l := UiTheme.label(text, _px(18), UiTheme.OUTLINE, true)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(l)
@@ -515,23 +509,13 @@ func _shift(page: Control, x: float) -> void:
 	page.offset_right = x
 
 
-## The sheet rises a little and fades in, so it reads as one object arriving.
-func _play_open() -> void:
-	_sheet.pivot_offset = _sheet.size / 2.0
-	modulate.a = 0.0
-	_sheet.scale = Vector2(0.96, 0.96)
-	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(self, "modulate:a", 1.0, 0.16)
-	tw.tween_property(_sheet, "scale", Vector2.ONE, 0.22)
-
-
 ## The page follows a sideways drag and turns when let go far enough (or
 ## flicked); at the first and last page it gives a little and springs back.
 ## WHY _input: the page's ScrollContainer and its text take the touches,
 ## so the sheet watches them on the way in, without consuming any, and
 ## only for presses that start on the page itself.
 func _input(event: InputEvent) -> void:
-	if _closing or not is_visible_in_tree():
+	if is_closing() or not is_visible_in_tree():
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -541,6 +525,10 @@ func _input(event: InputEvent) -> void:
 			_dragging = false
 			return
 		if _swipe_from == Vector2.INF:
+			return
+		if SheetMotion.took_touch(self):
+			_swipe_from = Vector2.INF
+			_dragging = false
 			return
 		var d: Vector2 = event.position - _swipe_from
 		var quick := Time.get_ticks_msec() - _swipe_at < 250
@@ -606,27 +594,20 @@ func _refresh_toggles() -> void:
 func _set_switch(b: Button, on: bool) -> void:
 	b.text = "On" if on else "Off"
 	b.theme_type_variation = "GreenButton" if on else "GhostButton"
-	b.add_theme_constant_override("outline_size", _px(4) if on else 0)
 
 
-## The phone's back gesture or button closes the sheet, like any overlay.
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_visible_in_tree():
-		close_help()
-
-
-## Closes the sheet: a quick fade and settle, faster than it opened.
 func close_help() -> void:
-	if _closing:
-		return
-	_closing = true
+	SheetMotion.close(self, _finish)
+
+
+func _finish() -> void:
 	closed.emit()
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_sheet.pivot_offset = _sheet.size / 2.0
-	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(self, "modulate:a", 0.0, CLOSE)
-	tw.tween_property(_sheet, "scale", Vector2(0.98, 0.98), CLOSE)
-	tw.chain().tween_callback(queue_free)
+	queue_free()
+
+
+## True while the sheet is on its way out.
+func is_closing() -> bool:
+	return SheetMotion.is_closing(self)
 
 
 ## Opens the help overlay on top of `parent` at `start_tab` and returns it.

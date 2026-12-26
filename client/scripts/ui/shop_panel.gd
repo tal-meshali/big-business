@@ -37,14 +37,14 @@ var _deed_panel: Control
 
 func _init() -> void:
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(UiTheme.VIOLET, "Shop")
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Shop", true)
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", UiTheme.dp(8))
 	deed["body"].add_child(column)
 
-	column.add_child(UiTheme.body("Card backs and table felts. Skins only change the look, never the game.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT))
+	column.add_child(UiTheme.body("Card backs and table felts. Skins only change the look, never the game.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT))
 
 	_designer_button = _button("Designer: your own card art")
 	_designer_button.visible = RemoteConfig.designer_enabled
@@ -60,7 +60,7 @@ func _init() -> void:
 	_plus_box.add_theme_constant_override("separation", UiTheme.dp(6))
 	_plus_box.visible = false
 	column.add_child(_plus_box)
-	_plus_label = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL))
+	_plus_label = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
 	_plus_box.add_child(_plus_label)
 	var plus_row := HBoxContainer.new()
 	plus_row.add_theme_constant_override("separation", UiTheme.dp(8))
@@ -82,8 +82,9 @@ func _init() -> void:
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override("separation", UiTheme.dp(6))
 	scroll.add_child(_list)
+	TouchScroll.watch(scroll)
 
-	_status = UiTheme.body("Connect to see the shop.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_status = UiTheme.body("Connect to see the shop.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	column.add_child(_status)
 
 	_restore_button = _button("Restore purchases")
@@ -92,24 +93,28 @@ func _init() -> void:
 
 	var close := _button("Close", "ghost")
 	close.pressed.connect(func() -> void:
-		visible = false
-		closed.emit())
+		SheetMotion.close(self, closed.emit))
 	column.add_child(close)
 
-	# A PanelContainer stacks its children, so the Designer covers the shop.
+	_deed_panel = deed["panel"]
 	designer_panel = DesignerPanel.new()
 	designer_panel.visible = false
-	_deed_panel = deed["panel"]
-	designer_panel.closed.connect(func() -> void: _deed_panel.visible = true)
-	add_child(designer_panel)
+	_stack(designer_panel, designer_panel.is_editing, designer_panel.close_editor)
 	founder_panel = FounderPanel.new()
 	founder_panel.visible = false
-	founder_panel.closed.connect(func() -> void: _deed_panel.visible = true)
-	add_child(founder_panel)
+	_stack(founder_panel, founder_panel.is_cropping, founder_panel.close_crop)
 	stats_panel = StatsPanel.new()
 	stats_panel.visible = false
-	stats_panel.closed.connect(func() -> void: _deed_panel.visible = true)
-	add_child(stats_panel)
+	_stack(stats_panel)
+
+
+## A panel opened from the shop slides up over it, as a sheet of its own.
+func _stack(panel: Control, editing := Callable(), end_edit := Callable()) -> void:
+	add_child(panel)
+	var motion := SheetMotion.attach(panel, panel, panel.closed.emit)
+	motion.behind = _deed_panel
+	motion.editing = editing
+	motion.end_edit = end_edit
 
 
 func _button(text: String, kind := "") -> Button:
@@ -118,24 +123,21 @@ func _button(text: String, kind := "") -> Button:
 
 ## Shows the panel and loads the catalog and prices.
 func open() -> void:
-	visible = true
+	SheetMotion.open(self)
 	_designer_button.visible = RemoteConfig.designer_enabled
 	_founder_button.visible = RemoteConfig.companies_enabled
 	await refresh()
 
 
 func _on_open_designer() -> void:
-	_deed_panel.visible = false
 	await designer_panel.open()
 
 
 func _on_open_founder() -> void:
-	_deed_panel.visible = false
 	await founder_panel.open()
 
 
 func _on_open_stats() -> void:
-	_deed_panel.visible = false
 	await stats_panel.open()
 
 
@@ -230,10 +232,10 @@ func _add_row(skin: Dictionary) -> void:
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(names)
-	var label := UiTheme.label(Cosmetics.name_of(id), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.TEXT)
+	var label := UiTheme.label(Cosmetics.name_of(id), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	names.add_child(label)
-	var kind := UiTheme.body("Card back" if slot == "cardBack" else "Table felt", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	var kind := UiTheme.body("Card back" if slot == "cardBack" else "Table felt", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	kind.autowrap_mode = TextServer.AUTOWRAP_OFF
 	names.add_child(kind)
 	var button := _button("")

@@ -1,5 +1,5 @@
 class_name GameIcons
-## Small vector icons for the lobby (dock tabs, gift, trophy), drawn with
+## Small vector icons for the lobby (gift, trophy) and the panels, drawn with
 ## CanvasItem calls in white with an ink outline so they read on any
 ## glossy tile. `k` is the icon's half-size in px.
 
@@ -19,34 +19,6 @@ static func draw(ci: CanvasItem, kind: String, c: Vector2, k: float, fill := Col
 			_star(ci, c, k, UiTheme.GOLD if fill == Color.WHITE else fill, o)
 		"coin":
 			coin_face(ci, c, k, Color("#B8722E"), o)
-		"friends":
-			_person(ci, c + Vector2(k * 0.38, -k * 0.05), k * 0.78, fill.darkened(0.15), o)
-			_person(ci, c + Vector2(-k * 0.28, k * 0.05), k * 0.9, fill, o)
-		"quests":
-			var r := Rect2(c - Vector2(k * 0.7, k * 0.9), Vector2(k * 1.4, k * 1.8))
-			_rect(ci, r, fill, o, k * 0.18)
-			for i in 3:
-				var y := r.position.y + k * (0.45 + i * 0.5)
-				_check(ci, Vector2(r.position.x + k * 0.38, y), k * 0.2, UiTheme.MINT, o * 0.7)
-				ci.draw_line(Vector2(r.position.x + k * 0.72, y), Vector2(r.end.x - k * 0.25, y), INK, o * 0.8, true)
-		"shop":
-			var body := PackedVector2Array([c + Vector2(-k * 0.85, -k * 0.35), c + Vector2(k * 0.85, -k * 0.35), c + Vector2(k * 0.7, k * 0.9), c + Vector2(-k * 0.7, k * 0.9)])
-			ci.draw_arc(c + Vector2(0, -k * 0.35), k * 0.45, PI, TAU, 16, INK, o * 2.2, true)
-			ci.draw_arc(c + Vector2(0, -k * 0.35), k * 0.45, PI, TAU, 16, fill, o * 0.9, true)
-			_poly(ci, body, fill, o)
-			_coin(ci, c + Vector2(0, k * 0.3), k * 0.32, o * 0.7)
-		"clubs":
-			var shield := PackedVector2Array([c + Vector2(-k * 0.8, -k * 0.85), c + Vector2(k * 0.8, -k * 0.85), c + Vector2(k * 0.8, k * 0.05), c + Vector2(0, k * 0.95), c + Vector2(-k * 0.8, k * 0.05)])
-			_poly(ci, shield, fill, o)
-			var half := PackedVector2Array([c + Vector2(0, -k * 0.85), c + Vector2(k * 0.8, -k * 0.85), c + Vector2(k * 0.8, k * 0.05), c + Vector2(0, k * 0.95)])
-			ci.draw_colored_polygon(half, UiTheme.BADGE)
-			ci.draw_polyline(_closed(shield), INK, o, true)
-			_star(ci, c + Vector2(0, -k * 0.05), k * 0.38, UiTheme.GOLD, o * 0.6)
-		"more":
-			for i in 3:
-				var p := c + Vector2((i - 1) * k * 0.7, 0)
-				ci.draw_circle(p, k * 0.28, INK)
-				ci.draw_circle(p, k * 0.28 - o * 0.6, fill)
 		"gift":
 			var box := Rect2(c + Vector2(-k * 0.8, -k * 0.2), Vector2(k * 1.6, k * 1.05))
 			var lid := Rect2(c + Vector2(-k * 0.92, -k * 0.55), Vector2(k * 1.84, k * 0.42))
@@ -115,22 +87,6 @@ static func draw(ci: CanvasItem, kind: String, c: Vector2, k: float, fill := Col
 			ci.draw_colored_polygon(inner, Color("#FFE27A"))
 
 
-static func _person(ci: CanvasItem, c: Vector2, k: float, fill: Color, o: float) -> void:
-	ci.draw_circle(c + Vector2(0, -k * 0.42), k * 0.36, INK)
-	ci.draw_circle(c + Vector2(0, -k * 0.42), k * 0.36 - o, fill)
-	var body := PackedVector2Array()
-	for i in 13:
-		var a := PI + PI * i / 12.0
-		body.append(c + Vector2(cos(a) * k * 0.62, k * 0.75 + sin(a) * k * 0.75))
-	_poly(ci, body, fill, o)
-
-
-static func _coin(ci: CanvasItem, c: Vector2, r: float, o: float) -> void:
-	ci.draw_circle(c, r, INK)
-	ci.draw_circle(c, r - o, UiTheme.GOLD)
-	ci.draw_circle(c - Vector2(r * 0.2, r * 0.2), r * 0.35, UiTheme.GOLD_PALE)
-
-
 ## A capital coin face (bronze or gold), without a number.
 static func coin_face(ci: CanvasItem, c: Vector2, r: float, face: Color, o: float) -> void:
 	ci.draw_circle(c + Vector2(0, r * 0.14), r, INK)
@@ -138,12 +94,6 @@ static func coin_face(ci: CanvasItem, c: Vector2, r: float, face: Color, o: floa
 	ci.draw_circle(c, r - o, face)
 	ci.draw_arc(c, r * 0.66, 0, TAU, 20, face.darkened(0.25), o * 0.6, true)
 	ci.draw_circle(c - Vector2(r * 0.3, r * 0.3), r * 0.22, Color(1, 1, 1, 0.45))
-
-
-static func _check(ci: CanvasItem, c: Vector2, k: float, color: Color, o: float) -> void:
-	var pts := PackedVector2Array([c + Vector2(-k, 0), c + Vector2(-k * 0.2, k * 0.8), c + Vector2(k * 1.1, -k * 0.8)])
-	ci.draw_polyline(pts, INK, o * 2.6, true)
-	ci.draw_polyline(pts, color, o * 1.2, true)
 
 
 static func _star(ci: CanvasItem, c: Vector2, r: float, color: Color, o: float) -> void:

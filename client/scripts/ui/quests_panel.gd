@@ -4,8 +4,8 @@ extends PanelContainer
 ## bars (a finished quest pays its XP when its game ends; the button only
 ## collects a leftover), the free cosmetic track, and a picker for the card
 ## back and table felt (only unlocked ones enabled), on two tabs (Quests,
-## Looks) so neither needs scrolling on a phone. Built in code on a royal
-## sheet with the night scheme's text roles, wells and meters; fed by the
+## Looks) so neither needs scrolling on a phone. Built in code on the lobby's
+## cream sheet, with dark wells for the rows; fed by the
 ## `get_profile` dictionary through `apply_profile`.
 
 signal closed
@@ -33,6 +33,7 @@ var _table_buttons: Dictionary = {}
 var _status: Label
 ## Quests / Looks tabs and their two pages.
 var tabs: TabStrip
+var _page_transition: Tween
 var quests_page: VBoxContainer
 var looks_page: VBoxContainer
 var _scroll: ScrollContainer
@@ -40,19 +41,17 @@ var _status_is_hint := true
 
 
 func _init() -> void:
-	# The same royal sheet as the rules, so the overlays read as one family;
-	# sheet, tabs and text all follow the screen's design-point scale.
-	var k := UiTheme.dp_scale()
-	add_theme_stylebox_override("panel", UiTheme.royal_sheet_style(k))
-	theme = UiTheme.night_theme()
+	# The cream sheet of Friends, Shop and Clubs.
+	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Quests", true)
+	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(deed["panel"])
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", UiTheme.dp(8))
 	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(column)
-	# No title: the dock button and the tabs already say Quests; the
-	# track line leads.
+	deed["body"].add_child(column)
 	# Track summary stays visible above the scrolling list.
-	_track_label = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_BODY))
+	_track_label = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	column.add_child(_track_label)
 	_track_bar = UiTheme.meter(UiTheme.GOLD, UiTheme.dp(10))
 	column.add_child(_track_bar)
@@ -60,7 +59,7 @@ func _init() -> void:
 	# Two pages instead of one long list: the quests, and the looks the
 	# track unlocks. The status line stays under both.
 	tabs = TabStrip.new()
-	tabs.setup([{"label": "Quests"}, {"label": "Looks"}], k)
+	tabs.setup([{"label": "Quests"}, {"label": "Looks"}], UiTheme.dp_scale())
 	tabs.tab_selected.connect(func(i: int) -> void: select_tab(i))
 	column.add_child(tabs)
 
@@ -71,6 +70,7 @@ func _init() -> void:
 	var pages := VBoxContainer.new()
 	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(pages)
+	TouchScroll.watch(scroll)
 	quests_page = VBoxContainer.new()
 	quests_page.add_theme_constant_override("separation", UiTheme.dp(6))
 	pages.add_child(quests_page)
@@ -106,24 +106,20 @@ func _init() -> void:
 
 	# WHY outside the pages: this line also answers a tap on Collect, and at
 	# the end of a scrolling list nobody saw it.
-	_status = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_status = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	column.add_child(_status)
 	_show_hint()
 	# Opening from the dock always starts on the quests, where the badge
 	# points; the pill is already there when the sheet appears.
 	# A message from last time (an unlock) gives way to the hint again.
 	visibility_changed.connect(func() -> void:
-		if is_inside_tree():
-			# WHY: Android back closes the sheet instead of quitting the app.
-			get_tree().quit_on_go_back = not visible
 		if visible:
 			_status_is_hint = true
 			select_tab(0, false))
 
 	var close := UiTheme.button("Close", UiTheme.dp(14), UiTheme.dp(44), "ghost")
 	close.pressed.connect(func() -> void:
-		visible = false
-		closed.emit())
+		SheetMotion.close(self, closed.emit))
 	column.add_child(close)
 	_refresh_track()
 	_refresh_picker()
@@ -131,7 +127,7 @@ func _init() -> void:
 
 ## A section name, with air above it to part it from the section before.
 func _heading(text: String) -> Control:
-	var l := UiTheme.caption(text, UiTheme.dp(UiTheme.TYPE_CAPTION))
+	var l := UiTheme.caption(text, UiTheme.dp(UiTheme.TYPE_CAPTION), UiTheme.INK_SOFT)
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_top", UiTheme.dp(6))
 	pad.add_child(l)
@@ -146,17 +142,19 @@ func _make_pick_button(parent: Control, slot: String, id: String) -> Button:
 	return b
 
 
-## The phone's back gesture or button closes the sheet.
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_visible_in_tree():
-		visible = false
-		closed.emit()
-
-
 ## Shows the Quests (0) or Looks (1) page and moves the tab pill there.
 func select_tab(i: int, animate := true) -> void:
 	if tabs.current != i or not animate:
 		tabs.select(i, animate and is_inside_tree())
+	var page := quests_page if i == 0 else looks_page
+	if _page_transition:
+		_page_transition.kill()
+	if animate and is_visible_in_tree() and not page.visible:
+		page.modulate.a = 0.35
+		_page_transition = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		_page_transition.tween_property(page, "modulate:a", 1.0, 0.16)
+	else:
+		page.modulate.a = 1.0
 	quests_page.visible = i == 0
 	looks_page.visible = i == 1
 	_scroll.scroll_vertical = 0
@@ -207,14 +205,14 @@ func _add_row(parent: Control, q: Dictionary) -> void:
 	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	col.add_theme_constant_override("separation", UiTheme.dp(4))
 	line.add_child(col)
-	var label := UiTheme.label(String(q.get("text", "")), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.TEXT)
+	var label := UiTheme.label(String(q.get("text", "")), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(label)
 	var bar := UiTheme.meter(UiTheme.MINT, UiTheme.dp(8))
 	bar.max_value = maxf(1.0, float(q.get("target", 1)))
 	bar.value = float(q.get("progress", 0))
 	col.add_child(bar)
-	var count := UiTheme.body("%d of %d  ·  +%d XP" % [int(q.get("progress", 0)), int(q.get("target", 1)), int(q.get("xp", 0))], UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	var count := UiTheme.body("%d of %d  ·  +%d XP" % [int(q.get("progress", 0)), int(q.get("target", 1)), int(q.get("xp", 0))], UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	# WHY: starts with a number; a right-to-left locale would reorder it.
 	count.text_direction = Control.TEXT_DIRECTION_LTR
 	col.add_child(count)
@@ -240,7 +238,7 @@ func _add_row(parent: Control, q: Dictionary) -> void:
 	tick.custom_minimum_size = Vector2(UiTheme.dp(16), UiTheme.dp(16))
 	tick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	done.add_child(tick)
-	var collected := UiTheme.body("Collected", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.TEXT)
+	var collected := UiTheme.body("Collected", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
 	# WHY: one word in a centred slot. A wrapping label has no width of its
 	# own there and would stand the word on end, a letter to a line.
 	collected.autowrap_mode = TextServer.AUTOWRAP_OFF

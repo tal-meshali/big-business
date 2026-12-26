@@ -1,6 +1,6 @@
 class_name UiTheme
 ## Builds the shared Godot Theme in code, after the "After-hours trading
-## floor" direction: glossy buttons with ink outlines, royal night panels
+## floor" direction: satin buttons with fine rims, royal night panels
 ## with cream text, Archivo Black for headings and Nunito Sans for text.
 ##
 ## Screens laid out from the design (lobby, table, coach) size everything in
@@ -56,8 +56,16 @@ const COIN_GOLD_RIM := Color("#6B3A00")
 ## both tints come from the palette instead.
 const TEXT := Color("#FFF6DE")
 const TEXT_SOFT := LILAC
-## Sunk areas on a royal panel: text fields, list rows, empty tracks.
-const WELL := Color("#170F3D")
+## Sheets and dialogs are cream paper with ink text. List rows, tab tracks and
+## empty bars on them are lavender, never the dark purple of the rooms.
+const PLATE := Color("#EEE8FF")
+const PLATE_EDGE := Color("#CDC1F6")
+## Coloured text on paper, dark enough to read: numbers and key words,
+## good news, things that wait.
+const SCORE := Color("#5B32C8")
+const GREEN_INK := Color("#0B6B3E")
+const AMBER_INK := Color("#8A5200")
+const RED_INK := Color("#B3151F")
 
 ## Type scale, in design points (see `dp`). One role per job, so the same
 ## kind of text is the same size on every screen:
@@ -75,8 +83,6 @@ const TYPE_CAPTION := 11.0
 static var _cached: Theme = null
 static var _night: Theme = null
 static var _fonts: Dictionary = {}
-static var _reduce := false
-static var _reduce_checked_ms := -1
 static var _icons: Dictionary = {}
 ## Design points to px, as last worked out by `layout_scale`.
 static var _scale := 1.85
@@ -94,9 +100,9 @@ static func get_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font = ui_font()
 
-	# Glossy game buttons: violet by default, gold for the main action,
+	# Satin buttons: violet by default, gold for the main action,
 	# cream for quiet ones (Close, Leave), mint for rewards, red for danger.
-	_gloss_styles(t, "Button", VIOLET)
+	_gloss_styles(t, "Button", Color("#5039AB"))
 	_button_text(t, "Button", Color.WHITE, OUTLINE)
 	t.set_font("font", "Button", display_font())
 	t.set_font_size("font_size", "Button", 22)
@@ -107,44 +113,37 @@ static func get_theme() -> Theme:
 	_button_text(t, "GhostButton", OUTLINE, Color(0, 0, 0, 0))
 	t.set_constant("outline_size", "GhostButton", 0)
 	t.set_type_variation("BigButton", "Button")
-	_gloss_styles(t, "BigButton", GOLD, 18, 8)
+	_gloss_styles(t, "BigButton", GOLD, 20, 16)
 	t.set_type_variation("GreenButton", "Button")
-	_gloss_styles(t, "GreenButton", MINT)
+	_gloss_styles(t, "GreenButton", Color("#166B50"))
 	t.set_type_variation("DangerButton", "Button")
-	_gloss_styles(t, "DangerButton", BADGE)
+	_gloss_styles(t, "DangerButton", Color("#B32948"))
 
-	# Text fields are wells sunk into the panel: night fill, cream text, a
-	# gold rim and caret while typing.
-	var edit := _box(WELL, OUTLINE, 3)
-	edit.set_corner_radius_all(12)
-	edit.content_margin_left = 16
-	edit.content_margin_right = 16
-	t.set_stylebox("normal", "LineEdit", edit)
-	var edit_focus := _box(WELL, GOLD, 3)
-	edit_focus.set_corner_radius_all(12)
-	edit_focus.content_margin_left = 16
-	edit_focus.content_margin_right = 16
-	t.set_stylebox("focus", "LineEdit", edit_focus)
-	t.set_stylebox("read_only", "LineEdit", edit)
-	t.set_color("font_color", "LineEdit", TEXT)
-	t.set_color("font_placeholder_color", "LineEdit", Color(TEXT_SOFT, 0.8))
-	t.set_color("caret_color", "LineEdit", GOLD)
-	t.set_color("selection_color", "LineEdit", Color(VIOLET, 0.7))
+	# Text fields are slots cut into a raised frame, which turns gold while
+	# typing (SlotBox). The box itself follows the focus, so the engine's own
+	# focus box stays empty. Longer text (feedback) sits in the same slot, as
+	# a bare TextEdit: it draws its lines right to its own edge, over a frame.
+	t.set_stylebox("normal", "LineEdit", SlotBox.make())
+	t.set_stylebox("focus", "LineEdit", StyleBoxEmpty.new())
+	t.set_stylebox("read_only", "LineEdit", SlotBox.make(4.0, true))
+	for state in ["normal", "focus", "read_only"]:
+		t.set_stylebox(state, "TextEdit", StyleBoxEmpty.new())
+	t.set_color("font_color", "LineEdit", OUTLINE)
+	t.set_color("font_uneditable_color", "LineEdit", INK_SOFT)
+	t.set_color("clear_button_color", "LineEdit", INK_SOFT)
+	t.set_color("clear_button_color_pressed", "LineEdit", OUTLINE)
+	t.set_color("font_placeholder_color", "LineEdit", INK_SOFT)
+	t.set_color("caret_color", "LineEdit", SCORE)
+	t.set_constant("caret_width", "LineEdit", 4)
+	t.set_color("font_selected_color", "LineEdit", OUTLINE)
+	t.set_color("selection_color", "LineEdit", Color(VIOLET, 0.3))
 	t.set_font_size("font_size", "LineEdit", 24)
-	# Longer text (feedback) uses the same well as a one-line field.
-	var area := edit.duplicate()
-	area.content_margin_top = 10
-	area.content_margin_bottom = 10
-	t.set_stylebox("normal", "TextEdit", area)
-	var area_focus := edit_focus.duplicate()
-	area_focus.content_margin_top = 10
-	area_focus.content_margin_bottom = 10
-	t.set_stylebox("focus", "TextEdit", area_focus)
-	t.set_stylebox("read_only", "TextEdit", area)
-	t.set_color("font_color", "TextEdit", TEXT)
-	t.set_color("font_placeholder_color", "TextEdit", Color(TEXT_SOFT, 0.8))
-	t.set_color("caret_color", "TextEdit", GOLD)
-	t.set_color("selection_color", "TextEdit", Color(VIOLET, 0.7))
+	t.set_color("font_color", "TextEdit", OUTLINE)
+	t.set_color("font_placeholder_color", "TextEdit", INK_SOFT)
+	t.set_color("caret_color", "TextEdit", SCORE)
+	t.set_constant("caret_width", "TextEdit", 4)
+	t.set_color("font_selected_color", "TextEdit", OUTLINE)
+	t.set_color("selection_color", "TextEdit", Color(VIOLET, 0.3))
 	t.set_color("background_color", "TextEdit", Color(0, 0, 0, 0))
 
 	t.set_color("font_color", "Label", Companies.INK)
@@ -164,10 +163,10 @@ static func get_theme() -> Theme:
 	return t
 
 
-## Pop-up menus, pickers, switches and tooltips in the night palette, so
+## Pop-up menus, pickers, switches and tooltips in the game's palette, so
 ## the engine's grey defaults never show.
 static func _menu_styles(t: Theme) -> void:
-	var menu := _box(ROYAL, OUTLINE, 3)
+	var menu := _box(CREAM, OUTLINE, 3)
 	menu.set_corner_radius_all(14)
 	menu.border_width_bottom = 7
 	menu.set_content_margin_all(8)
@@ -181,31 +180,33 @@ static func _menu_styles(t: Theme) -> void:
 	t.set_stylebox("hover", "PopupMenu", row)
 	t.set_font("font", "PopupMenu", ui_font())
 	t.set_font_size("font_size", "PopupMenu", 24)
-	t.set_color("font_color", "PopupMenu", TEXT)
+	t.set_color("font_color", "PopupMenu", OUTLINE)
 	t.set_color("font_hover_color", "PopupMenu", Color.WHITE)
-	t.set_color("font_disabled_color", "PopupMenu", Color(TEXT_SOFT, 0.6))
+	t.set_color("font_disabled_color", "PopupMenu", INK_SOFT)
 	# Rows about 44 dp tall: Mute, Report and Block sit next to each other.
 	t.set_constant("v_separation", "PopupMenu", 48)
 	t.set_constant("item_start_padding", "PopupMenu", 24)
 	t.set_constant("item_end_padding", "PopupMenu", 32)
 
-	var pick := _box(WELL, OUTLINE, 3)
-	pick.set_corner_radius_all(12)
-	pick.content_margin_left = 16
-	var pick_on := _box(WELL, GOLD, 3)
-	pick_on.set_corner_radius_all(12)
-	pick_on.content_margin_left = 16
-	for state in ["normal", "hover", "disabled"]:
-		t.set_stylebox(state, "OptionButton", pick)
-	for state in ["pressed", "hover_pressed"]:
-		t.set_stylebox(state, "OptionButton", pick_on)
-	t.set_stylebox("focus", "OptionButton", StyleBoxEmpty.new())
-	t.set_font("font", "OptionButton", ui_font())
+	# A row of a Dropdown's list: bare until the finger is on it.
+	t.set_type_variation("DropdownRow", "Button")
+	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var bare := StyleBoxFlat.new()
+		bare.bg_color = Color(VIOLET, 1.0 if "pressed" in state else 0.0)
+		bare.set_corner_radius_all(10)
+		bare.content_margin_left = 16
+		bare.content_margin_right = 16
+		if state == "focus":
+			bare.draw_center = false
+			bare.border_color = VIOLET
+			bare.set_border_width_all(4)
+		t.set_stylebox(state, "DropdownRow", bare)
+	_button_text(t, "DropdownRow", OUTLINE, Color.TRANSPARENT)
+	for key in ["font_pressed_color", "font_hover_pressed_color"]:
+		t.set_color(key, "DropdownRow", Color.WHITE)
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-		t.set_color(key, "OptionButton", TEXT)
-		t.set_color(key, "CheckButton", TEXT)
-	t.set_color("font_disabled_color", "CheckButton", Color(TEXT_SOFT, 0.6))
-	t.set_constant("outline_size", "OptionButton", 0)
+		t.set_color(key, "CheckButton", OUTLINE)
+	t.set_color("font_disabled_color", "CheckButton", INK_SOFT)
 	t.set_constant("outline_size", "CheckButton", 0)
 	t.set_font("font", "CheckButton", ui_font())
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
@@ -220,10 +221,10 @@ static func _menu_styles(t: Theme) -> void:
 			mirrored.flip_x()
 			t.set_icon(icon_name + "_mirrored", "CheckButton", ImageTexture.create_from_image(mirrored))
 
-	# Sliders (the Designer's zoom): a well for the track, violet up to a
-	# cream knob.
+	# Sliders (the Designer's zoom): a lavender track, violet up to a cream
+	# knob.
 	var groove := StyleBoxFlat.new()
-	groove.bg_color = WELL
+	groove.bg_color = PLATE_EDGE
 	groove.set_corner_radius_all(6)
 	groove.content_margin_top = 6
 	groove.content_margin_bottom = 6
@@ -268,8 +269,8 @@ static func _switch_image(on: bool, enabled: bool) -> Image:
 	var w := 84
 	var h := 48
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	var track := MINT if on else ROYAL.lightened(0.14)
-	var knob := Color.WHITE if on else LILAC
+	var track := MINT if on else LILAC
+	var knob := Color.WHITE
 	var r := h / 2.0
 	var knob_at := Vector2(w - r if on else r, r)
 	for y in h:
@@ -306,21 +307,19 @@ static func dot_icon(color: Color, px: int) -> ImageTexture:
 	return _icons[key]
 
 
-## What a dark surface hands down to the labels inside it: cream text.
-## WHY a second theme: the old white deed panels (help, get-ready) still
-## rely on the default ink label colour.
-static func night_theme() -> Theme:
+## What a sheet hands down to the labels inside it: ink text, with air.
+static func paper_theme() -> Theme:
 	if _night != null:
 		return _night
 	var t := Theme.new()
-	t.set_color("font_color", "Label", TEXT)
+	t.set_color("font_color", "Label", OUTLINE)
 	t.set_constant("line_spacing", "Label", 4)
 	_night = t
 	return t
 
 
 ## Px per design point, as last worked out by `layout_scale`; for nodes
-## that take a scale (TabStrip, royal_sheet_style) instead of sizes.
+## that take a scale (TabStrip, paper_sheet_style) instead of sizes.
 static func dp_scale() -> float:
 	return _scale
 
@@ -437,61 +436,51 @@ static func _font_with_fallbacks(key: String, path: String) -> Font:
 	return font
 
 
-## Glossy faces for every state of one button type. Pressed, the face
-## sinks into its lip and the label sinks with it.
-static func _gloss_styles(t: Theme, type: String, face: Color, radius := 14, lip := 6) -> void:
-	t.set_stylebox("normal", type, _gloss(face, radius, lip, false))
-	t.set_stylebox("hover", type, _gloss(face.lightened(0.06), radius, lip, false))
-	t.set_stylebox("pressed", type, _gloss(face.lightened(0.06), radius, lip, true))
-	t.set_stylebox("hover_pressed", type, _gloss(face.lightened(0.06), radius, lip, true))
-	t.set_stylebox("focus", type, StyleBoxEmpty.new())
+## Raised faces for every state of one button type. ButtonPress moves the
+## button; the pressed look is only a shade darker.
+static func _gloss_styles(t: Theme, type: String, face: Color, radius := 16, lip := 12) -> void:
+	t.set_stylebox("normal", type, _gloss(face, radius, lip))
+	t.set_stylebox("hover", type, _gloss(face.lightened(0.06), radius, lip))
+	t.set_stylebox("pressed", type, _gloss(face.darkened(0.06), radius, lip))
+	t.set_stylebox("hover_pressed", type, _gloss(face.darkened(0.06), radius, lip))
+	var focus := _box(Color.TRANSPARENT, GOLD_PALE, 3)
+	focus.set_corner_radius_all(radius + 2)
+	focus.set_expand_margin_all(2)
+	t.set_stylebox("focus", type, focus)
+	if face == GOLD:
+		_button_text(t, type, OUTLINE, Color.TRANSPARENT)
 	# WHY one face for every kind: a greyed gold came out a muddy tan that
 	# is in no palette; off is off, whatever the button was.
-	t.set_stylebox("disabled", type, _gloss(DISABLED, radius, lip, false))
+	# It lies on its base, and rises when it can be used.
+	var off := _gloss(Color("#615C79"), radius, lip)
+	off.sunk = true
+	off.content_margin_top += off.travel()
+	off.content_margin_bottom -= off.travel()
+	t.set_stylebox("disabled", type, off)
 
 
-static func _gloss(face: Color, radius: int, lip: int, pressed: bool) -> GlossBox:
-	var g := GlossBox.make(face, radius, lip, 3, pressed)
+static func _gloss(face: Color, radius: int, lip: int) -> GlossBox:
+	var g := GlossBox.make(face, radius, lip, 2)
 	g.content_margin_left = 16
 	g.content_margin_right = 16
-	g.content_margin_top = 6 + 3 + (lip - 1 if pressed else 0)
-	g.content_margin_bottom = 6 + 3 + (1 if pressed else lip)
+	# Small, so a deep button is no taller than the row it stands in.
+	g.content_margin_top = 4
+	g.content_margin_bottom = 4 + lip
 	return g
 
 
-## Label colours for a button type: white with an ink outline on colour.
+## Use dark labels on light faces and white on saturated colours.
 static func _button_text(t: Theme, type: String, color: Color, outline_color: Color) -> void:
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		t.set_color(key, type, color)
-	t.set_color("font_disabled_color", type, Color(color, 0.7))
+	t.set_color("font_disabled_color", type, CREAM)
 	t.set_color("font_outline_color", type, outline_color)
-	t.set_constant("outline_size", type, 6)
+	t.set_constant("outline_size", type, 0)
 
 
-## True when the player asked the system for less motion. Animations then
-## drop movement and scale but keep fades and colour changes.
-## WHY cached for a couple of seconds: seats redraw every frame, and on a
-## phone the query goes through the platform each time.
+## True when the player asked the system for less motion (ReducedMotion).
 static func reduce_motion() -> bool:
-	var now := Time.get_ticks_msec()
-	if _reduce_checked_ms < 0 or now - _reduce_checked_ms > 2000:
-		# WHY == 1: it returns -1 when the platform cannot tell.
-		_reduce = DisplayServer.accessibility_should_reduce_animation() == 1
-		_reduce_checked_ms = now
-	return _reduce
-
-
-## A squash on press and a springy release, so every tap feels physical.
-static func juice(b: BaseButton) -> void:
-	var recenter := func() -> void: b.pivot_offset = b.size / 2.0
-	b.resized.connect(recenter)
-	b.button_down.connect(func() -> void:
-		recenter.call()
-		var tw := b.create_tween()
-		tw.tween_property(b, "scale", Vector2(1.04, 0.92), 0.06).set_ease(Tween.EASE_OUT))
-	b.button_up.connect(func() -> void:
-		var tw := b.create_tween()
-		tw.tween_property(b, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT))
+	return ReducedMotion.is_on()
 
 
 static func _box(bg: Color, border: Color, width: int) -> StyleBoxFlat:
@@ -590,10 +579,9 @@ static func title(text: String, px: int, color: Color = Color.WHITE, drop := fal
 	return ink_outline(l, px, drop)
 
 
-## Sentences: Nunito Sans Bold, wrapping, with a little extra leading
-## (light text on dark needs the air). Cream for the dark surfaces; pass
-## `OUTLINE` ink on the table's light ones.
-static func body(text: String, px: int, color: Color = TEXT) -> Label:
+## Sentences: Nunito Sans Bold, wrapping, with a little extra leading. Ink
+## for the light surfaces; pass `TEXT` on the dark rooms.
+static func body(text: String, px: int, color: Color = OUTLINE) -> Label:
 	var l := label(text, px, color)
 	l.add_theme_font_override("font", body_font())
 	l.add_theme_constant_override("line_spacing", maxi(2, int(round(px * 0.14))))
@@ -602,7 +590,7 @@ static func body(text: String, px: int, color: Color = TEXT) -> Label:
 
 
 ## Spaced capitals in the display face, for section names and tags.
-static func caption(text: String, px: int, color: Color = TEXT_SOFT) -> Label:
+static func caption(text: String, px: int, color: Color = INK_SOFT) -> Label:
 	var l := label(text, px, color)
 	# WHY `uppercase` and not to_upper(): text set later stays in capitals.
 	l.uppercase = true
@@ -633,24 +621,22 @@ static func ink_box(bg: Color, radius: float, border: float = 2.0) -> StyleBoxFl
 	return s
 
 
-## A panel in the night palette, used by every sheet, dialog and overlay:
-## a royal body with the ink outline and a dark lip, under a glossy band in
-## `band_color` carrying the title (white, outlined, with a hard drop).
-## Labels inside are cream by default. Returns the same parts as
+## A panel used by every sheet, dialog and overlay: a cream body under a
+## title band in the action colour. `pull` adds the bar that says it can be
+## pulled down. Labels inside are ink by default. Returns the same parts as
 ## `deed_panel`: {"panel", "title", "body", "band"}.
-static func panel(band_color: Color, title_text: String) -> Dictionary:
-	var edge := maxi(2, dp(1.5))
+static func panel(band_color: Color, title_text: String, pull := false) -> Dictionary:
+	var edge := maxi(1, dp(1))
 	var radius := dp(14)
 	var root := PanelContainer.new()
-	root.theme = night_theme()
-	var shell := ink_box(ROYAL, radius, edge)
-	shell.border_width_bottom = edge + dp(3)
+	root.theme = paper_theme()
+	var shell := ink_box(CREAM, radius, edge)
 	# WHY margins: without them the band paints over the ink edge and the
 	# panel has an outline everywhere but round its title.
 	shell.content_margin_left = edge
 	shell.content_margin_right = edge
 	shell.content_margin_top = edge
-	shell.content_margin_bottom = edge + dp(3)
+	shell.content_margin_bottom = edge
 	shell.shadow_color = Color(0, 0, 0, 0.4)
 	shell.shadow_size = dp(8)
 	shell.shadow_offset = Vector2(0, dp(4))
@@ -673,16 +659,11 @@ static func panel(band_color: Color, title_text: String) -> Dictionary:
 	band_style.content_margin_bottom = dp(10)
 	band_style.anti_aliasing = true
 	band.add_theme_stylebox_override("panel", band_style)
-	# The band's gloss: a lighter upper half, as on the buttons.
-	var gloss := StyleBoxFlat.new()
-	gloss.bg_color = band_color.lightened(0.22)
-	gloss.corner_radius_top_left = radius - edge
-	gloss.corner_radius_top_right = radius - edge
-	gloss.anti_aliasing = true
-	band.draw.connect(func() -> void:
-		band.draw_style_box(gloss, Rect2(Vector2.ZERO, Vector2(band.size.x, (band.size.y - edge) * 0.5))))
 	column.add_child(band)
-	var title_label := title(title_text, dp(TYPE_TITLE), Color.WHITE, true)
+	if pull:
+		band_style.content_margin_top = dp(15)
+		add_grabber(band)
+	var title_label := label(title_text, dp(TYPE_TITLE), OUTLINE if band_color.get_luminance() > 0.4 else TEXT, true)
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	band.add_child(title_label)
 
@@ -698,8 +679,8 @@ static func panel(band_color: Color, title_text: String) -> Dictionary:
 	return {"panel": root, "title": title_label, "body": content, "band": band}
 
 
-## A boxed row on a night panel: a sunken well with an ink edge, lit violet
-## when `lead` (the row to notice).
+## A boxed row on a sheet: a lavender plate, gold when `lead` (the row to
+## notice).
 static func well(lead := false) -> PanelContainer:
 	var row := PanelContainer.new()
 	row.add_theme_stylebox_override("panel", well_box(lead))
@@ -708,7 +689,8 @@ static func well(lead := false) -> PanelContainer:
 
 ## The well's box on its own, for a Label that carries its own surface.
 static func well_box(lead := false) -> StyleBoxFlat:
-	var face := ink_box(Color(VIOLET, 0.55) if lead else WELL, dp(10), maxi(2, dp(1.2)))
+	var face := ink_box(PLATE_ON if lead else PLATE, dp(10), maxi(2, dp(1.2)))
+	face.border_color = GOLD if lead else PLATE_EDGE
 	face.content_margin_left = dp(10)
 	face.content_margin_right = dp(10)
 	face.content_margin_top = dp(8)
@@ -722,17 +704,15 @@ static func meter(color: Color, height: int) -> ProgressBar:
 	bar.custom_minimum_size = Vector2(0, height)
 	bar.show_percentage = false
 	bar.add_theme_stylebox_override("fill", GlossBox.make(color, height / 2.0, 0, 0))
-	# WHY not the theme's ink track: on a well it vanished, and an empty bar
-	# looked like no bar at all.
-	var track := _box(ROYAL.lightened(0.14), OUTLINE, 2)
+	var track := _box(PLATE_EDGE, OUTLINE, 2)
 	track.set_corner_radius_all(int(height / 2.0) + 2)
 	track.set_content_margin_all(0)
 	bar.add_theme_stylebox_override("background", track)
 	return bar
 
 
-## One line of a standings list on a night panel: a medal with the place,
-## the name over a quieter detail line, and the score in gold on the right.
+## One line of a standings list on a sheet: a medal with the place,
+## the name over a quieter detail line, and the score in violet on the right.
 ## `lead` marks the row to notice (the winner, or you).
 static func standing_row(rank: int, who: String, detail: String, score: String, lead := false) -> Control:
 	var row := well(lead)
@@ -746,7 +726,7 @@ static func standing_row(rank: int, who: String, detail: String, score: String, 
 	medal.custom_minimum_size = Vector2(dp(28), dp(28))
 	medal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	medal.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var metal: Color = [GOLD, Color("#D5DBEA"), Color("#E0965A")][rank - 1] if rank >= 1 and rank <= 3 else ROYAL
+	var metal: Color = [GOLD, Color("#D5DBEA"), Color("#E0965A")][rank - 1] if rank >= 1 and rank <= 3 else PLATE_EDGE
 	medal.draw.connect(func() -> void:
 		var c := medal.size / 2.0
 		var r := medal.size.x / 2.0
@@ -762,7 +742,7 @@ static func standing_row(rank: int, who: String, detail: String, score: String, 
 		if w > room:
 			px = int(px * room / w)
 			w = f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-		medal.draw_string(f, c + Vector2(-w / 2.0, px * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px, OUTLINE if rank >= 1 and rank <= 3 else TEXT_SOFT))
+		medal.draw_string(f, c + Vector2(-w / 2.0, px * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px, OUTLINE))
 	line.add_child(medal)
 
 	var names := VBoxContainer.new()
@@ -770,19 +750,18 @@ static func standing_row(rank: int, who: String, detail: String, score: String, 
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(names)
-	var name_label := label(who, dp(TYPE_HEADING), Color.WHITE if lead else TEXT, lead)
+	var name_label := label(who, dp(TYPE_HEADING), OUTLINE, lead)
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_label.add_theme_constant_override("line_spacing", 0)
 	names.add_child(name_label)
 	if not detail.is_empty():
-		# WHY not lilac on the lit row: on violet it falls under 4.5:1.
-		var detail_label := label(detail, dp(TYPE_LABEL), Color(TEXT, 0.85) if lead else TEXT_SOFT)
+		var detail_label := label(detail, dp(TYPE_LABEL), INK_SOFT)
 		detail_label.add_theme_font_override("font", body_font())
 		detail_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		detail_label.add_theme_constant_override("line_spacing", 0)
 		names.add_child(detail_label)
 
-	var total := title(score, dp(TYPE_TITLE), GOLD)
+	var total := label(score, dp(TYPE_TITLE), SCORE, true)
 	total.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(total)
 	return row
@@ -810,7 +789,8 @@ static func button(text: String, px: int, height: float, kind := "") -> Button:
 	b.text = text
 	b.custom_minimum_size = Vector2(maxf(48.0, height), maxf(48.0, height))
 	b.add_theme_font_size_override("font_size", px)
-	b.add_theme_constant_override("outline_size", maxi(4, int(round(px * 0.3))) if kind != "ghost" else 0)
+	if kind != "big":
+		b.add_theme_font_override("font", ui_font())
 	match kind:
 		"primary":
 			b.theme_type_variation = "PrimaryButton"
@@ -822,8 +802,17 @@ static func button(text: String, px: int, height: float, kind := "") -> Button:
 			b.theme_type_variation = "GreenButton"
 		"danger":
 			b.theme_type_variation = "DangerButton"
-	juice(b)
+	ButtonPress.attach(b)
 	return b
+
+
+## Gives one button its own raised face, `lip` px deep, in every state.
+static func raise(b: Button, face: Color, radius: int, lip: int) -> void:
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		b.add_theme_stylebox_override(state, _gloss(face.darkened(0.06) if "pressed" in state else face, radius, lip))
+	var off := _gloss(Color("#615C79"), radius, lip)
+	off.sunk = true
+	b.add_theme_stylebox_override("disabled", off)
 
 
 ## The older white panel with an ink border and a coloured title band,
@@ -868,14 +857,12 @@ static func deed_panel(band_color: Color, title: String, band_text: Color = Colo
 	return {"panel": panel, "title": title_label, "body": body, "band": band}
 
 
-## The royal sheet that full-screen overlays sit on (rules, quests): royal
-## face, ink outline with a thicker foot, a soft drop. `k` is px per dp.
-static func royal_sheet_style(k: float) -> StyleBoxFlat:
+## The sheet that full-screen overlays sit on (rules, Founder): cream face, fine rim and soft shadow. `k` is px per dp.
+static func paper_sheet_style(k: float) -> StyleBoxFlat:
 	var face := StyleBoxFlat.new()
-	face.bg_color = ROYAL
+	face.bg_color = CREAM
 	face.border_color = OUTLINE
-	face.set_border_width_all(int(round(2.5 * k)))
-	face.border_width_bottom = int(round(6 * k))
+	face.set_border_width_all(maxi(1, roundi(k)))
 	face.set_corner_radius_all(int(round(22 * k)))
 	face.shadow_color = Color(0, 0, 0, 0.4)
 	face.shadow_size = int(round(14 * k))
@@ -888,10 +875,10 @@ static func royal_sheet_style(k: float) -> StyleBoxFlat:
 	return face
 
 
-## A darker plate sunk into a royal sheet, for one group (a step, a row).
+## A lavender plate on a sheet, for one group (a step, a row).
 static func plate_style(k: float, left := 12.0, right := 14.0, top := 12.0, bottom := 14.0) -> StyleBoxFlat:
 	var tint := StyleBoxFlat.new()
-	tint.bg_color = Color(NIGHT, 0.45)
+	tint.bg_color = PLATE
 	tint.set_corner_radius_all(int(round(16 * k)))
 	tint.content_margin_left = round(left * k)
 	tint.content_margin_right = round(right * k)
@@ -907,3 +894,17 @@ static func outlined(text: String, px: int, color: Color = Color.WHITE) -> Label
 	l.add_theme_color_override("font_outline_color", OUTLINE)
 	l.add_theme_constant_override("outline_size", maxi(3, int(round(px * 0.24))))
 	return l
+
+
+## The short bar at the top of a sheet that says it can be pulled. `band` is
+## the title band; it needs about 12 dp free above its content. `shown` says
+## whether the sheet can be pulled right now, when that changes.
+static func add_grabber(band: Control, color := Color(1, 1, 1, 0.55), shown := Callable()) -> void:
+	band.draw.connect(func() -> void:
+		if shown.is_valid() and not shown.call():
+			return
+		var bar := StyleBoxFlat.new()
+		bar.bg_color = color
+		bar.set_corner_radius_all(dp(2))
+		var wide := dp(36)
+		band.draw_style_box(bar, Rect2((band.size.x - wide) / 2.0, dp(5), wide, dp(4))))

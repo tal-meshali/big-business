@@ -5,9 +5,9 @@ extends SceneTree
 ##   xvfb-run -a godot --rendering-driver opengl3 --path client --script res://tests/screenshot_panels.gd -- out_dir
 ## Output: quests.png, quests_looks.png, shop.png, clubs_start.png, clubs_member.png,
 ## friends.png, friend_menu.png, designer.png, designer_editor.png,
-## stats.png, season.png, season_full.png, join.png, more.png, feedback*.png, room.png,
-## waiting.png, notice.png, emotes.png, reconnect.png, seat_menu.png,
-## long_names.png, friends_long.png, notch.png.
+## stats.png, season.png, season_full.png, join*.png, more.png, feedback*.png, room.png,
+## waiting.png, notice.png, emotes.png, reconnect.png, reconnect_lost.png, seat_menu.png,
+## long_names.png, seat_menu_long.png, friends_long.png, friend_menu_long.png, notch.png.
 ## After the folder: a locale ("en" is the default; the layout stays left
 ## to right in every locale), then the screen's height in px (1560 by
 ## default; 1280 is the shortest phone the layout serves).
@@ -18,6 +18,7 @@ func _init() -> void:
 
 
 func _run() -> void:
+	SheetMotion.instant = true
 	var out_dir := "screenshots"
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0:
@@ -98,7 +99,7 @@ func _run() -> void:
 
 	main._friends_sheet.visible = true
 	await _settle()
-	main._friends_panel.room_code = "ABC123"
+	main._friends_panel.room_code = "ABC234"
 	main._friends_panel.set_friends([
 		{"userId": "u-bo", "name": "Bo", "online": true, "state": 0},
 		{"userId": "u-cara", "name": "Cara-with-a-long-name", "online": false, "state": 2},
@@ -115,9 +116,13 @@ func _run() -> void:
 	# A list longer than the screen: it scrolls, with a bar.
 	var many := []
 	for i in 15:
-		many.append({"userId": "u-%d" % i, "name": ["Maximilian-Alexa", "Bo", "אבישג", "W"][i % 4], "online": i % 2 == 0, "state": 0})
+		many.append({"userId": "u-%d" % i, "name": ["Maximilian-Alexa", "Maximilian-Alexi", "אבישג", "W"][i % 4], "online": i % 2 == 0, "state": 0})
 	main._friends_panel.set_friends(many)
 	await _shot(out_dir, "friends_long")
+	var long_row: Control = main._friends_panel._list.get_child(1).get_child(0)
+	long_row.get_child(-1).pressed.emit()
+	await _shot(out_dir, "friend_menu_long")
+	main._friends_panel._row_menu.hide()
 	main._friends_sheet.visible = false
 
 	main._season_sheet.visible = true
@@ -138,12 +143,26 @@ func _run() -> void:
 	await _shot(out_dir, "season_full")
 	main._season_sheet.visible = false
 
+	main._set_online_buttons(true)
 	main._join_sheet.visible = true
 	main._code_edit.text = "ABC"
+	main._sync_join()
 	await _shot(out_dir, "join")
+	main._code_edit.text = "abc-234"
+	main._code_edit.text_changed.emit(main._code_edit.text)
+	await _shot(out_dir, "join_ready")
+	main.keyboard_override = main.get_viewport_rect().size.y * 0.4
+	main._code_edit.grab_focus()
+	main._joining = true
+	main._on_server_error("join failed: room full")
+	main._joining = false
+	main._sync_join()
+	await _shot(out_dir, "join_retry_keyboard")
+	main._code_edit.release_focus()
+	main.keyboard_override = -1.0
+	main._status.text = main._connected_text()
 	main._join_sheet.visible = false
 
-	main._set_online_buttons(true)
 	root.get_node("Net").bot_count = 3
 	main._open_bots_sheet()
 	await _shot(out_dir, "bots")
@@ -188,8 +207,8 @@ func _run() -> void:
 	fp.reset_view()
 
 	# Waiting in a private room.
-	main._room_code = "ABC123"
-	main._room_label.text = "Room code  ABC123"
+	main._room_code = "ABC234"
+	main._room_label.text = "Room code  ABC234"
 	main._room_row.visible = true
 	main._ready_button.visible = true
 	main._on_lobby({"isPrivate": true, "maxSeats": 5, "seats": [{"name": "Tal", "ready": true}, {"name": "Maya", "ready": false}], "startsAt": 0})
@@ -217,8 +236,10 @@ func _run() -> void:
 	table._toggle_emote_bar()
 	await _shot(out_dir, "emotes")
 	table._toggle_emote_bar()
-	table._on_reconnecting(2)
+	table._show_reconnect("Connection lost. Reconnecting", false)
 	await _shot(out_dir, "reconnect")
+	table._show_reconnect("Couldn't get back into the game.", true)
+	await _shot(out_dir, "reconnect_lost")
 	table._reconnect_overlay.visible = false
 	table._on_seat_pressed(2, Vector2(700, 260))
 	await _shot(out_dir, "seat_menu")
@@ -234,6 +255,7 @@ func _run() -> void:
 	hard["seats"][0]["bronze"] = 128
 	hard["seats"][0]["gold"] = 12
 	hard["seats"][1]["name"] = "Maximilian-Alexander"
+	hard["seats"][1]["isBot"] = false
 	hard["seats"][2]["name"] = "אבישג"
 	hard["seats"][2]["bronze"] = 104
 	hard["seats"][2]["gold"] = 23
@@ -249,6 +271,9 @@ func _run() -> void:
 	crowded._on_view(hard)
 	await _settle()
 	await _shot(out_dir, "long_names")
+	crowded._on_seat_pressed(1, Vector2(700, 260))
+	await _shot(out_dir, "seat_menu_long")
+	crowded._seat_menu.hide()
 	crowded.queue_free()
 
 	# A notched phone (insets as on an iPhone 14): the strip under the top

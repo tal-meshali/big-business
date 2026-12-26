@@ -1,14 +1,19 @@
 class_name TabStrip
 extends Control
 ## A row of tabs on a lavender track, for screens split into pages
-## instead of one long scroll (the rules, the quests). The picked tab sits
-## on a gold pill that slides to the next pick; the others are
+## instead of one long scroll (the rules, the quests, the shop). The picked
+## tab sits on a pill, gold by default, that slides to the next pick; the others are
 ## quieter and their icons dimmed. Each tab has a caption and, optionally, a
 ## GameIcons icon above it. Tap a tab, or use left / right when the strip
 ## has keyboard focus.
 
 ## Emitted when the player picks a tab (tap or keys), not when code calls select().
 signal tab_selected(index: int)
+
+## The finger holds the pill at `at`, for pages that move along with it; and
+## it let go, bound for `index` (perhaps the tab it came from).
+signal slid(at: float)
+signal dropped(index: int)
 
 ## Pill slide, seconds. Short, ease-out: it answers a tap.
 const SLIDE := 0.22
@@ -20,10 +25,13 @@ var tabs: Array = []
 ## Design point size (px per dp).
 var s := 1.85
 ## The picked tab's pill. Gold where the strip leads the screen (rules,
-## quests); cream inside a form, so the form's gold button stays the only
-## gold (docs/design/theme.md, Type). Set before setup().
+## quests); cream inside a form or the shop, so the gold button there stays
+## the only gold (docs/design/theme.md, Type). Set before setup().
 var pill_color := UiTheme.GOLD
-var current := 0
+var current := 0:
+	set(v):
+		current = v
+		_describe()
 ## Where the pill is drawn, in tab units (animated between whole numbers).
 var _pill_at := 0.0
 var _tween: Tween
@@ -82,6 +90,13 @@ func setup(p_tabs: Array, p_s: float) -> void:
 		add_child(c)
 		_icons.append(c)
 	_layout_icons()
+	_describe()
+
+
+## What a screen reader says of the strip.
+func _describe() -> void:
+	if current < tabs.size():
+		accessibility_name = "%s, tab %d of %d" % [tabs[current]["label"], current + 1, tabs.size()]
 
 
 func _has_icons() -> bool:
@@ -213,6 +228,7 @@ func _slide(x: float) -> void:
 	var before := roundi(_pill_at)
 	_set_pill(clampf(at, 0.0, tabs.size() - 1.0))
 	_pressed_tab = current
+	slid.emit(_pill_at)
 	if roundi(_pill_at) != before:
 		Sfx.tick()
 
@@ -226,6 +242,7 @@ func _drop() -> void:
 		select(to)
 	else:
 		_pick(to)
+	dropped.emit(to)
 
 
 func _draw() -> void:

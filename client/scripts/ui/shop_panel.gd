@@ -59,6 +59,7 @@ var _list: VBoxContainer
 var _status: Label
 var _restore_button: Button
 var _founder_box: PanelContainer
+var _founder_line: Label
 var _founder_perks: VBoxContainer
 var _founder_buy: Button
 var _founder_button: Button
@@ -108,6 +109,8 @@ func _init() -> void:
 	_founder_page = _build_founder_page()
 	_looks_page = _build_looks()
 	_tabs.tab_selected.connect(func(i: int) -> void: _pages.go(i))
+	_tabs.slid.connect(_pages.hold)
+	_tabs.dropped.connect(func(i: int) -> void: _pages.go(i))
 	_pages.moved.connect(func(at: float) -> void: _tabs.follow(at, _pages.current))
 	_pages.turned.connect(_on_turned)
 	_pages.resized.connect(_fit_tiles)
@@ -202,7 +205,7 @@ func _build_founder_page() -> VBoxContainer:
 		part.visibility_changed.connect(_fit_fan)
 	# WHY here and quiet: both stores want it wherever something is sold that
 	# a new phone must get back. Coins are not such a thing, so the other
-	# pages do without.
+	# pages do without (it moves to Looks only while this page is away).
 	_restore_button = _button("Bought it before?  " + RESTORE, "ghost")
 	var flat := StyleBoxEmpty.new()
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
@@ -224,7 +227,7 @@ func _fit_fan() -> void:
 	for part: Control in [_founder_box, _plus_box, _restore_button]:
 		if part.visible:
 			spare -= part.get_combined_minimum_size().y + UiTheme.dp(10)
-	_fan.fit(spare)
+	_fan.fit(spare if RemoteConfig.companies_enabled else 0.0)
 
 
 ## Marks the words that do something, on a button without a face.
@@ -242,7 +245,7 @@ func _underline_restore() -> void:
 func _build_looks() -> VBoxContainer:
 	var page := _page()
 	_list = VBoxContainer.new()
-	_list.add_theme_constant_override("separation", UiTheme.dp(8))
+	_list.add_theme_constant_override("separation", UiTheme.dp(6))
 	page.add_child(_list)
 	var note := _soft("They only change the look, never the game.")
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -265,6 +268,7 @@ func _refresh_tabs() -> void:
 		shown.insert(1, _founder_page)
 	if _tabs.tabs == tabs:
 		return
+	_restore_button.reparent(_looks_page if middle.is_empty() else _founder_page, false)
 	var on: Control = _pages.get_child(_pages.current) if _pages.page_count() > 0 else null
 	for page in [_coins_page, _founder_page, _looks_page]:
 		if page.get_parent() == _pages and not shown.has(page):
@@ -306,7 +310,8 @@ func _build_founder(page: Control) -> void:
 	names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(names)
 	names.add_child(UiTheme.label("Founder", UiTheme.dp(UiTheme.TYPE_TITLE), UiTheme.OUTLINE, true))
-	names.add_child(UiTheme.body("Pay once, keep it for good.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.AMBER_INK))
+	_founder_line = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.AMBER_INK)
+	names.add_child(_founder_line)
 	_founder_perks = VBoxContainer.new()
 	_founder_perks.add_theme_constant_override("separation", UiTheme.dp(3))
 	stack.add_child(_founder_perks)
@@ -314,11 +319,7 @@ func _build_founder(page: Control) -> void:
 		_founder_perks.add_child(PerkLine.new(perk))
 	_founder_buy = _button("Get Founder", "primary")
 	_founder_buy.pressed.connect(_on_buy_founder)
-	# Lies down pale when off, like the stacks beside it.
-	var off := GlossBox.make(UiTheme.PLATE, UiTheme.dp(12), UiTheme.dp(5), 2)
-	off.sunk = true
-	_founder_buy.add_theme_stylebox_override("disabled", off)
-	_founder_buy.add_theme_color_override("font_disabled_color", UiTheme.INK_SOFT)
+	_pale_when_off(_founder_buy)
 	stack.add_child(_founder_buy)
 	var doors := HBoxContainer.new()
 	doors.add_theme_constant_override("separation", UiTheme.dp(8))
@@ -346,6 +347,7 @@ func _build_plus(page: Control) -> void:
 	_plus_button = _button("", "primary")
 	_plus_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_plus_button.pressed.connect(_on_plus)
+	_pale_when_off(_plus_button)
 	plus_row.add_child(_plus_button)
 	var stats_button := _button("Your stats")
 	stats_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -366,8 +368,12 @@ func _button(text: String, kind := "") -> Button:
 	return UiTheme.button(text, UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.dp(44), kind)
 
 
-func _section(text: String) -> Label:
-	return UiTheme.caption(text.to_upper(), UiTheme.dp(UiTheme.TYPE_CAPTION))
+## A key for real money lies down pale when off, like the coin stacks.
+func _pale_when_off(b: Button) -> void:
+	var off := GlossBox.make(UiTheme.PLATE, UiTheme.dp(12), UiTheme.dp(5), 2)
+	off.sunk = true
+	b.add_theme_stylebox_override("disabled", off)
+	b.add_theme_color_override("font_disabled_color", UiTheme.INK_SOFT)
 
 
 func _soft(text: String) -> Label:
@@ -379,8 +385,9 @@ func _soft(text: String) -> Label:
 ## Shows the panel and loads the catalog and prices.
 func open() -> void:
 	SheetMotion.open(self)
-	_pages.go(0, false)
 	_refresh_founder()
+	_refresh_tabs()
+	_pages.go(0, false)
 	if not _busy:
 		_status.text = ""
 	await _load()
@@ -546,6 +553,7 @@ func _refresh_founder() -> void:
 	# Nothing left to bring back once all of it is here.
 	_restore_button.visible = not yours or not plus.is_empty()
 	_fit_fan()
+	_founder_line.text = "Yours for good." if yours else "Pay once, keep it for good."
 	_founder_perks.visible = not yours
 	_founder_buy.visible = not yours
 	var price := String(prices.get(String(founder.get("productId", "")), ""))
@@ -716,7 +724,7 @@ func _use(r: Dictionary) -> void:
 	var res: Dictionary = await Net.equip_cosmetic(slot, id)
 	if not res.is_empty() and not res.get("ok", false):
 		Cosmetics.apply_equipped(res.get("equipped", {}))
-		_status.text = "That one is not on this account. If you bought Founder before, restore it on its page."
+		_status.text = "That one is not on this account. Bought Founder before? Restore your purchases."
 		_refresh_rows()
 		cosmetic_changed.emit(slot, _current(slot))
 

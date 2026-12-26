@@ -176,6 +176,8 @@ func _run() -> void:
 	_shop._pages.go(2, false)
 	_shop.apply_catalog(ScreenshotShop.catalog([], 340))
 	_check(_shop._tabs.tab_count() == 2 and _shop._pages.page_count() == 2 and _shop._pages.current == 1, "without Founder its page leaves, and the Looks stay in view")
+	_shop.apply_owned([])
+	_check(_shop._restore_button.is_visible_in_tree(), "and what was bought can still be restored")
 	RemoteConfig.reset()
 	_shop.apply_catalog(ScreenshotShop.catalog([], 340))
 	_check(_shop._tabs.tab_count() == 3 and _shop._pages.current == 2, "and it comes back in its place")
@@ -228,6 +230,13 @@ func _pages_checks() -> void:
 	_check(_store.asked.is_empty() and not _shop._busy, "a swipe from a stack buys nothing")
 	await _until(func(): return not pages.is_processing())
 	_check(pages.get_child(1).visible and not pages.get_child(0).visible and not pages.get_child(2).visible, "one page shows at rest")
+	for by in [Vector2(0, -50), Vector2(10, -60)]:
+		pages.go(0, false)
+		await process_frame
+		await _drag(from, by, false)
+		_check(_store.asked.is_empty() and not _shop._busy, "a finger moving up from a stack buys nothing")
+	pages.go(1, false)
+	await process_frame
 	await _drag(from, Vector2(-60, 0), false)
 	_check(pages.current == 1, "a short slow drag springs back")
 	await _drag(from, Vector2(-40, 260), true)
@@ -243,6 +252,28 @@ func _pages_checks() -> void:
 	_check(_shop._confirming == "" and _shop._status.text == "", "a turned page takes its question along")
 	_shop._tabs._pick(0)
 	_check(pages.current == 0, "a tab turns the page")
+	await _until(func(): return not pages.is_processing())
+
+	# The pill dragged from Coins to Looks takes the pages along and stays.
+	var strip: TabStrip = _shop._tabs
+	var tab := strip.global_position + strip.tab_rect(0).get_center()
+	await _drag(tab, Vector2(strip.tab_rect(2).get_center().x - strip.tab_rect(0).get_center().x, 0), false)
+	_check(strip.current == 2 and pages.current == 2 and strip._pill_at > 1.9 and pages._at > 1.9, "a dragged pill does not jump back: %s, pages %s" % [strip._pill_at, pages._at])
+	await _until(func(): return not pages.is_processing())
+
+	# Two quick flicks turn two pages; a touch on a passing page only stops it.
+	pages.go(0, false)
+	await process_frame
+	await _drag(from, Vector2(-200, 0), true)
+	await _drag(from, Vector2(-200, 0), true)
+	_check(pages.current == 2, "two quick flicks turn two pages, got %d" % pages.current)
+	await _until(func(): return not pages.is_processing())
+	pages.go(0)
+	for i in 5:
+		await process_frame
+	_touch(from, true)
+	_touch(from, false)
+	_check(pages.current == 0 and _store.asked.is_empty(), "a touch on a passing page presses nothing")
 	await _until(func(): return not pages.is_processing())
 
 

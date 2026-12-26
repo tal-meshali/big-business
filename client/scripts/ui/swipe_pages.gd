@@ -24,6 +24,9 @@ const TURN_AT := 0.35
 const FLICK_DP := 350.0
 ## How much the first and last page give when pulled past their place.
 const GIVE := 0.2
+## Pages with more of the way than this ahead are caught by a touch at once,
+## as a moving list is: the touch presses nothing that is only passing by.
+const PASSING := 0.1
 
 enum Drag { NONE, WAITING, MOVING }
 
@@ -63,6 +66,15 @@ func go(i: int, animate := true) -> void:
 		_rest()
 	if other:
 		turned.emit(i)
+
+
+## Puts the pages between two of them, for a tab pill held by a finger; `go`
+## lets them settle.
+func hold(at: float) -> void:
+	_drag = Drag.NONE
+	_speed = 0.0
+	set_process(false)
+	_move_to(at)
 
 
 func _rest() -> void:
@@ -125,6 +137,9 @@ func _input(event: InputEvent) -> void:
 			var ours := get_global_rect().has_point(event.position) and (sheet == null or SheetMotion.is_top(sheet))
 			_drag = Drag.WAITING if ours else Drag.NONE
 			_from = event.position
+			if ours and absf(_at - current) > PASSING:
+				_grab(event.position)
+				get_viewport().set_input_as_handled()
 		elif _drag != Drag.NONE:
 			_release(event.canceled)
 	elif event is InputEventMouseMotion and _drag != Drag.NONE:
@@ -141,18 +156,15 @@ func _track(at: Vector2) -> void:
 			return
 		if d.length() < UiTheme.dp(SLOP_DP):
 			return
+		# The same signal a scrolling list sends: a pressed button lets go.
+		# WHY whichever way it went: a finger that moves up to scroll must not
+		# buy what it started on.
+		propagate_notification(NOTIFICATION_SCROLL_BEGIN)
 		if absf(d.x) <= absf(d.y):
 			_drag = Drag.NONE
 			return
 		# WHY from here: the slop is not added, so the page does not jump.
-		_from = at
-		_drag = Drag.MOVING
-		_grabbed_at = _at
-		_speed = 0.0
-		_last_x = at.x
-		_last_us = Time.get_ticks_usec()
-		# The same signal a scrolling list sends: a pressed button lets go.
-		propagate_notification(NOTIFICATION_SCROLL_BEGIN)
+		_grab(at)
 	var dir := 1.0 if is_layout_rtl() else -1.0
 	var to := _grabbed_at + (at.x - _from.x) * dir / _step()
 	var last := page_count() - 1.0
@@ -167,6 +179,15 @@ func _track(at: Vector2) -> void:
 	get_viewport().set_input_as_handled()
 
 
+func _grab(at: Vector2) -> void:
+	_from = at
+	_drag = Drag.MOVING
+	_grabbed_at = _at
+	_speed = 0.0
+	_last_x = at.x
+	_last_us = Time.get_ticks_usec()
+
+
 func _release(canceled: bool) -> void:
 	var moving := _drag == Drag.MOVING
 	_drag = Drag.NONE
@@ -177,11 +198,16 @@ func _release(canceled: bool) -> void:
 		_speed = 0.0
 	var to := current
 	var flick := UiTheme.dp(FLICK_DP) / _step()
-	if canceled:
+	if canceled or _at == _grabbed_at:
+		# Only touched on its way: it goes on.
 		_speed = 0.0
 	elif absf(_speed) > flick:
-		# The next page the way the finger went, from where it let go.
-		to = ceili(_at) if _speed > 0.0 else floori(_at)
+		# The next page the way the finger went. WHY from `current` too: a
+		# second flick before the first page has arrived turns another.
+		to = maxi(ceili(_at), current + 1) if _speed > 0.0 else mini(floori(_at), current - 1)
+	elif absf(_grabbed_at - roundf(_grabbed_at)) > 0.01:
+		# Caught between two pages: the nearer one.
+		to = roundi(_at)
 	elif absf(_at - current) > TURN_AT:
 		to = current + int(signf(_at - current))
 	to = clampi(to, 0, page_count() - 1)

@@ -26,6 +26,7 @@ func _init() -> void:
 		var card := CardView.new()
 		card.setup(-1, i, 0, true)
 		card.preview_look = SAMPLES[i]
+		card.accessibility_name = "Sample company: %s" % SAMPLES[i]["name"]
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.focus_mode = Control.FOCUS_NONE
 		card.pivot_offset = Vector2(CardView.W / 2.0, CardView.H)
@@ -48,4 +49,4 @@ func _place() -> void:
 	for card in _cards:
 		var side := signf(card.rotation)
 		card.scale = Vector2.ONE * k
-		card.position = Vector2(size.x / 2.0 + side * tall * 0.36, foot - (tall * 0.03 if side != 0.0 else tall * 0.04)) - card.pivot_offset
+		card.position = Vector2(size.x / 2.0 + side * tall * 0.46, foot - (tall * 0.03 if side != 0.0 else tall * 0.04)) - card.pivot_offset

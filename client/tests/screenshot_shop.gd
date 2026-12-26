@@ -87,6 +87,7 @@ func _run() -> void:
 	await _shot("shop_confirm")
 	_shop._confirming = ""
 	_shop._on_action("back_gilded")
+	_shop._pages.go(0, false)
 	await _shot("shop_short")
 	net.set_coins(-260)
 	_shop._status.text = ""

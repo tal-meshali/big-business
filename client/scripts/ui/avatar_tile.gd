@@ -27,6 +27,7 @@ var piece: Dictionary = {}
 var worn := false:
 	set(v):
 		worn = v
+		_retitle()
 		queue_redraw()
 		if _art != null:
 			_art.queue_redraw()
@@ -46,8 +47,7 @@ static func make(p_piece: Dictionary, p_s: float) -> AvatarTile:
 	t.flat = true
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
 		t.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	t.tooltip_text = t.describe()
-	t.accessibility_name = t.tooltip_text
+	t._retitle()
 	t._art = Control.new()
 	t._art.clip_contents = true
 	t._art.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -63,9 +63,16 @@ func owned() -> bool:
 	return bool(piece.get("owned", false))
 
 
+func _retitle() -> void:
+	tooltip_text = describe()
+	accessibility_name = tooltip_text
+
+
 ## "Top hat, 140 coins", for tooltips and screen readers.
 func describe() -> String:
 	var title := String(piece.get("name", ""))
+	if worn:
+		return title + ", wearing"
 	if owned():
 		return title
 	if int(piece.get("level", 0)) > 0:
@@ -97,9 +104,12 @@ func _sunk() -> float:
 
 func _draw() -> void:
 	var box := Rect2(Vector2(0, _sunk()), size - Vector2(0, 2.0 * s))
-	var fill := UiTheme.PLATE_ON if worn or tried else Color.WHITE
+	var fill := UiTheme.PLATE_ON if worn else Color.WHITE
 	var plate := UiTheme.ink_box(fill, 12.0 * s, maxf(2.0, 1.2 * s))
-	plate.border_color = UiTheme.OUTLINE if worn or tried else UiTheme.PLATE_EDGE
+	plate.border_color = UiTheme.OUTLINE if worn else UiTheme.PLATE_EDGE
+	if tried:
+		plate.set_border_width_all(int(2.4 * s))
+		plate.border_color = UiTheme.VIOLET
 	plate.border_width_bottom += 0 if _sunk() > 0.0 else int(2.0 * s)
 	draw_style_box(plate, box)
 	if has_focus():

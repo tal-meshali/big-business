@@ -7,6 +7,10 @@ extends Control
 ## with its price or its level at the foot; leaving the tab or the page takes
 ## it off again.
 ##
+## The look on the page is the truth until the server has it: a change that could
+## not be saved stays on, also over closing and opening the page, and is sent
+## again once the server answers.
+##
 ## Prices, levels and what is owned come from the server (AvatarApi); `apply`
 ## takes that answer, so tests and screenshots need none.
 
@@ -26,6 +30,13 @@ const REFUSALS := {
 	"price changed": "The price has just changed. Look again.",
 	"not enough coins": "You do not have enough coins.",
 	"locked piece": "One of those pieces is not yours any more.",
+	"RPC function not found": "The game server is older than this app. Your avatar can be changed once it is updated.",
+}
+## What the colours are called, for tooltips and screen readers.
+const COLOR_NAMES := {
+	"skin": ["Porcelain", "Light", "Warm beige", "Tan", "Bronze", "Brown", "Dark brown", "Deep brown"],
+	"hairColor": ["Black", "Dark brown", "Light brown", "Blond", "Ginger", "Silver", "Blue", "Pink"],
+	"cloth": ["Blue", "Red", "Green", "Amber", "Purple", "Pink", "Teal", "Cream", "Grey", "Charcoal"],
 }
 
 ## Design points to px; notch (x) and home indicator (y) in px. Set both
@@ -44,20 +55,33 @@ var _level := 1
 var _slot := "kind"
 ## The piece being tried on without having it ({}: none).
 var _trying: Dictionary = {}
+## Colours picked for it, which are not on the player's own clothes yet.
+var _tint: Dictionary = {}
+## The look before "Surprise me" ({}: nothing to undo).
+var _before: Dictionary = {}
+## Whose look and pieces these are.
+var _owner := ""
 var _tabs: Dictionary = {}
 var _tab_scroll: ScrollContainer
 var _swatches: HBoxContainer
+## The colour the swatches set, and which one is on.
+var _swatch_key := ""
+var _swatch_on := 0
 var _grid: GridContainer
 var _scroll: ScrollContainer
+var _more: Control
 var _note: Label
 var _action: Button
 var _close_button: Button
 var _coins: Button
 var _shuffle: Button
+var _undo: Button
 var _retry: Button
 var _save_timer: Timer
 ## A request is on its way; one at a time, as each rewrites the same row.
 var _busy := false
+## The piece being paid for ("": none).
+var _buying := ""
 var _serial := 0
 
 
@@ -88,6 +112,8 @@ func _ready() -> void:
 	_save_timer.timeout.connect(_save)
 	add_child(_save_timer)
 	Net.coins_changed.connect(func(_c: int) -> void: _show_coins())
+	Net.connected.connect(_on_online)
+	Net.reconnected.connect(_on_online)
 	SheetMotion.attach(self, self, _leave).dim_above()
 	var grabber := Control.new()
 	grabber.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
@@ -113,16 +139,22 @@ func _build_top() -> Control:
 	pad.add_theme_constant_override("margin_top", _px(8))
 	var row := HBoxContainer.new()
 	pad.add_child(row)
-	_shuffle = UiTheme.button("Surprise me", _px(UiTheme.TYPE_BODY), _px(44))
+	row.add_theme_constant_override("separation", _px(8))
+	_shuffle = UiTheme.button("Surprise me", _px(UiTheme.TYPE_BODY), _px(48))
 	_shuffle.tooltip_text = "Dress in random pieces you have"
 	_shuffle.pressed.connect(_on_shuffle)
 	row.add_child(_shuffle)
+	_undo = UiTheme.button("Undo", _px(UiTheme.TYPE_BODY), _px(48), "ghost")
+	_undo.tooltip_text = "Back to what you wore before"
+	_undo.visible = false
+	_undo.pressed.connect(_on_undo)
+	row.add_child(_undo)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(gap)
 	_coins = Button.new()
-	_coins.custom_minimum_size = Vector2(_px(84), _px(44))
+	_coins.custom_minimum_size = Vector2(_px(84), _px(48))
 	_coins.flat = true
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 		_coins.add_theme_stylebox_override(state, StyleBoxEmpty.new())
@@ -151,7 +183,7 @@ func _build_sheet() -> Control:
 	_tab_scroll = ScrollContainer.new()
 	_tab_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	_tab_scroll.custom_minimum_size.y = _px(44)
+	_tab_scroll.custom_minimum_size.y = _px(48)
 	stack.add_child(_tab_scroll)
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", _px(16))
@@ -176,7 +208,10 @@ func _build_sheet() -> Control:
 	_scroll.custom_minimum_size.y = _px(150)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	stack.add_child(_scroll)
+	var pane := MarginContainer.new()
+	pane.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pane.add_child(_scroll)
+	stack.add_child(pane)
 	_grid = GridContainer.new()
 	_grid.columns = COLUMNS
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -188,6 +223,12 @@ func _build_sheet() -> Control:
 	holder.add_theme_constant_override("margin_top", _px(3))
 	_scroll.add_child(holder)
 	_scroll.resized.connect(_size_tiles)
+	_more = Control.new()
+	_more.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_more.draw.connect(_draw_more)
+	pane.add_child(_more)
+	_scroll.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _more.queue_redraw())
+	_scroll.get_v_scroll_bar().changed.connect(_more.queue_redraw)
 	TouchScroll.watch(_scroll)
 
 	_note = UiTheme.body("", _px(UiTheme.TYPE_BODY))
@@ -229,7 +270,7 @@ func _tab(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.toggle_mode = true
-	b.custom_minimum_size = Vector2(_px(48), _px(44))
+	b.custom_minimum_size = Vector2(_px(48), _px(48))
 	b.add_theme_font_override("font", UiTheme.ui_font())
 	b.add_theme_font_size_override("font_size", _px(UiTheme.TYPE_BODY))
 	for state in ["normal", "hover", "pressed", "hover_pressed"]:
@@ -251,14 +292,24 @@ func _tab(text: String) -> Button:
 # ---------------------------------------------------------------------------
 
 func open() -> void:
-	_look = Net.my_look()
-	_saved = _look
+	if _owner != Net.user_id:
+		_owner = Net.user_id
+		_items = []
+		_look = {}
+		_saved = {}
+		_level = 1
+	# A change the server does not have yet stays on.
+	if not _busy and _look == _saved:
+		_look = Net.my_look()
+		_saved = _look
+	_forget_undo()
 	stage.look = _look
 	stage.tier = Net.swag
-	_level = 1
+	_show_coins()
 	SheetMotion.open(self)
 	show_slot("kind")
 	_load()
+	_save()
 
 
 func close() -> void:
@@ -276,7 +327,17 @@ func _leave() -> void:
 	_save()
 
 
-func _load() -> void:
+## The server can be reached again: send what it has not got.
+func _on_online() -> void:
+	if _owner != Net.user_id or _look.is_empty():
+		return
+	if visible:
+		_load()
+	_save()
+
+
+## Asks for the pieces, prices and level. False when no answer came.
+func _load() -> bool:
 	_serial += 1
 	var mine := _serial
 	_retry.visible = false
@@ -284,16 +345,18 @@ func _load() -> void:
 		_say("Opening your wardrobe…")
 	var data := await AvatarApi.state()
 	if mine != _serial:
-		return
-	if data.is_empty():
-		_say(_refusal("The wardrobe did not open. Try again in a moment."))
+		return not data.has("error")
+	if data.has("error"):
+		_show_foot()
+		_say(_refusal(data, "The wardrobe did not open. Try again in a moment."))
 		_retry.visible = true
-		return
+		return false
 	# What was changed while waiting stays on.
-	if _look == _saved:
+	if not _busy and _look == _saved:
 		_look = Net.my_look()
 		_saved = _look
 	apply(data)
+	return true
 
 
 ## The server's answer: {level, items}. The coins are in Net.
@@ -303,8 +366,24 @@ func apply(data: Dictionary) -> void:
 	_items = data.get("items", []).filter(func(it: Dictionary) -> bool:
 		# A piece from a newer server, which this build cannot draw.
 		return AvatarLook.PIECES.get(it.get("slot"), []).has(it.get("id")))
+	# The piece on trial as it is now: its price may have changed, or it is
+	# theirs already.
+	if not _trying.is_empty():
+		var now := _piece(_trying["id"])
+		if now.is_empty() or bool(now.get("owned", false)):
+			_drop_trial()
+		else:
+			_trying = now
 	stage.look = _worn()
 	_fill()
+
+
+## The row of piece `id`, or {}.
+func _piece(id: String) -> Dictionary:
+	for it: Dictionary in _items:
+		if it["id"] == id:
+			return it
+	return {}
 
 
 # ---------------------------------------------------------------------------
@@ -359,14 +438,14 @@ func _size_tiles() -> void:
 func _worn() -> Dictionary:
 	if _trying.is_empty():
 		return _look
-	return _look.merged({_trying["slot"]: _trying["id"]}, true)
+	return _look.merged(_tint, true).merged({_trying["slot"]: _trying["id"]}, true)
 
 
 ## Everything that follows from the look: marks, colours, the foot.
 func _refresh() -> void:
 	var shown := _worn()
 	for t in tiles:
-		t.worn = _look.get(_slot) == t.piece["id"] and _trying.is_empty()
+		t.worn = _look.get(_slot) == t.piece["id"]
 		t.tried = _trying.get("id", "") == t.piece["id"]
 		var on := shown.merged({_slot: t.piece["id"]}, true)
 		# Hair is judged without the hat over it.
@@ -374,51 +453,77 @@ func _refresh() -> void:
 			on["hat"] = "hat_none"
 		t.look = on
 	_fill_swatches(shown)
+	_shuffle.disabled = _items.is_empty()
 	_show_foot()
 
 
 func _fill_swatches(shown: Dictionary) -> void:
 	var key: String = COLOR_OF.get(_slot, "")
-	if (key == "skin" and shown.get("kind") != "person") or UNDYED.has(shown.get(_slot)):
+	if (key == "skin" and shown.get("kind") != "person") or UNDYED.has(shown.get(_slot)) or _items.is_empty():
 		key = ""
-	for c in _swatches.get_children():
-		_swatches.remove_child(c)
-		c.queue_free()
 	_swatches.get_parent().visible = key != ""
-	if key == "":
-		return
-	var colors: Array = {"skin": AvatarArt.SKIN, "hairColor": AvatarArt.HAIR}.get(key, AvatarArt.CLOTH)
+	_swatch_on = int(shown.get(key, 0))
+	var titles: Array = COLOR_NAMES.get(key, COLOR_NAMES["cloth"])
+	# WHY kept while the key is: a rebuilt button would lose the focus.
+	if key != _swatch_key:
+		_swatch_key = key
+		for c in _swatches.get_children():
+			_swatches.remove_child(c)
+			c.queue_free()
+		if key != "":
+			_build_swatches({"skin": AvatarArt.SKIN, "hairColor": AvatarArt.HAIR}.get(key, AvatarArt.CLOTH))
+	for i in _swatches.get_child_count():
+		var b: Button = _swatches.get_child(i)
+		b.tooltip_text = titles[i]
+		b.accessibility_name = titles[i] + (", selected" if i == _swatch_on else "")
+		b.queue_redraw()
+
+
+func _build_swatches(colors: Array) -> void:
 	for i in colors.size():
 		var b := Button.new()
 		b.flat = true
 		b.focus_mode = Control.FOCUS_ALL
-		b.custom_minimum_size = Vector2(0, _px(44))
+		b.custom_minimum_size = Vector2(0, _px(48))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.tooltip_text = "Colour %d of %d" % [i + 1, colors.size()]
-		b.accessibility_name = b.tooltip_text
 		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 			b.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-		b.draw.connect(_draw_swatch.bind(b, colors[i], int(_look.get(key, 0)) == i))
-		b.pressed.connect(func() -> void: _change({key: i}))
+		b.draw.connect(_draw_swatch.bind(b, colors[i], i))
+		b.pressed.connect(func() -> void: _on_swatch(i))
 		_swatches.add_child(b)
 
 
-func _draw_swatch(b: Button, color: Color, on: bool) -> void:
+func _draw_swatch(b: Button, color: Color, i: int) -> void:
 	var c := b.size / 2.0
 	var r := minf(b.size.x / 2.0 - 2.0 * s, 15.0 * s)
-	if on:
+	if b.has_focus():
+		b.draw_arc(c, r + 1.0 * s, 0.0, TAU, 40, UiTheme.VIOLET, 2.0 * s, true)
+	if i == _swatch_on:
 		b.draw_circle(c, r, UiTheme.OUTLINE, true, -1.0, true)
 		b.draw_circle(c, r - 1.5 * s, UiTheme.GOLD, true, -1.0, true)
-	elif b.has_focus():
-		b.draw_circle(c, r, UiTheme.VIOLET, true, -1.0, true)
 	b.draw_circle(c, r - 3.5 * s, UiTheme.OUTLINE, true, -1.0, true)
 	b.draw_circle(c, r - 4.9 * s, color, true, -1.0, true)
 
 
+## While pieces go on below the edge: the paper fades over them, with an arrow.
+func _draw_more() -> void:
+	var bar := _scroll.get_v_scroll_bar()
+	if bar.value + bar.page >= bar.max_value - 2.0 * s:
+		return
+	var w := _scroll.size.x
+	var y := _scroll.size.y
+	var up := y - 34.0 * s
+	var clear := Color(UiTheme.CREAM, 0.0)
+	_more.draw_polygon(PackedVector2Array([Vector2(0, up), Vector2(w, up), Vector2(w, y), Vector2(0, y)]), PackedColorArray([clear, clear, UiTheme.CREAM, UiTheme.CREAM]))
+	var c := Vector2(w / 2.0, y - 10.0 * s)
+	_more.draw_circle(c, 9.0 * s, UiTheme.VIOLET, true, -1.0, true)
+	_more.draw_polyline(PackedVector2Array([c + Vector2(-4, -1.8) * s, c + Vector2(0, 2.4) * s, c + Vector2(4, -1.8) * s]), Color.WHITE, 2.0 * s, true)
+
+
 ## The line and the button at the foot.
 func _show_foot() -> void:
-	_action.visible = not _trying.is_empty()
 	_close_button.text = "Done" if _trying.is_empty() else "Close"
+	_action.visible = false
 	if _trying.is_empty():
 		_say("")
 		return
@@ -426,20 +531,23 @@ func _show_foot() -> void:
 	var need := int(_trying.get("level", 0))
 	var price := int(_trying.get("price", 0))
 	_action.disabled = false
-	if need > 0:
+	if _buying == _trying["id"]:
+		_action.visible = true
 		_action.disabled = true
-		_action.text = "Level %d" % need
+		_action.text = "Buying…"
+		_say(title)
+	elif need > 0:
 		_say("%s comes free at level %d. You are level %d." % [title, need, _level])
 	elif Net.coins >= price:
+		_action.visible = true
 		_action.text = "Buy for %d coins" % price
 		_say(title)
 	elif sells_coins:
+		_action.visible = true
 		_action.text = "Get coins"
 		_say("%s costs %d coins. You need %d more." % [title, price, price - Net.coins])
 	else:
-		_action.disabled = true
-		_action.text = "%d coins" % price
-		_say("You need %d more coins. Every game pays some." % (price - Net.coins))
+		_say("%s costs %d coins. You need %d more, and every game pays some." % [title, price, price - Net.coins])
 
 
 func _say(text: String) -> void:
@@ -447,8 +555,8 @@ func _say(text: String) -> void:
 	_note.get_parent().visible = not text.is_empty()
 
 
-func _refusal(otherwise: String) -> String:
-	return REFUSALS.get(AvatarApi.last_error, otherwise)
+func _refusal(answer: Dictionary, otherwise: String) -> String:
+	return REFUSALS.get(answer["error"], otherwise)
 
 
 # ---------------------------------------------------------------------------
@@ -458,8 +566,11 @@ func _refusal(otherwise: String) -> String:
 func _on_tile(it: Dictionary) -> void:
 	if bool(it.get("owned", false)):
 		_trying = {}
+		_tint = {}
 		_change({it["slot"]: it["id"]})
 		return
+	if _trying.get("id", "") != it["id"]:
+		_tint = {}
 	_trying = it
 	stage.change(_worn())
 	_refresh()
@@ -470,8 +581,19 @@ func _on_tile(it: Dictionary) -> void:
 			_scroll.ensure_control_visible(t)
 
 
+## A colour for the piece on trial waits with it; any other is worn at once.
+func _on_swatch(i: int) -> void:
+	if _trying.is_empty():
+		_change({_swatch_key: i})
+		return
+	_tint = {_swatch_key: i}
+	stage.change(_worn())
+	_refresh()
+
+
 ## Puts `part` on and saves it soon.
 func _change(part: Dictionary) -> void:
+	_forget_undo()
 	_look = _look.merged(part, true)
 	stage.change(_worn())
 	_tabs["hair"].visible = _look.get("kind") == "person"
@@ -483,11 +605,13 @@ func _drop_trial() -> void:
 	if _trying.is_empty():
 		return
 	_trying = {}
+	_tint = {}
 	stage.look = _look
 	_refresh()
 
 
 func _on_shuffle() -> void:
+	var before := _look if _before.is_empty() else _before
 	var part := {}
 	for slot in AvatarLook.SLOTS:
 		var have := _items.filter(func(it: Dictionary) -> bool: return it["slot"] == slot and bool(it.get("owned", false)))
@@ -497,50 +621,88 @@ func _on_shuffle() -> void:
 		part[key] = randi() % int(AvatarLook.COLORS[key])
 	if _items.is_empty():
 		return
+	_dress(part)
+	_before = before
+	_undo.visible = true
+
+
+func _on_undo() -> void:
+	_dress(_before)
+
+
+## A whole outfit at once.
+func _dress(part: Dictionary) -> void:
 	_trying = {}
+	_tint = {}
 	_change(part)
 	if _slot == "hair" and _look["kind"] != "person":
 		show_slot("kind")
 
 
+func _forget_undo() -> void:
+	_before = {}
+	_undo.visible = false
+
+
 func _on_action() -> void:
-	if _trying.is_empty() or _busy:
+	if _trying.is_empty() or not _buying.is_empty():
 		return
 	if Net.coins < int(_trying["price"]):
 		coins_wanted.emit()
 		return
 	var it := _trying
-	_action.disabled = true
-	_action.text = "Buying…"
+	var tint := _tint
+	_buying = it["id"]
+	_show_foot()
+	# Behind a save that is on its way.
+	while _busy:
+		await get_tree().process_frame
 	_busy = true
 	var data := await AvatarApi.buy(it["id"], int(it["price"]))
 	_busy = false
-	if data.is_empty():
-		# The price or the coins may not be what they were.
-		var why := _refusal("That did not go through. Nothing was paid.")
-		await _load()
+	var why := ""
+	if data.has("error"):
+		# WHY the look again: an answer lost on the way back says nothing about
+		# the coins. What is owned now does.
+		why = _refusal(data, "That did not go through. Nothing was paid.")
+		if not await _load():
+			why = "The answer did not come through. If the coins were taken, %s is yours." % it["name"]
+		elif bool(_piece(it["id"]).get("owned", false)):
+			why = ""
+			data = {}
+	_buying = ""
+	if not why.is_empty():
+		_show_foot()
 		_say(why)
 		_save()
 		return
-	_look = _look.merged({it["slot"]: it["id"]}, true)
-	_trying = {}
-	apply(data)
-	stage.change(_look)
+	_look = _look.merged(tint, true).merged({it["slot"]: it["id"]}, true)
+	if _trying.get("id", "") == it["id"]:
+		_trying = {}
+		_tint = {}
+	_forget_undo()
+	if not data.is_empty():
+		apply(data)
+	stage.change(_worn())
+	_refresh()
 	stage.cheer()
 	_save()
 
 
 ## Sends the look when it is not what the server has.
 func _save() -> void:
-	if _busy or _look == _saved:
+	if _busy or _look == _saved or _look.is_empty():
 		return
 	_busy = true
+	var who := _owner
 	while _look != _saved:
 		var sending := _look
 		var data := await AvatarApi.wear(sending)
-		if data.is_empty():
-			_say(_refusal("Your avatar was not saved. Try again in a moment."))
-			if AvatarApi.last_error == "locked piece":
+		if who != _owner:
+			break
+		if data.has("error"):
+			_say(_refusal(data, "Your avatar is not saved yet. It will be tried again."))
+			if data["error"] == "locked piece":
 				_look = Net.my_look()
 				_saved = _look
 				stage.look = _worn()
@@ -556,6 +718,7 @@ func _save() -> void:
 
 func _show_coins() -> void:
 	_coins.disabled = not sells_coins
+	_coins.focus_mode = Control.FOCUS_ALL if sells_coins else Control.FOCUS_NONE
 	_coins.tooltip_text = "%d coins" % Net.coins
 	_coins.accessibility_name = _coins.tooltip_text
 	var font := UiTheme.display_font()
@@ -569,6 +732,10 @@ func _show_coins() -> void:
 func _draw_coins() -> void:
 	var box := Rect2(0, 4.0 * s, _coins.size.x, _coins.size.y - 8.0 * s)
 	_coins.draw_style_box(UiTheme.ink_box(UiTheme.CREAM, box.size.y / 2.0, maxf(2.0, 1.5 * s)), box)
+	if _coins.has_focus():
+		var ring := UiTheme.ink_box(Color.TRANSPARENT, box.size.y / 2.0 + 3.0 * s, 2.0 * s)
+		ring.border_color = UiTheme.GOLD_PALE
+		_coins.draw_style_box(ring, box.grow(3.0 * s))
 	var r := 11.0 * s
 	var c := Vector2(box.position.x + r + 6.0 * s, box.get_center().y)
 	CapitalChip.coin(_coins, c, r, true)

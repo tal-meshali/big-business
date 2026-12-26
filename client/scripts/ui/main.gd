@@ -1035,7 +1035,8 @@ func _press_identity(to: Vector2, seconds: float, curve: Tween.TransitionType) -
 	_press_tween.tween_property(_identity, "scale", to, seconds).set_trans(curve).set_ease(Tween.EASE_OUT)
 
 
-## The HUD name follows the account's name; an account that has not picked one shows a stand-in, not the random string.
+## The HUD name follows the account's name; an account that has not picked one
+## shows a stand-in, not the random string.
 func _show_name() -> void:
 	var who := Net.display_name.strip_edges() if Net.named else ""
 	_name_label.text = who if not who.is_empty() else "New investor"

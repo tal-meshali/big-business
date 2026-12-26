@@ -758,7 +758,7 @@ func _name_tag(seat: int, spot: Vector2, room: float) -> void:
 	pill.position.x = clampf(pill.position.x, 4.0 * s, size.x - 4.0 * s - pill.size.x)
 	# Light enough for the ink on it, whatever they wear.
 	var tint := _suit_color(seat)
-	tint = tint.lightened(0.35 if tint.get_luminance() > 0.2 else 0.6)
+	tint = tint.lightened(0.35 if tint.get_luminance() > 0.3 else 0.6)
 	g.draw_style_box(_box(UiTheme.GOLD if seat == _my_seat else tint, 6.0, 2.0), pill)
 	g.draw_string(font, Vector2(pill.position.x + 7.0 * s, pill.get_center().y + px * 0.35), fit[0], HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.OUTLINE)
 
@@ -1143,7 +1143,10 @@ func _suit_color(seat: int) -> Color:
 
 ## A player's head alone, `r` px round, as the agenda shows who collected.
 func _head_icon(at: Vector2, r: float, seat: int) -> void:
-	AvatarArt.head(g, at, r, _looks[seat])
+	# Wide ears, manes and brims stay beside the text.
+	var look := _looks[seat]
+	var wide: bool = look.get("kind") in ["elephant", "lion"] or look.get("hat") in ["hat_viking", "hat_cowboy"]
+	AvatarArt.head(g, at, r * (0.72 if wide else 1.0), look)
 
 
 static var _parts: Dictionary = {}

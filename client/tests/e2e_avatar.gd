@@ -25,14 +25,17 @@ func _run() -> void:
 	# this script is compiled.
 	var api = load("res://scripts/net/avatar_api.gd")
 	var state: Dictionary = await api.state()
-	if state.is_empty() or net.coins != 100 or net.look != AvatarLook.starter(net.user_id):
-		return _fail("a new player has 100 coins and the starter look, got %d %s" % [net.coins, api.last_error])
-	if not (await api.buy("top_space", 400)).is_empty() or api.last_error != "not enough coins":
-		return _fail("a piece beyond the coins should be refused, got '%s'" % api.last_error)
-	if not (await api.buy("hat_beanie", 1)).is_empty() or api.last_error != "price changed":
-		return _fail("a price the player never saw should be refused, got '%s'" % api.last_error)
-	if not (await api.wear(net.look.merged({"kind": "dinosaur"}, true))).is_empty() or api.last_error != "locked piece":
-		return _fail("a level piece should be refused at level 1, got '%s'" % api.last_error)
+	if state.has("error") or net.coins != 100 or net.look != AvatarLook.starter(net.user_id):
+		return _fail("a new player has 100 coins and the starter look, got %d %s" % [net.coins, state.get("error", "")])
+	var refused: Dictionary = await api.buy("top_space", 400)
+	if refused.get("error", "") != "not enough coins":
+		return _fail("a piece beyond the coins should be refused, got '%s'" % refused.get("error", ""))
+	refused = await api.buy("hat_beanie", 1)
+	if refused.get("error", "") != "price changed":
+		return _fail("a price the player never saw should be refused, got '%s'" % refused.get("error", ""))
+	refused = await api.wear(net.look.merged({"kind": "dinosaur"}, true))
+	if refused.get("error", "") != "locked piece":
+		return _fail("a level piece should be refused at level 1, got '%s'" % refused.get("error", ""))
 
 	var panel = load("res://scripts/ui/avatar_panel.gd").new()
 	root.add_child(panel)

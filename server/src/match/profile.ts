@@ -1,6 +1,7 @@
 /**
- * The profile storage row: the only place it is read or written. Used by the
- * profile RPCs and by the awards step at the end of a match.
+ * The profile storage row. Read here; written here too, except by wallet.ts,
+ * which stores a coin change together with other rows. Used by the profile
+ * RPCs and by the awards step at the end of a match.
  */
 import { reject, requireUser } from './input';
 import { normalizeProgress, PROFILE_COLLECTION, PROFILE_KEY, type Progress } from './progression';
@@ -43,8 +44,7 @@ export function readProgress(nk: nkruntime.Nakama, userId: string): Progress {
  * never write it). With `version` from loadProfile the write only succeeds
  * when the row is unchanged since it was read, so two concurrent claims
  * cannot both be paid; the loser is told to try again. Without `version` the
- * write is unconditional (the awards step ends on that after its versioned
- * tries: a finished game must be paid even while claims keep racing it).
+ * write is unconditional; nothing that runs beside a coin change may use that.
  */
 export function saveProfile(nk: nkruntime.Nakama, userId: string, p: Progress, version?: string | null): void {
   const req: nkruntime.StorageWriteRequest = { collection: PROFILE_COLLECTION, key: PROFILE_KEY, userId, value: p, permissionRead: 1, permissionWrite: 0 };

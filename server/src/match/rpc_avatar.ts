@@ -7,7 +7,7 @@
 import { publishKey } from './account_meta';
 import { allowedLook, avatarCatalog, avatarItem, buyProblem, lockedPiece, normalizeLook, priceOf, type AvatarItem, type AvatarLook, type Closet } from './avatar';
 import { parseBody, readString, refuse, type Body } from './input';
-import { loadCaller, readProgress, saveProfile } from './profile';
+import { loadCaller, loadProfile, readProgress, saveProfile } from './profile';
 import { addCoins, type Progress } from './progression';
 import { ownsEverything } from './purchases';
 import { checkRate } from './ratelimit';
@@ -26,6 +26,23 @@ function closetOf(p: Progress, everything: boolean): Closet {
 export function readLook(nk: nkruntime.Nakama, userId: string): AvatarLook | null {
   const p = readProgress(nk, userId);
   return p.look ? allowedLook(p.look, closetOf(p, ownsEverything(nk, userId))) : null;
+}
+
+/**
+ * After an "all" grant was given or taken back: takes off what `userId` may
+ * not wear any more, in the profile row and in the copy friends see. Never
+ * throws: every reader that seats the look checks it again (readLook).
+ */
+export function fitLook(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string): void {
+  try {
+    const { progress, version } = loadProfile(nk, userId);
+    if (!progress.look) return;
+    const look = allowedLook(progress.look, closetOf(progress, ownsEverything(nk, userId)));
+    if (JSON.stringify(look) !== JSON.stringify(progress.look)) saveProfile(nk, userId, { ...progress, look }, version);
+    publishKey(nk, logger, userId, LOOK_KEY, look);
+  } catch (e) {
+    logger.warn('look of %s not refitted: %s', userId, String(e));
+  }
 }
 
 function state(p: Progress, everything: boolean, percent: number): string {

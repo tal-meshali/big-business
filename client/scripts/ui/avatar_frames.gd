@@ -24,7 +24,8 @@ static func draw(ci: CanvasItem, c: Vector2, r: float, u: float, fill: Color, fr
 	if not METAL.has(frame):
 		return Swag.draw_disc(ci, c, r, u, fill, tier, plain_ring, dim)
 	var cols: Array = METAL[frame]
-	var width := maxf(3.0 * u, r * 0.2)
+	# Thinner at the table: a frame must not cost the face its size.
+	var width := maxf(2.4 * u, r * (0.14 if r < 20.0 * u else 0.2))
 	var outer := r - 1.1 * u
 	var mid := outer - width * 0.5
 	ci.draw_circle(c, r, UiTheme.OUTLINE, true, -1.0, true)

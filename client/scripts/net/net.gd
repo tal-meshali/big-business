@@ -1493,7 +1493,7 @@ func _switch_to_social(name: String, token: String) -> bool:
 	# Another account: whether it has a name is not known until it says.
 	named = false
 	swag = ""
-	coins = 0
+	set_coins(0)
 	look = {}
 	provider = name
 	save_settings()

@@ -6,6 +6,7 @@
 import { availableCosmetics, dropUnavailable } from './cosmetics';
 import { isClientError, isUserId, parseBody, readString, refuse, reject, requireServer, requireUser } from './input';
 import { loadProfile, saveProfile } from './profile';
+import { fitLook } from './rpc_avatar';
 import { readOwned, revenueCatKey, setGranted, syncOwned } from './purchases';
 import { checkRate } from './ratelimit';
 import { readRemoteConfig } from './rpc_config';
@@ -137,6 +138,7 @@ export const rpcGrantUnlock: nkruntime.RpcFunction = (ctx, logger, nk, payload) 
   refuse(isUserId(userId) ? '' : 'invalid user');
   const revoke = req['revoke'] === true;
   const owned = setGranted(nk, userId as string, id, revoke, logger);
+  fitLook(nk, logger, userId as string);
   logger.info('grant_unlock %s %s %s', revoke ? 'revoked' : 'granted', id, userId as string);
   const seen = nk.sqlQuery('SELECT username, create_time, update_time FROM users WHERE id = $1::uuid', [userId as string])[0];
   return JSON.stringify({

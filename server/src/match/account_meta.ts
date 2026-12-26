@@ -4,9 +4,8 @@
  * can write metadata.
  *
  * Known race: accountUpdateId has no version check, and set_name
- * (rpc_names.ts) also rewrites the metadata. All write rarely, and a lost key
- * comes back on the next write; a lost name flag would need two in the same
- * moment.
+ * (rpc_names.ts) also rewrites the metadata. One player's own calls would have
+ * to cross within milliseconds, and a lost key comes back on the next write.
  */
 
 /**

@@ -1240,6 +1240,8 @@ func _on_seat_menu(id: int) -> void:
 ## a game it tries until the network is back (Net._try_reconnect).
 ## On the results the standings stay in view: there is no game to rejoin.
 func _on_reconnecting(_attempt: int) -> void:
+	# A play sent into the dropped connection may never have arrived.
+	_drag.give_up()
 	# WHY the match check: a reconnect with no match to rejoin is the
 	# lobby's quiet one (tests open a table on views made up offline).
 	if _is_over() or Net.match_id.is_empty():
@@ -1499,6 +1501,7 @@ func _on_error(message: String) -> void:
 	_set_buttons_enabled(true)
 	# The move was refused: the card you dropped goes back to your hand.
 	if _drag.dropped != null:
+		_drag.give_up()
 		_render()
 
 
@@ -1941,6 +1944,10 @@ func _glide(node: Control, pos: Vector2, k: float, seconds: float) -> void:
 	var before = node.get_meta("glide") if node.has_meta("glide") else null
 	if before is Tween:
 		before.kill()
+	if seconds <= 0.0:
+		node.position = pos
+		node.scale = Vector2(k, k)
+		return
 	var tw := node.create_tween().set_parallel().set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 	tw.tween_property(node, "position", pos, seconds)
 	tw.tween_property(node, "scale", Vector2(k, k), seconds)
@@ -2090,19 +2097,21 @@ func _render_hand(seats: Array, phase: String) -> void:
 	var carried := _drag.card
 	if carried != null and not (_is_my_turn() and phase == "play" and _card_playable(carried.card_id)):
 		carried = null
-	# A dropped card that is still in your hand was not played: it goes back.
+	# A dropped card waits on the table for the server's answer, whatever
+	# else is drawn meanwhile; if it was not played it goes back to the hand.
+	var waiting := _drag.dropped if _drag.is_waiting() else null
 	var refused := -1
 	var refused_at := Transform2D()
-	if _drag.dropped != null:
+	if _drag.dropped != null and waiting == null:
 		refused = _drag.dropped.card_id
 		refused_at = Transform2D(_drag.dropped.rotation, _drag.dropped.scale, 0.0, _drag.dropped.position)
 	for cv in _hand_cards:
-		if cv == carried:
+		if cv == carried or cv == waiting:
 			continue
 		_hand_layer.remove_child(cv)
 		cv.queue_free()
 	_hand_cards.clear()
-	_drag.reset(carried)
+	_drag.reset(carried, waiting)
 	if _my_seat < 0 or _my_seat >= seats.size():
 		return
 	var me: Dictionary = seats[_my_seat]
@@ -2112,9 +2121,10 @@ func _render_hand(seats: Array, phase: String) -> void:
 		return
 	for i in count:
 		var card: Dictionary = hand[i]
-		if carried != null and int(card.get("id", -1)) == carried.card_id:
-			_hand_layer.move_child(carried, i)
-			_hand_cards.append(carried)
+		var kept := carried if carried != null else waiting
+		if kept != null and int(card.get("id", -1)) == kept.card_id:
+			_hand_layer.move_child(kept, i)
+			_hand_cards.append(kept)
 			continue
 		var cv := CardView.new()
 		cv.setup(int(card.get("id", -1)), int(card.get("company", 0)))
@@ -2209,7 +2219,7 @@ func _update_prompt() -> void:
 	_cancel_button.visible = choosing
 	_set_buttons_enabled(true)
 	_board.glow = {}
-	if _drag.card != null:
+	if _drag.card != null or _drag.dropped != null:
 		_drag.refresh()
 		return
 	if phase == "ended":
@@ -2248,7 +2258,8 @@ func _update_prompt() -> void:
 		return
 	# Play step.
 	if _selected_card < 0:
-		_prompt.text = _hinted("Drag a share to where you want it, or tap it.")
+		var coached := String(_restriction.get("hint", ""))
+		_prompt.text = coached if coached != "" else "Drag a share to your Portfolio or the Market, or tap it."
 		return
 	var company := -1
 	for cv in _hand_cards:
@@ -2496,7 +2507,7 @@ func _play_events_then_render() -> void:
 				var to := _seat_anchor(seat)
 				var to_k := small_k
 				# A card you dropped already lies where it goes: it only settles.
-				var settled := mine and _drag.settled(int(card.get("id", -1)), to_market)
+				var settled: bool = mine and _drag.settled(int(card.get("id", -1)), to_market)
 				var slide_time := HandDrag.SETTLE_TIME if settled else FLY_TIME
 				if to_market:
 					# WHY its own slot in the view: the card lands where the
@@ -2528,9 +2539,11 @@ func _play_events_then_render() -> void:
 						await _fly_view(played, to, to_k, slide_time, 0.0 if settled else 40.0 * _s)
 					else:
 						await _fly_card(from, to, company, true, from_k, to_k)
-				sfx.play("place")
-				if mine:
-					Sfx.buzz(25)
+				# A dropped card was heard and felt as it left the finger.
+				if not settled:
+					sfx.play("place")
+					if mine:
+						Sfx.buzz(25)
 			"token_moved":
 				var moved := int(e.get("company", 0))
 				if moved >= 0 and moved < _shown_tokens.size():
@@ -2676,7 +2689,7 @@ func _take_from_hand(card_id: int) -> CardView:
 		return null
 	_hand_cards.erase(played)
 	# The turn can run out while you carry a card, this one or another.
-	_drag.stop()
+	_drag.stop(played)
 	played.leave_hand()
 	# WHY: re-pivot about the centre without moving it on screen, so the
 	# flight can level it out and shrink it into place like a ghost card.

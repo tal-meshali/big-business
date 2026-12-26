@@ -18,8 +18,10 @@ const PICK_UP_TIME := 0.14
 const RETURN_TIME := 0.22
 const MAKE_ROOM_TIME := 0.18
 const SETTLE_TIME := 0.14
-## Finger travel before any zone can take the card, dp. WHY: the hand stands
-## right under the Portfolio, and a slip of the finger must not play a share.
+## How far up from where it came down the finger must be before any zone can
+## take the card, dp. WHY: the hand stands right under the Portfolio, and a
+## slip of the finger, or a sweep along the hand, must not play a share.
+## A finger that never gets this far from its start only tapped.
 const MIN_TRAVEL := 30.0
 ## Room round a zone that still counts as over it, dp, and how much further
 ## a card must go to leave the zone it is in, so it never flickers.
@@ -41,6 +43,8 @@ var refusing := ""
 # WHY untyped: naming the table's class here would load it in a circle.
 var _table
 var _dropped_zone := ""
+## The view's `seq` when the drop was sent; -1 once no answer will come.
+var _sent_seq := -1
 var _finger := Vector2.ZERO
 var _from := Vector2.ZERO
 ## The card as it was picked up: its centre from the finger, scale and tilt.
@@ -51,6 +55,13 @@ var _start_tilt := 0.0
 var _picked := 0.0
 var _pick_tween: Tween
 var _landing: CardView
+## The furthest the finger has been from its start.
+var _travel := 0.0
+## The card was the selected one when it was picked up.
+var _was_selected := false
+## The zone that was open when a render replaced the felt: it opens again at
+## once and in silence, since for the player nothing changed.
+var _reopen := ""
 
 
 func _init(table) -> void:
@@ -68,32 +79,60 @@ func settled(card_id: int, to_market: bool) -> bool:
 	return dropped != null and dropped.card_id == card_id and (_dropped_zone == MARKET) == to_market
 
 
-## A new render replaced everything on the felt and in the hand. `keep` is
-## the card still under the finger, or null.
-func reset(keep: CardView) -> void:
-	card = keep
-	dropped = null
+## Whether the dropped card is still on its way to the server. WHY by `seq`:
+## the server also sends views when a player joins or drops out, and those
+## say nothing about the play.
+func is_waiting() -> bool:
+	return dropped != null and _sent_seq >= 0 and int(_table.view.get("seq", -1)) == _sent_seq and _table._is_my_turn()
+
+
+## No answer to the drop will come (refused, or the connection went): the
+## next render puts the card back unless it was played.
+func give_up() -> void:
+	_sent_seq = -1
+
+
+## A new render replaced everything on the felt and in the hand, but for
+## the card under the finger (`carried`) or the one `waiting` for the
+## server; both may be null.
+func reset(carried: CardView, waiting: CardView = null) -> void:
+	_reopen = zone if carried != null else (_dropped_zone if waiting != null else "")
+	card = carried
+	dropped = waiting
 	zone = ""
 	refusing = ""
 	_table._board.hot = ""
 	_drop_landing()
 
 
-## The hand is about to change by itself (the server played a share).
-func stop() -> void:
+## `played` is about to leave the hand by itself: the server played it.
+func stop(played: CardView) -> void:
 	var was := card
+	# The copy of a card that settled stays until the next render draws it.
+	var copy := _landing if dropped == played else null
+	if copy != null:
+		_landing = null
 	reset(null)
+	_landing = copy
 	if was != null:
 		was.dragging = false
 		was.z_index = 0
 
 
-## Puts the prompt and the zones back after a render under a carried card.
+## Puts the prompt and the zones back after a render under a carried or a
+## waiting card.
 func refresh() -> void:
+	if dropped != null:
+		_table._set_buttons_enabled(false)
+		_make_room(_dropped_zone, dropped, 0.0)
+		_settle(0.0)
+		_say_sent()
+		return
 	for cv: CardView in _table._hand_cards:
 		cv.highlight = false
 	_table._board.glow = _allowed_zones()
 	_place()
+	_reopen = ""
 	_say()
 
 
@@ -104,15 +143,17 @@ func send_back(cv: CardView, i: int, count: int) -> void:
 	cv.return_to(slot["pos"], slot["rot"], _table._hand_scale, _time(RETURN_TIME))
 
 
-func _on_started(cv: CardView, at: Vector2) -> void:
+func _on_started(cv: CardView, from: Vector2, at: Vector2) -> void:
 	if card != null or dropped != null:
 		cv.dragging = false
 		return
+	_was_selected = cv.selected
 	# A choice made by tapping gives way to the drag.
 	_table._on_cancel_pressed()
 	cv._stop_tweens()
 	card = cv
-	_from = at
+	_from = from
+	_travel = from.distance_to(at)
 	_finger = at
 	_start_offset = _table._center_of(cv) - at
 	_start_scale = cv.scale.x
@@ -133,30 +174,48 @@ func _on_moved(cv: CardView, at: Vector2) -> void:
 	if cv != card:
 		return
 	_finger = at
+	_travel = maxf(_travel, _from.distance_to(at))
 	_place()
 
 
 ## Plays the card to the zone that is lit under it, or puts it back.
 ## WHY no flick towards a zone: a share played by mistake cannot be taken
 ## back, so only what the table shows as the landing spot is played.
-func _on_ended(cv: CardView, let_go: bool) -> void:
+func _on_ended(cv: CardView, at: Vector2, let_go: bool) -> void:
 	if cv != card:
 		return
 	var to := zone
+	# A fast finger can lift away from its last movement; and nothing can be
+	# sent while the connection is down.
+	_finger = at
+	if let_go and (_aim() != to or _table._reconnect_overlay.visible):
+		to = ""
 	card = null
 	if _pick_tween != null:
 		_pick_tween.kill()
-	if not let_go or to == "":
-		_set_zone("", "")
-		_put_back(cv)
+	if let_go and to != "":
+		_drop_onto(cv, to)
 		return
-	_drop_onto(cv, to)
-
-
-func _put_back(cv: CardView) -> void:
+	_close_zones(cv)
+	# WHY: a tap from an unsteady finger slides far enough to pick the card
+	# up; it still means "this one".
+	if let_go and _travel < MIN_TRAVEL * _table._s and not cv.drag_from_hold and not _was_selected:
+		_table._on_hand_card_pressed(cv.card_id)
 	send_back(cv, _table._hand_cards.find(cv), _table._hand_cards.size())
+
+
+## The zones and the hand look as before `cv` was picked up.
+func _close_zones(cv: CardView) -> void:
+	var open := zone
+	zone = ""
+	refusing = ""
+	_table._board.hot = ""
+	_drop_landing()
+	if open != "":
+		_make_room(open, null, _time(MAKE_ROOM_TIME))
 	for other: CardView in _table._hand_cards:
 		other.highlight = other.selectable
+	cv.dragging = false
 	_table._update_prompt()
 
 
@@ -165,21 +224,47 @@ func _put_back(cv: CardView) -> void:
 func _drop_onto(cv: CardView, to: String) -> void:
 	dropped = cv
 	_dropped_zone = to
-	var spot := _landing_spot(cv, to)
-	_drop_landing()
+	_sent_seq = int(_table.view.get("seq", -1))
+	zone = ""
 	_table._board.hot = ""
 	_table._board.glow = {}
-	zone = ""
+	_settle(_time(SETTLE_TIME))
+	_table.sfx.play("place")
+	Sfx.buzz(25)
+	_say_sent()
+	_table._play_card(cv.card_id, to == MARKET)
+
+
+## Lays the dropped card on its spot and closes the hand behind it.
+func _settle(seconds: float) -> void:
+	var cv := dropped
+	var spot := _landing_spot(cv, _dropped_zone)
 	var k: float = _table._felt_scale(spot["at"], spot["card"])
 	var center: Vector2 = _table._board.get_global_transform() * _table._board.project(spot["at"])
-	cv.slide_to(_position_for(cv, center, k, 0.0), 0.0, k, _time(SETTLE_TIME))
+	cv.slide_to(_position_for(cv, center, k, 0.0), 0.0, k, seconds)
 	var rest: Array = _table._hand_cards.filter(func(o: CardView) -> bool: return o != cv)
 	for i in rest.size():
 		var slot: Dictionary = _table._hand_slot(i, rest.size())
-		rest[i].slide_to(slot["pos"], slot["rot"], _table._hand_scale, _time(_table.CLOSE_UP_TIME))
-	var who := Companies.name_of(cv.company)
-	_table._prompt.text = "Selling %s to the Market…" % who if to == MARKET else "Keeping %s in your Portfolio…" % who
-	_table._play_card(cv.card_id, to == MARKET)
+		rest[i].slide_to(slot["pos"], slot["rot"], _table._hand_scale, 0.0 if seconds <= 0.0 else _table.CLOSE_UP_TIME)
+	# Once it lies there, the copy on the felt stands in for it. WHY: the
+	# card belongs to the hand's layer and would cover the hand, which a tall
+	# stack in your Portfolio runs under.
+	_drop_landing()
+	var copy := _show_landing(cv, _dropped_zone)
+	copy.highlight = false
+	copy.visible = false
+	var swap := func() -> void:
+		copy.visible = true
+		cv.visible = false
+	if seconds <= 0.0:
+		swap.call()
+	else:
+		copy.create_tween().tween_callback(swap).set_delay(seconds)
+
+
+func _say_sent() -> void:
+	var who := Companies.name_of(dropped.company)
+	_table._prompt.text = "Selling %s to the Market…" % who if _dropped_zone == MARKET else "Keeping %s in your Portfolio…" % who
 
 
 # ---------------------------------------------------------------------------
@@ -196,11 +281,16 @@ func _place() -> void:
 	card.scale = Vector2.ONE * k
 	card.rotation = tilt
 	card.position = _position_for(card, center, k, tilt)
-	var over := _zone_at(_finger + Vector2(0, -ABOVE_FINGER * _table._s))
+	var over := _aim()
 	if over != "" and not _allowed_zones().has(over):
 		_set_zone("", over)
 	else:
 		_set_zone(over, "")
+
+
+## The zone the finger holds the card over, allowed or not.
+func _aim() -> String:
+	return _zone_at(_finger + Vector2(0, -ABOVE_FINGER * _table._s))
 
 
 ## `position` that puts the card's centre at `center` on screen: hand cards
@@ -223,7 +313,7 @@ func _allowed_zones() -> Dictionary:
 
 func _zone_at(at: Vector2) -> String:
 	var s: float = _table._s
-	if _finger.distance_to(_from) < MIN_TRAVEL * s:
+	if _from.y - _finger.y < MIN_TRAVEL * s:
 		return ""
 	var current := zone if zone != "" else refusing
 	# The zone it is in first, a little larger; the others as drawn.
@@ -247,26 +337,33 @@ func _set_zone(to: String, no: String) -> void:
 	if to == zone and no == refusing:
 		return
 	var left := zone
+	var again := to != "" and to == _reopen
 	zone = to
 	refusing = no
 	_table._board.hot = to
 	_drop_landing()
 	if left != "" and left != to:
-		_make_room(left, false)
+		_make_room(left, null, _time(MAKE_ROOM_TIME))
 	if to != "":
-		Sfx.tick()
-		_make_room(to, true)
-		_show_landing(to)
+		_make_room(to, card, 0.0 if again else _time(MAKE_ROOM_TIME))
+		var copy := _show_landing(card, to)
+		copy.modulate.a = 0.7
+		if not again:
+			Sfx.tick()
+			copy.modulate.a = 0.0
+			copy.create_tween().tween_property(copy, "modulate:a", 0.7, 0.12)
 	_say()
 
 
-## The shares in zone `z` part for the carried card, or close up again.
-func _make_room(z: String, open: bool) -> void:
-	var secs := _time(MAKE_ROOM_TIME)
+## The shares in zone `z` part for `extra`, or close up again (null).
+func _make_room(z: String, extra: CardView, seconds: float) -> void:
 	if z == MARKET:
-		_table._slide_market(_market_with(card if open else null), secs)
+		var ids := _market_with(extra)
+		# A second row pushes the Portfolio's name out of its way.
+		_table._board.market_wraps = ids.size() > _table.MARKET_PER_ROW
+		_table._slide_market(ids, seconds)
 	else:
-		_table._slide_stacks(_stacks_with(card if open else null), secs)
+		_table._slide_stacks(_stacks_with(extra), seconds)
 
 
 func _market_with(extra: CardView) -> Array:
@@ -300,18 +397,17 @@ func _landing_spot(cv: CardView, z: String) -> Dictionary:
 	return {"at": TableBoard.zone_center(TableBoard.ZONE_PORTFOLIO), "card": _table.PORTFOLIO_CARD}
 
 
-## A pale, ringed copy of the card where it will land.
-func _show_landing(z: String) -> void:
+## A ringed copy of `cv` on the felt where it will land in zone `z`.
+func _show_landing(cv: CardView, z: String) -> CardView:
 	_landing = CardView.new()
-	_landing.setup(card.card_id, card.company)
+	_landing.setup(cv.card_id, cv.company)
 	_landing.selectable = false
 	_landing.highlight = true
 	_landing.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_landing.modulate.a = 0.0
 	_table._board.add_child(_landing)
-	var spot := _landing_spot(card, z)
+	var spot := _landing_spot(cv, z)
 	_table._place_on_felt(_landing, spot["at"], spot["card"])
-	_landing.create_tween().tween_property(_landing, "modulate:a", 0.7, 0.12)
+	return _landing
 
 
 func _drop_landing() -> void:
@@ -334,12 +430,14 @@ func _say() -> void:
 		text = "Let go to sell %s to the Market." % who
 	elif hint != "":
 		text = hint
-	elif refusing == MARKET:
+	elif refusing == MARKET and int(_table.view.get("tookCompany") if _table.view.get("tookCompany") != null else -1) == card.company:
 		text = "You took %s from the Market, so you can't sell it back this turn." % who
 	elif zones.has(MARKET) and zones.has(PORTFOLIO):
 		text = "Drop %s on your Portfolio to keep it, or on the Market to sell it." % who
-	else:
+	elif zones.has(PORTFOLIO):
 		text = "Drop %s on your Portfolio to keep it." % who
+	else:
+		text = "Let go to put %s back." % who
 	_table._prompt.text = text
 
 

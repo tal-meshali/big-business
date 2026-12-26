@@ -14,12 +14,12 @@ extends Button
 signal card_pressed(card_id: int)
 signal card_held(card: CardView)
 signal card_released(card: CardView)
-## The finger picks this card up, moves it, and lets go, at `at` on screen
-## (canvas coordinates). `dropped` is false when the drag was cut off (a
+## The finger that came down at `from` picks this card up, moves it, and lets
+## go, at `at` on screen (canvas coordinates). `dropped` is false when the drag was cut off (a
 ## call, another app) rather than let go.
-signal drag_started(card: CardView, at: Vector2)
+signal drag_started(card: CardView, from: Vector2, at: Vector2)
 signal drag_moved(card: CardView, at: Vector2)
-signal drag_ended(card: CardView, dropped: bool)
+signal drag_ended(card: CardView, at: Vector2, dropped: bool)
 
 const W := 120.0
 const H := 168.0
@@ -87,6 +87,8 @@ var held: bool = false
 var draggable: bool = false
 ## True while the finger carries the card.
 var dragging: bool = false
+## The drag began from a close-up, so its press was not a tap.
+var drag_from_hold: bool = false
 var _rest_y: float = 0.0
 var _lift_tween: Tween
 ## Set once the card has been played and is flying off the hand.
@@ -152,7 +154,7 @@ func _gui_input(event: InputEvent) -> void:
 				held = false
 				card_released.emit(self)
 			if dragging:
-				_end_drag(not event.canceled)
+				_end_drag(get_global_transform() * event.position, not event.canceled)
 	elif event is InputEventMouseMotion and _press_down:
 		if dragging:
 			drag_moved.emit(self, get_global_transform() * event.position)
@@ -166,11 +168,12 @@ func _notification(what: int) -> void:
 	# The phone may not tell of the lift once another app is in front.
 	if dragging and what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		_press_down = false
-		_end_drag(false)
+		_end_drag(Vector2.ZERO, false)
 
 
 func _begin_drag(at: Vector2) -> void:
 	_stop_tweens()
+	drag_from_hold = held
 	# A close-up gives way to the drag.
 	if held:
 		held = false
@@ -178,12 +181,12 @@ func _begin_drag(at: Vector2) -> void:
 	# The lift that ends a drag must not also tap the card.
 	_swallow_press = true
 	dragging = true
-	drag_started.emit(self, at)
+	drag_started.emit(self, get_global_transform() * _press_pos, at)
 
 
-func _end_drag(dropped: bool) -> void:
+func _end_drag(at: Vector2, dropped: bool) -> void:
 	dragging = false
-	drag_ended.emit(self, dropped)
+	drag_ended.emit(self, at, dropped)
 
 
 func _stop_tweens() -> void:
@@ -237,14 +240,16 @@ func slide_to(pos: Vector2, rot: float, p_scale: float, seconds: float) -> void:
 
 
 ## Glides a card that was carried or dropped back to its place in the hand.
-## It can be tapped or picked up again on the way.
+## It can be tapped or picked up again on the way. A selected card stops
+## at its lifted place.
 func return_to(pos: Vector2, rot: float, p_scale: float, seconds: float) -> void:
 	_stop_tweens()
 	_rest_y = pos.y
 	# WHY a slight overshoot: the card was let go, so it lands with a little
 	# weight; nothing else about the hand moves.
 	_slide_tween = create_tween().set_parallel().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	_slide_tween.tween_property(self, "position", pos, seconds).set_trans(Tween.TRANS_BACK)
+	var lift := Vector2(0, LIFT) if selected else Vector2.ZERO
+	_slide_tween.tween_property(self, "position", pos - lift, seconds).set_trans(Tween.TRANS_BACK)
 	_slide_tween.tween_property(self, "rotation", rot, seconds)
 	_slide_tween.tween_property(self, "scale", Vector2.ONE * p_scale, seconds)
 	# Over its neighbours until it is back among them.

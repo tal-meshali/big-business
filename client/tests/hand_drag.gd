@@ -169,6 +169,27 @@ func _run() -> void:
 	_check("a short slip plays nothing", table.plays.is_empty(), table.plays)
 	await create_timer(0.35).timeout
 
+	# Nor does a sweep along the hand from the card's top edge.
+	top = _card(2).get_global_transform() * Vector2(CardView.W * 0.4, 4.0)
+	_mouse(top, true)
+	await _go(top, top + Vector2(80.0 * table._s, 0))
+	_check("a sideways sweep lights nothing", table._board.hot == "", table._board.hot)
+	_mouse(top + Vector2(80.0 * table._s, 0), false)
+	await create_timer(0.35).timeout
+	_check("and plays nothing", table.plays.is_empty() and _at_rest(), table.plays)
+
+	# A tap from an unsteady finger selects the share.
+	var tap := _grip(2)
+	_mouse(tap, true)
+	await _go(tap, tap + Vector2(16.0 * table._s, 0))
+	_mouse(tap + Vector2(16.0 * table._s, 0), false)
+	await create_timer(0.35).timeout
+	var tapped := _card(2)
+	_check("a sloppy tap selects", table._selected_card == 2 and tapped.selected and table._keep_button.visible
+		and absf(tapped.position.y - (tapped._rest_y - CardView.LIFT)) < 0.5 and absf(tapped.scale.x - table._hand_scale) < 0.01)
+	table._on_cancel_pressed()
+	await create_timer(0.35).timeout
+
 	# The company just taken cannot be sold back.
 	await _carry(3, _over("market"))
 	_check("a barred Market stays dark and says why", table._board.hot == "" and table._prompt.text.contains("can't sell it back"), table._prompt.text)
@@ -197,10 +218,32 @@ func _run() -> void:
 	_check("moving on from a hold drags", table._peek == null and table._board.hot == "portfolio")
 	_mouse(_over("portfolio"), false)
 	_check("and plays", table.plays == [[1, "portfolio"]], table.plays)
+	# A view that says nothing about the play leaves it waiting.
+	var waiting := _card(1)
+	table._on_view(_view())
+	await create_timer(0.35).timeout
+	_check("another view leaves the dropped card waiting", table._drag.dropped == waiting and _card(1) == waiting and table._drag._landing.visible
+		and table._hand_cards.all(func(c: CardView) -> bool: return not c.draggable) and table._prompt.text.begins_with("Keeping"), table._prompt.text)
 	# The server refuses: the card goes back and can be used again.
 	table._on_error("Not now")
 	await create_timer(0.35).timeout
 	_check("a refused card goes back to the hand", _at_rest() and _card(1).draggable and table._drag.dropped == null)
+
+	# The connection goes in mid-drag, and right after a drop.
+	table.plays.clear()
+	await _carry(2, _over("market"))
+	table._show_reconnect("Connection lost. Reconnecting", false)
+	_mouse(_over("market"), false)
+	_check("no drop while reconnecting", table.plays.is_empty() and table._drag.dropped == null)
+	table._reconnect_overlay.visible = false
+	await create_timer(0.35).timeout
+	await _carry(2, _over("market"))
+	_mouse(_over("market"), false)
+	table._on_reconnecting(1)
+	table._reconnect_overlay.visible = false
+	table._on_view(_view())
+	await create_timer(0.35).timeout
+	_check("a drop lost with the connection comes back", _at_rest() and table._drag.dropped == null)
 
 	# The turn runs out in mid-drag: the server plays another card.
 	await _carry(1, _over("market"))

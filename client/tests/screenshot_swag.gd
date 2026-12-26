@@ -38,6 +38,8 @@ func _run() -> void:
 	net.display_name = "Tal"
 	net.named = true
 	net.swag = "founder"
+	var previous_look: Dictionary = net.look
+	net.look = AvatarLook.normalize({"kind": "lion", "top": "top_suit", "topColor": 4, "hat": "hat_top", "frame": "frame_laurel"})
 	var main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await _settle()
@@ -72,6 +74,7 @@ func _run() -> void:
 	net.display_name = previous_name
 	net.named = previous_named
 	net.swag = ""
+	net.look = previous_look
 	await _settle()
 
 	# The marks alone, at the seat size and larger, on a plate and on night.
@@ -88,7 +91,7 @@ func _run() -> void:
 				var r: float = 15.0 * 1.85 * float(k) * 0.5
 				for i in tiers.size():
 					var c := Vector2(130.0 + i * 230.0, y + r)
-					Swag.draw_disc(board, c, r, 1.85 * float(k) * 0.5, SeatView.AVATARS[2], tiers[i])
+					Swag.draw_disc(board, c, r, 1.85 * float(k) * 0.5, AvatarView.BACKS[2], tiers[i])
 					Swag.draw_medal(board, c, r, 1.85 * float(k) * 0.5, tiers[i])
 				y += r * 2.0 + 40.0
 		)
@@ -103,16 +106,16 @@ func _view() -> Dictionary:
 	return {
 		"you": 0,
 		"seats": [
-			{"id": "a", "name": "Tal", "isBot": false, "connected": true, "handCount": 3, "swag": "designer",
+			{"id": "a", "name": "Tal", "isBot": false, "connected": true, "handCount": 3, "swag": "designer", "look": {"kind": "person", "skin": 2, "hair": "hair_curly", "hairColor": 1, "top": "top_suit", "topColor": 0, "glasses": "glasses_round", "frame": "frame_plain"},
 			 "hand": [{"id": 1, "company": 0}, {"id": 2, "company": 3}, {"id": 3, "company": 5}],
 			 "portfolio": [{"id": 9, "company": 5}, {"id": 10, "company": 5}, {"id": 11, "company": 3}], "bronze": 7, "gold": 0, "tokens": [5]},
 			{"id": "b", "name": "Broker Bo", "isBot": true, "connected": true, "handCount": 3,
 			 "portfolio": [{"id": 12, "company": 2}, {"id": 13, "company": 2}], "bronze": 10, "gold": 0, "tokens": [2]},
-			{"id": "c", "name": "Maya", "isBot": false, "connected": true, "handCount": 3, "swag": "founder",
+			{"id": "c", "name": "Maya", "isBot": false, "connected": true, "handCount": 3, "swag": "founder", "look": {"kind": "giraffe", "top": "top_tuxedo", "topColor": 9, "frame": "frame_candy"},
 			 "portfolio": [{"id": 14, "company": 0}, {"id": 15, "company": 1}], "bronze": 12, "gold": 0, "tokens": [0]},
 			{"id": "d", "name": "Analyst Avi", "isBot": true, "connected": true, "handCount": 3,
 			 "portfolio": [{"id": 16, "company": 4}, {"id": 17, "company": 4}, {"id": 18, "company": 1}], "bronze": 8, "gold": 0, "tokens": [4]},
-			{"id": "e", "name": "Noa", "isBot": false, "connected": false, "handCount": 3, "swag": "founder",
+			{"id": "e", "name": "Noa", "isBot": false, "connected": false, "handCount": 3, "swag": "founder", "look": {"kind": "fox", "top": "top_stripes", "topColor": 2, "hat": "hat_beanie", "frame": "frame_plain"},
 			 "portfolio": [{"id": 19, "company": 1}], "bronze": 9, "gold": 0, "tokens": []},
 		],
 		"market": [{"card": {"id": 20, "company": 1}, "coins": 2}, {"card": {"id": 21, "company": 5}, "coins": 0}, {"card": {"id": 22, "company": 2}, "coins": 3}],

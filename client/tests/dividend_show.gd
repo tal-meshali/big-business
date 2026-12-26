@@ -48,7 +48,7 @@ func _mixed() -> Dictionary:
 
 func _open(result: Dictionary, seats := 3) -> DividendShow:
 	var show := DividendShow.new()
-	show.setup(result, Fixture.ended(seats)["seats"], 0, {})
+	show.setup(result, Fixture.ended(seats)["seats"], 0)
 	root.add_child(show)
 	await process_frame
 	return show

@@ -1114,7 +1114,7 @@ func _receipt() -> Dictionary:
 			{"id": "d_play_3", "text": "Play 3 games", "progress": 2, "target": 3, "xp": 30, "weekly": false},
 			{"id": "w_win_3", "text": "Win 3 games this week", "progress": 2, "target": 3, "xp": 160, "weekly": true},
 		],
-		"unlocked": ["table_navy"],
+		"unlocked": ["table_navy"], "coins": 51, "coinsAfter": 1216, "pieces": ["shoes_gold", "frame_silver", "hat_from_the_future"],
 	}
 
 
@@ -1182,7 +1182,7 @@ func _earnings_checks() -> int:
 		push_error("Continue swaps the standings for the earnings report")
 		failures += 1
 	var texts := _texts(report)
-	for want in ["Earnings report", "You won the game", "21 capital, 5 players", "21 capital × 2 XP", "+42", "Finished the game", "Quest: Win a game", "+107 XP", "Level 5", "403 XP to level 6", "Season points", "+12", "New look: Navy felt", "Choose it in Quests, on the Looks tab.", "Play 3 games", "2 of 3  ·  +30 XP", "Play again", "Leave"]:
+	for want in ["Earnings report", "You won the game", "21 capital, 5 players", "21 capital × 2 XP", "+42", "Finished the game", "Quest: Win a game", "+107 XP", "Level 5", "403 XP to level 6", "Coins", "+51", "1,216 in all", "2 new for your avatar", "Season points", "+12", "New look: Navy felt", "Choose it in Quests, on the Looks tab.", "Play 3 games", "2 of 3  ·  +30 XP", "Play again", "Leave"]:
 		if not texts.has(want):
 			push_error("the earnings report should say '%s', got %s" % [want, texts])
 			failures += 1
@@ -1749,8 +1749,8 @@ func _friends_checks() -> int:
 		return failures
 	var bo_row: HBoxContainer = panel._list.get_child(0).get_child(0)
 	var bo_avatar = bo_row.get_child(0)
-	if not bo_avatar is SwagAvatar or not bo_avatar.online or bo_avatar.tier != "founder" or bo_avatar.initial != "B":
-		push_error("a friend's avatar shows presence, initial and swag")
+	if not bo_avatar is AvatarView or not bo_avatar.online or bo_avatar.tier != "founder" or bo_avatar.look != AvatarLook.starter("u-bo"):
+		push_error("a friend's avatar shows presence, look and swag")
 		failures += 1
 	if panel._list.get_child(1).get_child(0).get_child(0).tier != "":
 		push_error("a friend without swag shows a plain avatar")
@@ -2735,7 +2735,7 @@ func _profile_checks() -> int:
 		push_error("A formatted room code should normalize and stay disabled offline")
 		failures += 1
 	var profile = lobby._profile_panel
-	if profile.visible or lobby._name_label.text != "Tal" or lobby._avatar_label.text != "T":
+	if profile.visible or lobby._name_label.text != "Tal":
 		push_error("the lobby starts with the profile closed and the name on the HUD")
 		failures += 1
 	if lobby._profile_button.size.x < 48 or lobby._profile_button.size.y < 48:
@@ -2892,7 +2892,7 @@ func _profile_checks() -> int:
 	lobby._set_named(false)
 	lobby._open_profile()
 	await process_frame
-	if lobby._name_label.text != "New investor" or lobby._avatar_label.text != "?" or profile.card.player_name != "" or not profile._copy_button.disabled:
+	if lobby._name_label.text != "New investor" or profile.card.player_name != "" or not profile._copy_button.disabled:
 		push_error("an unnamed account shows 'New investor' on the HUD and no name on the card, got '%s' and '%s'" % [lobby._name_label.text, profile.card.player_name])
 		failures += 1
 	lobby._set_named(true)

@@ -591,7 +591,7 @@ func _build_bottom_bar() -> void:
 	_me_view.strip = true
 	# WHY: the strip draws its capital ink or cream to suit the bar.
 	_me_view.bar_color = style.bg_color
-	_me_view.avatar_color = SeatView.AVATARS[0]
+	_me_view.avatar_color = AvatarView.BACKS[0]
 	_me_view.custom_minimum_size = Vector2(0, _px(36))
 	_me_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_me_view.visible = false
@@ -1903,7 +1903,7 @@ func _render_seats(seats: Array, active: int, phase: String) -> void:
 		sv.size = sv.custom_minimum_size
 		sv.position = Vector2(x, _board.origin.y + _plate_dy(slot))
 		sv.wide = int(slot[3]) >= 170
-		sv.avatar_color = SeatView.AVATARS[(i + 1) % SeatView.AVATARS.size()]
+		sv.avatar_color = AvatarView.BACKS[(i + 1) % AvatarView.BACKS.size()]
 		sv.visible = true
 		sv.update(seat_idx, seats[seat_idx], seat_idx == active and phase != "ended", false, float(view.get("deadline", 0)), _step_seconds)
 		if phase != "ended":
@@ -2841,17 +2841,13 @@ func _play_dividends(result: Dictionary) -> void:
 	# Somebody reading the rules sees the show when they are done.
 	while get_children().any(func(c: Node) -> bool: return c is HelpScreen and c.visible):
 		await get_tree().process_frame
-	var colors := {}
-	for sv in _seat_views:
-		if sv.visible:
-			colors[sv.seat_index] = sv.avatar_color
 	_show = DividendShow.new()
 	_show.s = _s
 	_show.inset_top = _insets.x
 	_show.inset_bottom = _insets.y
 	_show.sfx = sfx
 	_show.still = UiTheme.reduce_motion()
-	_show.setup(result, seats, _my_seat, colors)
+	_show.setup(result, seats, _my_seat)
 	add_child(_show)
 	# Over the table, under the result and everything that may open over it.
 	move_child(_show, _result_backdrop.get_index())

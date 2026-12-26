@@ -158,7 +158,7 @@ func set_extras(gifts: Dictionary, playing: Array) -> void:
 	_render_friends()
 
 
-## Renders friend rows ({userId, name, online, state, swag}); used by refresh()
+## Renders friend rows ({userId, name, online, state, swag, look}); used by refresh()
 ## and by the smoke test.
 func set_friends(rows: Array) -> void:
 	_friends = rows
@@ -194,10 +194,12 @@ func _friend_row(f: Dictionary) -> HBoxContainer:
 
 	# The avatar carries the presence dot and the friend's swag.
 	var who := String(f.get("name", "?"))
-	var avatar := SwagAvatar.new()
-	avatar.initial = who.strip_edges().substr(0, 1).to_upper() if not who.strip_edges().is_empty() else "?"
-	avatar.fill = SwagAvatar.color_for(user_id)
+	var avatar := AvatarView.new()
+	var look := AvatarLook.normalize(f.get("look"))
+	avatar.look = look if not look.is_empty() else AvatarLook.starter(user_id)
+	avatar.fill = AvatarView.color_for(user_id)
 	avatar.tier = String(f.get("swag", ""))
+	avatar.presence = true
 	avatar.online = bool(f.get("online", false))
 	row.add_child(avatar)
 

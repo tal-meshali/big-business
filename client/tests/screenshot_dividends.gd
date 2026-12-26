@@ -40,10 +40,7 @@ func _run() -> void:
 	var show := DividendShow.new()
 	show.s = table._s
 	show.still = args.has("still")
-	var colors := {}
-	for sv in table._seat_views:
-		colors[sv.seat_index] = sv.avatar_color
-	show.setup(last["result"], last["seats"], 0, colors)
+	show.setup(last["result"], last["seats"], 0)
 	root.add_child(show)
 	await process_frame
 	for i in show._shots.size():

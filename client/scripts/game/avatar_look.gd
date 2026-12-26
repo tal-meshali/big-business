@@ -40,6 +40,14 @@ const BOTS := {
 }
 
 
+## The slot of piece `id`, or "" for one this client cannot draw.
+static func slot_of(id: String) -> String:
+	for slot in SLOTS:
+		if PIECES[slot].has(id):
+			return slot
+	return ""
+
+
 ## `raw` made whole: a piece this client cannot draw, or a colour out of
 ## range, becomes the slot's first. {} when `raw` is not a look.
 static func normalize(raw: Variant) -> Dictionary:

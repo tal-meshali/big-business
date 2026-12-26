@@ -119,12 +119,13 @@ var coins := 0
 var _owned = null
 var _news := {}
 ## Coin purchases already in the news, by purchase id: the server repeats
-## them for some minutes in case an answer got lost.
+## them for a minute in case an answer got lost.
 var _told := {}
-## Counts store calls, and the newest one answered: an answer to an older
-## call must not bring back what was.
-var _store_calls := 0
-var _store_answered := 0
+## The server's time of the newest store answer: a slow, older one must not
+## bring back what was.
+var _store_at := 0.0
+## Counts sign-ins to another account, whose answers are not for this one.
+var _account_no := 0
 ## Counts the runs of _follow_purchases; only the newest goes on.
 var _follow_no := 0
 ## What the account's avatar wears (AvatarLook). Kept in the settings, so
@@ -321,6 +322,8 @@ func _open_socket() -> bool:
 	if session.user_id != user_id:
 		# What was bought or awaited belongs to the account before.
 		Purchases.awaited.clear()
+		_account_no += 1
+		_store_at = 0.0
 		_owned = null
 		_news = {}
 	user_id = session.user_id
@@ -1595,20 +1598,19 @@ func get_remote_config() -> Dictionary:
 func _store_rpc(id: String, body := {}) -> Dictionary:
 	if client == null or session == null:
 		return {"error": "offline"}
-	var who := session.user_id
-	_store_calls += 1
-	var call_no := _store_calls
+	var account := _account_no
 	var rpc: NakamaAPI.ApiRpc = await _store_client.rpc_async(session, id, JSON.stringify(body))
 	if rpc.is_exception():
 		return {"error": rpc.get_exception().message}
 	var data = JSON.parse_string(rpc.payload)
-	if not data is Dictionary or session == null or session.user_id != who:
+	if not data is Dictionary or account != _account_no:
 		return {"error": "no answer"}
-	if call_no < _store_answered:
+	var at := float(data.get("at", _store_at))
+	if at < _store_at:
 		data["coins"] = coins
 		data["owned"] = _owned
 		return data
-	_store_answered = call_no
+	_store_at = at
 	set_coins(int(data.get("coins", coins)))
 	_note_owned(data.get("owned", []))
 	return data

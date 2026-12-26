@@ -1,7 +1,8 @@
 /**
  * Skin shop RPCs. The purchase itself happens on the device through the
  * store plugin; these only read and refresh what the server believes the
- * player owns (store.ts, purchases.ts).
+ * player owns (store.ts, purchases.ts). Their answers carry `at`, the
+ * server's time, because a slow one can reach the app after a newer one.
  */
 import { COIN_PACKS, coinRefund } from './coin_packs';
 import { refundCoinPurchase } from './coin_purchases';
@@ -43,7 +44,7 @@ export const rpcStoreCatalog: nkruntime.RpcFunction = (ctx, logger, nk, payload)
   // Plus is listed only while it is offered; members always see it as owned.
   const plusOffered = readRemoteConfig(nk).plusEnabled;
   const unlocks = unlockCatalog(owned).filter((u) => u.id !== PLUS || plusOffered || u.owned);
-  return JSON.stringify({ configured: revenueCatKey(ctx.env) !== '', coins: readProgress(nk, userId).coins, packs: COIN_PACKS, skins: catalog(owned), unlocks, owned });
+  return JSON.stringify({ at: Date.now(), configured: revenueCatKey(ctx.env) !== '', coins: readProgress(nk, userId).coins, packs: COIN_PACKS, skins: catalog(owned), unlocks, owned });
 };
 
 /** RPC buy_skin {id, price}: buys a card back or table felt with coins, at the price the player was shown. */
@@ -54,7 +55,7 @@ export const rpcBuySkin: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   refuse(buySkin(nk, logger, userId, readString(req, 'id', 64), req['price']));
   const owned = readOwned(nk, userId).owned;
   const p = readProgress(nk, userId);
-  return JSON.stringify({ ok: true, coins: p.coins, owned, unlocked: availableCosmetics(p.trackXp, owned) });
+  return JSON.stringify({ at: Date.now(), ok: true, coins: p.coins, owned, unlocked: availableCosmetics(p.trackXp, owned) });
 };
 
 /**
@@ -76,7 +77,7 @@ export const rpcSyncPurchases: nkruntime.RpcFunction = (ctx, logger, nk, payload
   }
   const equipped = unequipLost(nk, userId, result.owned);
   const p = loadProfile(nk, userId).progress;
-  return JSON.stringify({ configured: result.configured, owned: result.owned, credited: result.credited, waiting: result.waiting, coins: p.coins, equipped, unlocked: availableCosmetics(p.trackXp, result.owned) });
+  return JSON.stringify({ at: Date.now(), configured: result.configured, owned: result.owned, credited: result.credited, waiting: result.waiting, coins: p.coins, equipped, unlocked: availableCosmetics(p.trackXp, result.owned) });
 };
 
 function header(ctx: nkruntime.Context, name: string): string {

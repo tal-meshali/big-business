@@ -77,13 +77,13 @@ describe('buying coins', () => {
     expect(s.coins()).toBe(700);
   });
 
-  it('tells the app of coins the webhook paid while it was away, for a few minutes in case an answer is lost', () => {
+  it('tells the app of coins the webhook paid while it was away, for a minute in case an answer is lost', () => {
     const s = shop();
     s.store.packs['bb_coins_stack'] = [{ id: 'a', sandbox: true }];
     s.hook({ type: 'NON_RENEWING_PURCHASE', app_user_id: ALICE });
     expect(s.sync()).toMatchObject({ coins: 700, credited: [{ productId: 'bb_coins_stack', coins: 600, sandbox: true }] });
     expect(s.sync().credited).toMatchObject([{ id: 'a' }]);
-    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11 * 60 * 1000);
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61 * 1000);
     expect(s.sync()).toMatchObject({ coins: 700, credited: [] });
     later.mockRestore();
   });

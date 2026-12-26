@@ -59,8 +59,8 @@ function rowWrite(id: string, value: CoinPurchaseRow, version: string): nkruntim
   return { collection: COIN_PURCHASE_COLLECTION, key: id, userId: SYSTEM_USER, value, version, permissionRead: 0, permissionWrite: 0 };
 }
 
-/** How long a purchase goes on being told: an answer can get lost on the way, and the app knows what it has said. */
-const TELL_MS = 10 * 60 * 1000;
+/** How long a purchase goes on being told: an answer can get lost on the way, and the app knows what it has said until it is restarted. */
+const TELL_MS = 60 * 1000;
 
 /** What to tell `userId` about a purchase paid before; null when it is old news or not theirs. */
 function tell(nk: nkruntime.Nakama, stored: nkruntime.StorageObject, userId: string, nowMs: number): CreditedPack | null {
@@ -80,7 +80,7 @@ function tell(nk: nkruntime.Nakama, stored: nkruntime.StorageObject, userId: str
 /**
  * Pays out every purchase in `list` that was not paid yet. `forApp` when the
  * answer reaches the player: then purchases the webhook paid before are
- * reported too, for a few minutes.
+ * reported too, for a minute.
  */
 export function creditCoinPurchases(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, list: ReadonlyArray<CoinPurchase>, nowMs: number, forApp: boolean): CreditResult {
   const out: CreditResult = { credited: [], waiting: 0 };

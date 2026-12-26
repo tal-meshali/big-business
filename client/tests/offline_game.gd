@@ -108,6 +108,12 @@ func _run() -> void:
 		return _fail("the wait should clear once the new game is there")
 
 	# Time in the background does not count: every clock moves on by it.
+	# On a bot's turn once play is on, so a move would come if it could.
+	var bot_turn := func() -> bool:
+		var bv: Dictionary = _net.last_view
+		return float(bv.get("startsInMs", 1)) == 0.0 and not bv.get("seats", []).is_empty() and bv["seats"][int(bv["active"])]["isBot"]
+	if not await _until(bot_turn, 10.0):
+		return _fail("never reached a bot's turn to pause on")
 	var lm: LocalMatch = _net.local_game
 	var bot_at: int = lm._bot_act_at
 	var deadline := int(lm.game["deadline"])

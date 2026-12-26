@@ -111,7 +111,7 @@ var keyboard_override := -1.0
 const LOBBY_SHEET := &"lobby_sheet"
 ## The lobby's line while the connection is down and Net keeps trying.
 const OFFLINE_TEXT := "Could not reach the server. Trying again…"
-const OFFLINE_NOTE := "Offline, Bots and Learn are practice: no XP."
+const OFFLINE_NOTE := "Offline: bot games are practice, no XP or quests."
 const BOTS_HINT := "Tap a table size to start. More bots, fewer turns for you."
 const BOTS_HINT_OFFLINE := "Practice game: no XP or quests. More bots, fewer turns for you."
 

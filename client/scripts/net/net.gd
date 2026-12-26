@@ -136,6 +136,9 @@ var local_game: LocalMatch = null
 var unreachable: bool = false
 ## Tests only: LocalMatch properties (speed, step_seconds) for the next games.
 var local_overrides: Dictionary = {}
+## Ticks (ms) of a sign-in that failed outside a reconnect, -1 if none; the
+## reconnect that follows (keep_trying) counts its quiet time from here.
+var _failed_since := -1
 ## The last sign-in was answered with a refusal (bad key, banned account),
 ## not lost to the network: retrying will not help.
 var last_refused: bool = false
@@ -319,6 +322,7 @@ func _open_socket() -> bool:
 	_pinging = false
 	_set_offline(false)
 	unreachable = false
+	_failed_since = -1
 	await _load_blocked()
 	connected.emit()
 	return true
@@ -359,6 +363,8 @@ func _fail(msg: String) -> void:
 		# marks it unreachable once they are over.
 		if last_refused:
 			unreachable = true
+		elif _failed_since < 0:
+			_failed_since = Time.get_ticks_msec()
 		connection_failed.emit(msg)
 
 
@@ -526,7 +532,13 @@ func play_again() -> bool:
 			return false
 		if not is_connected_to_server() or _reconnecting or offline or not named:
 			return await play_offline(bot_count)
-		return await play_bots(bot_count)
+		if await play_bots(bot_count):
+			return true
+		# The server failed us after all: another game on the phone instead
+		# of sending the player home, unless they backed out meanwhile.
+		if _leave_count != leaves_local:
+			return false
+		return await play_offline(bot_count)
 	# WHY not awaited: on a connection that went silent the leave below would
 	# wait half a minute for its answer; this ping drops it after 3 seconds.
 	_beat(3.0)
@@ -1066,7 +1078,10 @@ func _try_reconnect() -> void:
 	# WHY counted apart from `attempt`: the backoff carries over from a
 	# reconnect that just got through, but every drop gets its quiet tries.
 	var tries := 0
-	var started := Time.get_ticks_msec()
+	# WHY from a first sign-in that failed: on a network that hangs it
+	# already spent seconds waiting, and those count toward the quiet ones.
+	var started := Time.get_ticks_msec() if _failed_since < 0 else mini(Time.get_ticks_msec(), _failed_since)
+	_failed_since = -1
 	while true:
 		attempt += 1
 		tries += 1
@@ -1080,6 +1095,10 @@ func _try_reconnect() -> void:
 		reconnecting.emit(attempt)
 		await _backoff(reconnect_delay(attempt, in_game))
 		var through := await _reconnect_session(tries % QUIET_TRIES == 0)
+		# A try that hung past the quiet time says so now, not after the
+		# next backoff and try (offline play waits on it).
+		if not through and not in_game and Time.get_ticks_msec() - started > int(QUIET_SECONDS * 1000.0):
+			_set_offline(true)
 		if not through and last_refused and not in_game:
 			# The server answered no: say why instead of retrying forever.
 			reason = SIGN_IN_REFUSED_TEXT

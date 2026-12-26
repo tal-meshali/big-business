@@ -93,22 +93,31 @@ func submit(action: Dictionary) -> void:
 	_inbox.append(action.duplicate(true))
 
 
+## input.ts parseAction: one of the four types, with a whole non-negative
+## cardId where the type needs one.
 static func _well_formed(action: Dictionary) -> bool:
-	if not (action.get("type") is String):
+	var type = action.get("type")
+	if type is String and type == "take_supply":
+		return true
+	if not (type is String and type in ["take_market", "play_portfolio", "play_market"]):
 		return false
-	if action.has("cardId") and not (action["cardId"] is float or action["cardId"] is int):
+	var id = action.get("cardId")
+	if not (id is float or id is int):
 		return false
-	return true
+	var f := float(id)
+	return is_finite(f) and f >= 0.0 and floorf(f) == f
 
 
 ## The player is the only one at this table, so a game left in the
 ## background waits for them: on return every clock moves on by the time
-## away. WHY unlike the server: there nobody else is kept waiting.
+## away. WHY unlike the server: there nobody else is kept waiting. WHY not
+## on focus loss: the table stays on screen under a notification shade,
+## and its timer would run on while the game stood still.
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
 		if _away_since == 0:
 			_away_since = _now()
-	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		if _away_since == 0:
 			return
 		var gap := _now() - _away_since

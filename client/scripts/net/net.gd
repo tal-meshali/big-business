@@ -97,7 +97,7 @@ var display_name: String = ""
 ## the next launch and an offline one know it too.
 var named: bool = false
 ## The account's swag tier (SwagTier.FOUNDER, SwagTier.DESIGNER or ""), from
-## get_profile. Kept for the session only: the server is the source.
+## get_profile, and from the saved profile until it answers (cached_profile).
 var swag: String = ""
 ## True while the current match is the tutorial (coach overlay on).
 var tutorial_mode: bool = false
@@ -285,6 +285,11 @@ func _make_client() -> void:
 ## device-id and social sign-ins so they behave identically after auth.
 func _open_socket() -> bool:
 	user_id = session.user_id
+	# Signed in to another account than the saved profile's: it goes, and
+	# so does its swag (the lobby then shows this account's own, or none).
+	if FileAccess.file_exists(PROFILE_CACHE_PATH) and _read_profile().is_empty():
+		forget_profile()
+		swag = ""
 	# WHY: an existing account keeps its own name whatever the saved one
 	# says, and this is the name every other player sees. A stale token
 	# still carries the name from before the last change.
@@ -719,13 +724,17 @@ func send_emote(emote_id: String) -> void:
 ## Progression: {progress: {...}, dailyAvailable: bool, quests, trackXp,
 ## unlocked, equipped, track}, or {} on failure. Applies the equipped cosmetics.
 func get_profile() -> Dictionary:
+	# WHY `who`: the answer belongs to the account that asked; a switch
+	# while it was on its way must not save it as the new one's.
+	var who := user_id
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "get_profile", "{}")
 	if rpc.is_exception():
 		return {}
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	Cosmetics.apply_equipped(data.get("equipped", {}))
 	swag = SwagTier.normalize(String(data.get("swag", "")))
-	_save_profile(data)
+	if who == user_id:
+		_save_profile(data, who)
 	return data
 
 
@@ -734,6 +743,20 @@ func get_profile() -> Dictionary:
 ## answer. {} when there is none, or it belongs to another account than the
 ## one signed in. Applies its equipped cosmetics and swag like get_profile.
 func cached_profile() -> Dictionary:
+	var data := _read_profile()
+	if data.is_empty():
+		return {}
+	Cosmetics.apply_equipped(data["equipped"])
+	swag = SwagTier.normalize(data["swag"])
+	return data
+
+
+## The saved profile, checked and cleaned, with no side effects; {} when
+## there is none or it is another account's.
+## WHY its own file, not net.cfg: it belongs to one account, net.cfg to the
+## phone. WHY only these keys: they are what shows before the server
+## answers; the rest (quests, daily gift) goes stale and waits for it.
+func _read_profile() -> Dictionary:
 	if not FileAccess.file_exists(PROFILE_CACHE_PATH):
 		return {}
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(PROFILE_CACHE_PATH))
@@ -742,22 +765,59 @@ func cached_profile() -> Dictionary:
 	# WHY the id: before the sign-in answers there is no user_id yet, and the
 	# file is this phone's last account; after it, another account's profile
 	# must not show.
-	if not user_id.is_empty() and String(parsed.get("user", "")) != user_id:
+	if not user_id.is_empty() and str(parsed.get("user", "")) != user_id:
 		return {}
-	var data: Dictionary = parsed["profile"]
-	Cosmetics.apply_equipped(data.get("equipped", {}))
-	swag = SwagTier.normalize(String(data.get("swag", "")))
-	return data
+	return _clean_profile(parsed["profile"])
 
 
-func _save_profile(data: Dictionary) -> void:
-	var f := FileAccess.open(PROFILE_CACHE_PATH, FileAccess.WRITE)
+## The keys the lobby reads, of the right types, from a get_profile answer.
+static func _clean_profile(raw: Dictionary) -> Dictionary:
+	var p: Dictionary = raw.get("progress") if raw.get("progress") is Dictionary else {}
+	var progress := {}
+	for key in ["level", "xp", "streak", "gamesPlayed", "wins", "bestRank"]:
+		var v = p.get(key)
+		if v is float or v is int:
+			progress[key] = maxi(1 if key == "level" else 0, int(v))
+	var equipped := {}
+	if raw.get("equipped") is Dictionary:
+		for slot in raw["equipped"]:
+			if raw["equipped"][slot] is String:
+				equipped[str(slot)] = raw["equipped"][slot]
+	return {
+		"progress": progress,
+		"swag": raw["swag"] if raw.get("swag") is String else "",
+		"equipped": equipped,
+	}
+
+
+## Saves `data` (a get_profile answer) as account `who`'s profile.
+func _save_profile(data: Dictionary, who: String) -> void:
+	if who.is_empty():
+		return
+	var tmp := PROFILE_CACHE_PATH + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({"user": user_id, "profile": data}))
+	f.store_string(JSON.stringify({"user": who, "profile": _clean_profile(data)}))
+	f.close()
+	# WHY write then rename: a write cut short leaves the old file whole.
+	DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(PROFILE_CACHE_PATH))
 
 
-## Forgets the saved profile (another account signed in).
+## Changes one part of the saved profile ("progress" or "equipped") after an
+## answer that carries it, so the file keeps up between get_profile calls.
+func _patch_profile(key: String, value: Variant, who: String) -> void:
+	if not (value is Dictionary) or who != user_id:
+		return
+	var saved := _read_profile()
+	if saved.is_empty():
+		return
+	saved[key] = value
+	_save_profile(saved, who)
+
+
+## Forgets the saved profile (another account signed in). WHY not on
+## unlinking Apple or Google: the account stays the same.
 func forget_profile() -> void:
 	if FileAccess.file_exists(PROFILE_CACHE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(PROFILE_CACHE_PATH))
@@ -765,17 +825,13 @@ func forget_profile() -> void:
 
 ## Daily bonus: {claimed: bool, xpAwarded: int, progress: {...}}, or {} on failure.
 func claim_daily() -> Dictionary:
+	var who := user_id
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "claim_daily", "{}")
 	if rpc.is_exception():
 		return {}
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	# The saved profile keeps the new XP and streak too.
-	if data.get("progress") is Dictionary:
-		var saved := cached_profile()
-		if not saved.is_empty():
-			saved["progress"] = data["progress"]
-			saved["dailyAvailable"] = false
-			_save_profile(saved)
+	_patch_profile("progress", data.get("progress"), who)
 	return data
 
 
@@ -1310,22 +1366,28 @@ func _fetch_pending_invites() -> void:
 func claim_quest(id: String) -> Dictionary:
 	if client == null or session == null:
 		return {}
+	var who := user_id
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "claim_quest", JSON.stringify({"id": id}))
 	if rpc.is_exception():
 		return {}
-	return JSON.parse_string(rpc.payload)
+	var data = JSON.parse_string(rpc.payload)
+	if data is Dictionary:
+		_patch_profile("progress", data.get("progress"), who)
+	return data
 
 
 ## Equips an unlocked cosmetic ("cardBack" or "table"): {ok, equipped}, or {} on failure.
 func equip_cosmetic(slot: String, id: String) -> Dictionary:
 	if client == null or session == null:
 		return {}
+	var who := user_id
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "equip_cosmetic", JSON.stringify({"slot": slot, "id": id}))
 	if rpc.is_exception():
 		return {}
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	if data.get("ok", false):
 		Cosmetics.apply_equipped(data.get("equipped", {}))
+		_patch_profile("equipped", data.get("equipped"), who)
 	return data
 
 

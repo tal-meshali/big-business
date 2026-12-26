@@ -5,6 +5,7 @@ extends SceneTree
 ## Run: godot --headless --path client --script res://tests/profile_cache.gd
 
 var _net: Node
+var _saved_address := ""
 
 
 func _init() -> void:
@@ -14,7 +15,7 @@ func _init() -> void:
 func _run() -> void:
 	create_timer(30.0, true, false, true).timeout.connect(_fail.bind("timed out"))
 	_net = root.get_node("Net")
-	var saved_address: String = _net.server_address()
+	_saved_address = _net.server_address()
 	# Nothing listens on port 9: no answer will come.
 	_net.set_server_address("127.0.0.1:9")
 	var profile := {
@@ -50,15 +51,49 @@ func _run() -> void:
 	_net.user_id = "user-a"
 	if _net.cached_profile().is_empty():
 		return _fail("the account's own saved profile should load")
+
+	# An equip keeps the file up to date; reading it changes nothing.
+	_net._patch_profile("equipped", {"table": "table_navy"}, "user-a")
+	Cosmetics.set_slot("table", "table_burgundy")
+	if _net._read_profile()["equipped"].get("table") != "table_navy" or Cosmetics.table != "table_burgundy":
+		return _fail("patching should save, and a plain read should not apply it")
+	_net._patch_profile("progress", {"level": 9}, "user-b")
+	if int(_net._read_profile()["progress"].get("level", 0)) != 7:
+		return _fail("an answer for another account must not patch this one's file")
+
+	# A damaged file: wrong types are dropped, numbers kept in range.
+	var bad := FileAccess.open(_net.PROFILE_CACHE_PATH, FileAccess.WRITE)
+	bad.store_string(JSON.stringify({"user": "user-a", "profile": {
+		"progress": {"level": -3, "xp": [1], "streak": "x"}, "swag": 5, "equipped": [1, 2]}}))
+	bad.close()
+	var cleaned: Dictionary = _net.cached_profile()
+	if cleaned.get("progress") != {"level": 1} or cleaned.get("swag") != "" or cleaned.get("equipped") != {}:
+		return _fail("a damaged file should come back cleaned, got %s" % [cleaned])
+	var main2: Control = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main2)
+	if main2._profile_label.text != "Level 1":
+		return _fail("the lobby should open on a damaged file")
+	main2.queue_free()
+	await process_frame
+
 	_net.forget_profile()
 	if not _net.cached_profile().is_empty() or FileAccess.file_exists(_net.PROFILE_CACHE_PATH):
 		return _fail("forget_profile should delete it")
-	_net.set_server_address(saved_address)
-	_net.save_settings()
+	_restore()
 	print("PROFILE CACHE OK")
 	quit(0)
 
 
 func _fail(why: String) -> void:
 	print("PROFILE CACHE FAILED: ", why)
+	_restore()
 	quit(1)
+
+
+## A developer's own settings and saved profile are not left changed.
+func _restore() -> void:
+	if _saved_address.is_empty():
+		return
+	_net.set_server_address(_saved_address)
+	_net.save_settings()
+	_net.forget_profile()

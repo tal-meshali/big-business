@@ -79,6 +79,8 @@ var _feedback_panel: FeedbackPanel
 var _insets := Vector2.ZERO
 ## Games on the profile; -1 until the profile has loaded.
 var _games_played := -1
+## True while the HUD shows the saved profile, before this session's answer.
+var _showing_saved := false
 var _level := 1
 ## The name in the settings file when the lobby loaded and nobody was
 ## signed in yet: what the player typed into an earlier build's name field.
@@ -115,7 +117,9 @@ func _ready() -> void:
 		_saved_name = Net.display_name
 	_build()
 	# The last profile seen, at once; the server's answer replaces it.
-	_apply_profile(Net.cached_profile(), true)
+	var saved := Net.cached_profile()
+	_showing_saved = not saved.is_empty()
+	_apply_profile(saved, true)
 	Net.connected.connect(_on_connected)
 	Net.connection_failed.connect(_on_failed)
 	Net.lobby_updated.connect(_on_lobby)
@@ -1156,6 +1160,11 @@ func _on_connected() -> void:
 	_board_button.disabled = false
 	# The session has just said which name the account holds.
 	_show_name()
+	# A saved profile of another account (it is gone now) stops showing.
+	if _showing_saved and Net.cached_profile().is_empty():
+		_apply_progress({}, false, false)
+		_apply_swag()
+	_showing_saved = false
 	_refresh_profile()
 	# WHY the wait: a new player is asked for a name before they can start
 	# a game, and the account answer says whether this one is new. An
@@ -1218,7 +1227,8 @@ func _apply_swag() -> void:
 ## `daily_known` false (a saved profile): the daily gift waits for the
 ## server, so the button stays as it is.
 func _apply_progress(p: Dictionary, daily_available: bool, daily_known := true) -> void:
-	_games_played = int(p.get("gamesPlayed", 0))
+	# -1 (unknown) without a count: the tutorial auto-route waits for one.
+	_games_played = int(p.get("gamesPlayed", -1))
 	var level := int(p.get("level", 1))
 	var xp := int(p.get("xp", 0))
 	var floor_xp := Leveling.span(level).x
@@ -1429,6 +1439,9 @@ func _on_account_switched(provider_name: String) -> void:
 	# Unsaved names and colours belong to the account that made them.
 	_shop_panel.founder_panel.drafts.clear()
 	_status.text = "Signed in to your existing %s account." % provider_name.capitalize()
+	# The other account's level and swag go until this one's answer.
+	_apply_progress({}, false, false)
+	_apply_swag()
 	_refresh_profile()
 
 

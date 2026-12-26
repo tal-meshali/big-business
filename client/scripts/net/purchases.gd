@@ -1,16 +1,17 @@
 class_name Purchases
 ## Real-money purchases through the App Store and Google Play. The store's
-## own payment sheet takes the payment; the RevenueCat plugin opens it and
-## reports the purchase to RevenueCat.
+## own payment sheet takes the payment; our BBStore plugin opens it through
+## RevenueCat's SDK, which reports the purchase to RevenueCat.
 ## Bottom layer: no references to Net or ui. The server never trusts the
 ## device: after a purchase or a restore, `Net.sync_purchases()` asks the
 ## server to read what was bought from RevenueCat itself.
 ##
-## The plugin is godot-x/revenuecat, built by tools/store-plugin.sh
+## The plugin is ios/store and android/store, the same methods and signals in
+## both, built by tools/ios-store.sh and tools/android-store.sh
 ## (docs/store-setup.md); a build without it, or without the public key of
 ## its store in app_info.gd, has no store and the shop says so.
 
-const PLUGIN := "GodotxRevenueCat"
+const PLUGIN := "BBStore"
 ## Longest wait for product prices, and for the store to answer anything
 ## that shows no sheet.
 const ANSWER_SECONDS := 20.0
@@ -66,9 +67,9 @@ static func configure(app_user_id: String) -> void:
 	if app_user_id.is_empty() or app_user_id == _user or not available():
 		return
 	if _user.is_empty():
-		_plugin().call("initialize", _key(), app_user_id, false)
+		_plugin().call("start", _key(), app_user_id)
 	else:
-		_plugin().call("login", app_user_id)
+		_plugin().call("switch_user", app_user_id)
 	_user = app_user_id
 
 
@@ -79,14 +80,7 @@ static func prices(product_ids: PackedStringArray) -> Dictionary:
 	if not available() or _user.is_empty():
 		return {}
 	var plugin := _plugin()
-	var data := await _ask(plugin, "products", func() -> void: plugin.call("fetch_products", Array(product_ids)), ANSWER_SECONDS)
-	var out := {}
-	var list = data.get("products")
-	if list is Array:
-		for p in list:
-			if p is Dictionary and not String(p.get("price", "")).is_empty():
-				out[String(p.get("id", ""))] = String(p["price"])
-	return out
+	return await _ask(plugin, "prices", func() -> void: plugin.call("load_prices", ",".join(product_ids)), ANSWER_SECONDS)
 
 
 ## Opens the store's payment sheet for one product.
@@ -95,17 +89,17 @@ static func purchase(product_id: String) -> Result:
 		return Result.FAILED
 	_busy = true
 	var plugin := _plugin()
-	var data := await _ask(plugin, "purchase_result", func() -> void: plugin.call("purchase", product_id), SHEET_SECONDS)
+	var data := await _ask(plugin, "bought", func() -> void: plugin.call("buy", product_id), SHEET_SECONDS)
 	_busy = false
-	if data.get("cancelled", false):
-		return Result.CANCELLED
-	var error := String(data.get("error", "no answer"))
-	if error.is_empty():
-		unconfirmed = true
-		return Result.BOUGHT
-	if error.to_lower().contains("pending"):
-		return Result.PENDING
-	push_warning("purchase of %s failed: %s" % [product_id, error])
+	match String(data.get("result", "failed")):
+		"bought":
+			unconfirmed = true
+			return Result.BOUGHT
+		"cancelled":
+			return Result.CANCELLED
+		"pending":
+			return Result.PENDING
+	push_warning("purchase of %s failed: %s" % [product_id, data.get("error", "no answer")])
 	return Result.FAILED
 
 
@@ -115,17 +109,18 @@ static func restore() -> bool:
 	if not available() or _user.is_empty():
 		return false
 	var plugin := _plugin()
-	var data := await _ask(plugin, "restore_finished", func() -> void: plugin.call("restore_purchases"), ANSWER_SECONDS * 3.0)
-	return data.get("success", false)
+	var data := await _ask(plugin, "restored", func() -> void: plugin.call("restore"), ANSWER_SECONDS * 3.0)
+	return data.get("ok", false)
 
 
-## Runs `start` and returns what the plugin's signal `answer` brings, or {}
+## Runs `start` and returns what the plugin's signal `answer` brings (a
+## JSON object, which crosses both plugin bridges unharmed), or {}
 ## when nothing came in `seconds`. WHY a limit: the plugin stays silent when
 ## the phone puts the app away at the wrong moment, and the shop would wait
 ## for ever.
 static func _ask(plugin: Object, answer: String, start: Callable, seconds: float) -> Dictionary:
 	var got := [null]
-	var on_answer := func(data: Variant) -> void: got[0] = data
+	var on_answer := func(json: String) -> void: got[0] = json
 	plugin.connect(answer, on_answer, CONNECT_ONE_SHOT)
 	start.call()
 	var tree := Engine.get_main_loop() as SceneTree
@@ -134,4 +129,5 @@ static func _ask(plugin: Object, answer: String, start: Callable, seconds: float
 		await tree.process_frame
 	if plugin.is_connected(answer, on_answer):
 		plugin.disconnect(answer, on_answer)
-	return got[0] if got[0] is Dictionary else {}
+	var data = JSON.parse_string(got[0]) if got[0] != null else null
+	return data if data is Dictionary else {}

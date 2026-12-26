@@ -11,6 +11,8 @@
 import { COSMETICS, PLUS_OWNED_ID, type CosmeticSlot } from './cosmetics';
 
 export const PURCHASE_COLLECTION = 'purchases';
+/** The ledger of paid-out coin stacks (coin_purchases.ts). */
+export const COIN_PURCHASE_COLLECTION = 'coin_purchases';
 export const PURCHASE_KEY = 'owned';
 
 export interface Skin {

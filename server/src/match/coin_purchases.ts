@@ -11,10 +11,9 @@
  * account can move a purchase there in RevenueCat, and it must not pay twice.
  */
 import { packByProduct, type CoinPurchase, type CoinRefund } from './coin_packs';
-import { SYSTEM_USER } from './protocol';
+import { SYSTEM_USER } from './rooms';
+import { COIN_PURCHASE_COLLECTION } from './store';
 import { changeCoins } from './wallet';
-
-export const COIN_PURCHASE_COLLECTION = 'coin_purchases';
 
 /** A ledger row. */
 interface CoinPurchaseRow {

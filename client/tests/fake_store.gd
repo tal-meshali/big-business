@@ -1,11 +1,11 @@
 extends Node
-## Stand-in for the store plugin (see net/purchases.gd) in tests: the same
+## Stand-in for the BBStore plugin (see net/purchases.gd) in tests: the same
 ## methods and signals, answering a few frames later as the real one does.
 ## `next` decides how the next payment sheet ends.
 
-signal products(data: Dictionary)
-signal purchase_result(data: Dictionary)
-signal restore_finished(data: Dictionary)
+signal prices(json: String)
+signal bought(json: String)
+signal restored(json: String)
 
 const PRICES := {
 	"bb_coins_pocket": "$0.99", "bb_coins_stack": "$2.99", "bb_coins_briefcase": "$6.99",
@@ -19,38 +19,41 @@ var missing: Array = []
 var user := ""
 ## Every purchase asked for, in order.
 var asked: Array = []
+## Called with the product id once a payment went through, before the app
+## hears of it (e2e_shop.gd tells RevenueCat's stand-in).
+var paid := Callable()
 ## Frames before an answer.
 var delay := 3
 
 
-func initialize(_key: String, user_id: String, _debug: bool) -> void:
+func start(_key: String, user_id: String) -> void:
 	user = user_id
 
 
-func login(user_id: String) -> void:
+func switch_user(user_id: String) -> void:
 	user = user_id
 
 
-func fetch_products(ids: Array) -> void:
+func load_prices(ids: String) -> void:
 	await _wait()
-	var list := []
-	for id in ids:
+	var found := {}
+	for id in ids.split(","):
 		if PRICES.has(id) and not missing.has(id):
-			list.append({"id": id, "title": id, "description": "", "price": PRICES[id], "amount": 1.0})
-	products.emit({"products": list, "error": ""})
+			found[id] = PRICES[id]
+	prices.emit(JSON.stringify(found))
 
 
-func purchase(id: String) -> void:
+func buy(id: String) -> void:
 	asked.append(id)
 	await _wait()
-	var error: String = {"pending": "The payment is pending.", "failed": "Store problem."}.get(next, "")
-	purchase_result.emit({"cancelled": next == "cancelled", "error": error, "product_id": id,
-		"transaction_id": "t%d" % asked.size(), "active_entitlements": []})
+	if next == "bought" and paid.is_valid():
+		await paid.call(id)
+	bought.emit(JSON.stringify({"result": next, "error": "" if next != "failed" else "Store problem."}))
 
 
-func restore_purchases() -> void:
+func restore() -> void:
 	await _wait()
-	restore_finished.emit({"success": true, "error": ""})
+	restored.emit(JSON.stringify({"ok": true, "error": ""}))
 
 
 func _wait() -> void:

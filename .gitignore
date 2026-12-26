@@ -12,3 +12,11 @@ home/backups/
 
 # iOS Photos picker: built on the Mac by tools/ios-photo-picker.sh.
 client/addons/bb_photo_picker/
+
+# Store plugin: built by tools/ios-store.sh and tools/android-store.sh.
+client/addons/bb_store/ios/
+client/addons/bb_store/android/
+client/addons/bb_store/bb_store.gdextension*
+client/android/
+android/store/.gradle/
+android/store/.kotlin/

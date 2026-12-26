@@ -1,5 +1,4 @@
 /** Moderation: report_player RPC and the friend-request rate hook. Registered by main.ts. */
-import { COIN_PURCHASE_COLLECTION } from './coin_purchases';
 import { isClientError, isUserId, MATCH_ID_MAX, parseBody, readString, reject, REPORT_NOTE_MAX, requireUser } from './input';
 import { utcDate } from './progression';
 import { checkRate, RATE_COLLECTION, RATE_LIMITS } from './ratelimit';
@@ -8,7 +7,7 @@ import { ANALYTICS_COLLECTION, COHORT_COLLECTION } from './analytics';
 import { PUSH_COLLECTION } from './push';
 import { CONFIG_COLLECTION } from './remote_config';
 import { ROOM_COLLECTION, SYSTEM_USER } from './rooms';
-import { PURCHASE_COLLECTION } from './store';
+import { COIN_PURCHASE_COLLECTION, PURCHASE_COLLECTION } from './store';
 import { DESIGNER_COLLECTIONS } from './designer_store';
 import { STATS_COLLECTION } from './stats';
 import { GIFT_COLLECTION } from './gifts';

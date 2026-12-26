@@ -1,0 +1,150 @@
+// BBStore: App Store purchases for Godot, through RevenueCat's SDK.
+//
+// GDScript side: client/scripts/net/purchases.gd. The Android plugin
+// (android/store) has the same methods and signals. Every signal carries one
+// JSON object. Built by tools/ios-store.sh on a Mac; see docs/store-setup.md.
+
+#import <Foundation/Foundation.h>
+#import <RevenueCat/RevenueCat.h>
+#import <RevenueCat/RevenueCat-Swift.h>
+
+#include <gdextension_interface.h>
+#include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/object.hpp>
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/godot.hpp>
+
+using namespace godot;
+
+static NSString *ns(const String &s) {
+	return [NSString stringWithUTF8String:s.utf8().get_data()];
+}
+
+class BBStore : public Object {
+	GDCLASS(BBStore, Object);
+
+	// The products behind the prices on screen: Apple sells a product object,
+	// not an id.
+	NSMutableDictionary<NSString *, RCStoreProduct *> *products = [NSMutableDictionary new];
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("start", "key", "user_id"), &BBStore::start);
+		ClassDB::bind_method(D_METHOD("switch_user", "user_id"), &BBStore::switch_user);
+		ClassDB::bind_method(D_METHOD("load_prices", "ids"), &BBStore::load_prices);
+		ClassDB::bind_method(D_METHOD("buy", "product_id"), &BBStore::buy);
+		ClassDB::bind_method(D_METHOD("restore"), &BBStore::restore);
+		ADD_SIGNAL(MethodInfo("prices", PropertyInfo(Variant::STRING, "json")));
+		ADD_SIGNAL(MethodInfo("bought", PropertyInfo(Variant::STRING, "json")));
+		ADD_SIGNAL(MethodInfo("restored", PropertyInfo(Variant::STRING, "json")));
+	}
+
+public:
+	// RevenueCat answers on the main thread, where the game runs too; the
+	// signal is deferred so the game hears it between two frames.
+	void send(const char *signal, NSDictionary *body) {
+		NSData *data = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+		NSString *json = data != nil ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"{}";
+		call_deferred("emit_signal", signal, String::utf8(json.UTF8String));
+	}
+
+	void send_bought(NSString *result, NSError *error) {
+		send("bought", @{@"result" : result, @"error" : error.localizedDescription ?: @""});
+	}
+
+	void start(const String &key, const String &user_id) {
+		if (!RCPurchases.isConfigured) {
+			[RCPurchases configureWithAPIKey:ns(key) appUserID:ns(user_id)];
+		}
+	}
+
+	void switch_user(const String &user_id) {
+		if (!RCPurchases.isConfigured) {
+			return;
+		}
+		[RCPurchases.sharedPurchases logIn:ns(user_id)
+				completion:^(RCCustomerInfo *info, BOOL created, NSError *error) {
+					if (error != nil) {
+						NSLog(@"BBStore: switching player failed: %@", error.localizedDescription);
+					}
+				}];
+	}
+
+	void load_prices(const String &ids) {
+		if (!RCPurchases.isConfigured) {
+			send("prices", @{});
+			return;
+		}
+		NSArray<NSString *> *list = [ns(ids) componentsSeparatedByString:@","];
+		[RCPurchases.sharedPurchases getProductsWithIdentifiers:list
+				completion:^(NSArray<RCStoreProduct *> *found) {
+					NSMutableDictionary *prices = [NSMutableDictionary new];
+					for (RCStoreProduct *p in found) {
+						products[p.productIdentifier] = p;
+						prices[p.productIdentifier] = p.localizedPriceString;
+					}
+					send("prices", prices);
+				}];
+	}
+
+	void buy(const String &product_id) {
+		RCStoreProduct *product = products[ns(product_id)];
+		if (product == nil || !RCPurchases.isConfigured) {
+			send("bought", @{@"result" : @"failed", @"error" : @"no such product"});
+			return;
+		}
+		[RCPurchases.sharedPurchases purchaseProduct:product
+				withCompletion:^(RCStoreTransaction *sale, RCCustomerInfo *info, NSError *error, BOOL cancelled) {
+					if (cancelled) {
+						send_bought(@"cancelled", nil);
+					} else if (error == nil) {
+						send_bought(@"bought", nil);
+					} else if (error.code == RCPaymentPendingError) {
+						send_bought(@"pending", error);
+					} else {
+						send_bought(@"failed", error);
+					}
+				}];
+	}
+
+	void restore() {
+		if (!RCPurchases.isConfigured) {
+			send("restored", @{@"ok" : @NO, @"error" : @"not started"});
+			return;
+		}
+		[RCPurchases.sharedPurchases restorePurchasesWithCompletion:^(RCCustomerInfo *info, NSError *error) {
+			send("restored", @{@"ok" : @(error == nil), @"error" : error.localizedDescription ?: @""});
+		}];
+	}
+};
+
+static BBStore *singleton = nullptr;
+
+static void initialize_module(ModuleInitializationLevel level) {
+	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+		return;
+	}
+	GDREGISTER_CLASS(BBStore);
+	singleton = memnew(BBStore);
+	Engine::get_singleton()->register_singleton("BBStore", singleton);
+}
+
+static void uninitialize_module(ModuleInitializationLevel level) {
+	if (level != MODULE_INITIALIZATION_LEVEL_SCENE || singleton == nullptr) {
+		return;
+	}
+	Engine::get_singleton()->unregister_singleton("BBStore");
+	memdelete(singleton);
+	singleton = nullptr;
+}
+
+extern "C" {
+GDExtensionBool GDE_EXPORT bb_store_init(GDExtensionInterfaceGetProcAddress get_proc_address,
+		GDExtensionClassLibraryPtr library, GDExtensionInitialization *initialization) {
+	GDExtensionBinding::InitObject init(get_proc_address, library, initialization);
+	init.register_initializer(initialize_module);
+	init.register_terminator(uninitialize_module);
+	init.set_minimum_library_initialization_level(MODULE_INITIALIZATION_LEVEL_SCENE);
+	return init.init();
+}
+}

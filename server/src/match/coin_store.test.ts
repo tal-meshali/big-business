@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COIN_PACKS, coinPurchases, coinRefund } from './coin_packs';
-import { COIN_PURCHASE_COLLECTION } from './coin_purchases';
+import { COIN_PURCHASE_COLLECTION } from './store';
 import { loadProfile, saveProfile } from './profile';
 import { START_COINS } from './progression';
 import { readOwned, syncOwned } from './purchases';

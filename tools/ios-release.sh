@@ -57,12 +57,12 @@ mkdir -p "$out"
 echo "Exporting with Godot (full output: $log)..."
 status=0
 "$godot" --headless --path client --export-release "iOS" "../$out/BigBusiness.ipa" >"$log" 2>&1 || status=$?
-# The Photos picker plugin is iOS only, so Godot on the Mac always reports
-# that it cannot load it. The export is unaffected; show only other errors
+# The Photos picker and store plugins are iOS only, so Godot on the Mac always
+# reports that it cannot load them. The export is unaffected; show only other errors
 # (each with its "at:" line) and check below that the plugin was exported.
 awk '
 	/^[[:space:]]+at: / { if (show) print; show = 0; next }
-	{ show = /ERROR:/ && !/bb_photo_picker\.gdextension/ }
+	{ show = /ERROR:/ && !/bb_(photo_picker|store)\.gdextension/ }
 	show { print }' "$log" >&2
 if [ "$status" -ne 0 ]; then
 	tail -n 20 "$log" >&2
@@ -80,6 +80,19 @@ if [ -f client/addons/bb_photo_picker/bb_photo_picker.gdextension ]; then
 		|| fail "the Photos picker plugin is out of date: run tools/ios-photo-picker.sh, then this again"
 else
 	echo "Note: no Photos picker plugin in this build (tools/ios-photo-picker.sh builds it)." >&2
+fi
+
+if [ -f client/addons/bb_store/bb_store.gdextension ]; then
+	plugin=$out/BigBusiness/dylibs/addons/bb_store/ios
+	for lib in libbb_store.ios.xcframework/ios-arm64/libbb_store.framework RevenueCat.xcframework/ios-arm64/RevenueCat.framework; do
+		[ -d "$plugin/$lib" ] || fail "$(basename "$lib") is missing from the export: run tools/ios-store.sh again"
+		[ "$(plutil -extract MinimumOSVersion raw "$plugin/$lib/Info.plist")" = "$min_ios" ] \
+			|| fail "$(basename "$lib") is out of date: run tools/ios-store.sh, then this again"
+	done
+	grep -q '^const REVENUECAT_APPLE_KEY := "appl_' client/scripts/game/app_info.gd \
+		|| echo "Note: REVENUECAT_APPLE_KEY in client/scripts/game/app_info.gd is empty, so the shop cannot sell in this build (docs/store-setup.md)." >&2
+else
+	echo "Note: no store plugin in this build, so the shop cannot sell (tools/ios-store.sh builds it)." >&2
 fi
 
 # Checks for the mistakes App Store Connect rejects an upload for.

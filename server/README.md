@@ -27,6 +27,8 @@ node e2e/play.mjs                       # Node client: private room + quick play
 godot --headless --path ../client --script res://tests/e2e_client.gd   # real Godot client vs bots
 ```
 
+Purchases have their own run, `tools/store-e2e.sh` in the repo root: `e2e/store.mjs` and the client's `tests/e2e_shop.gd` against a Nakama it starts itself beside a stand-in for RevenueCat (`e2e/fake_revenuecat.mjs`).
+
 `e2e/play.mjs` verifies room codes, ready gating, hidden information, illegal and malformed action rejection (the match survives), timeout auto-move, leave and rejoin, coin conservation on every state, dividend day, friend requests with room invites delivered as notifications (and refused for strangers), bad RPC payloads and the report rate limit, quick play filling with bots after the lobby wait, and the shop, Remote Config, push-token and analytics RPCs (including the server-to-server ones over the http_key). Both scripts exit non-zero on failure.
 
 ## Production

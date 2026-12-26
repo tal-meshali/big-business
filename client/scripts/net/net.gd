@@ -58,6 +58,8 @@ const SIGN_IN_REFUSED_TEXT := "Could not sign in. Try again later."
 ## The heartbeat's answer time in use (tests shorten it).
 var heartbeat_timeout := HEARTBEAT_TIMEOUT
 const SETTINGS_PATH := "user://net.cfg"
+## The last get_profile answer, with the account it belongs to (cached_profile).
+const PROFILE_CACHE_PATH := "user://profile.json"
 ## A bot game seats the player with 2 to 4 bots (server quick_play botCount).
 const MIN_BOTS := 2
 const MAX_BOTS := 4
@@ -723,7 +725,42 @@ func get_profile() -> Dictionary:
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	Cosmetics.apply_equipped(data.get("equipped", {}))
 	swag = SwagTier.normalize(String(data.get("swag", "")))
+	_save_profile(data)
 	return data
+
+
+## The last profile the server sent, kept on the phone so the lobby shows
+## the player's level, XP, streak and look at once, before (or without) an
+## answer. {} when there is none, or it belongs to another account than the
+## one signed in. Applies its equipped cosmetics and swag like get_profile.
+func cached_profile() -> Dictionary:
+	if not FileAccess.file_exists(PROFILE_CACHE_PATH):
+		return {}
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(PROFILE_CACHE_PATH))
+	if not (parsed is Dictionary) or not (parsed.get("profile") is Dictionary):
+		return {}
+	# WHY the id: before the sign-in answers there is no user_id yet, and the
+	# file is this phone's last account; after it, another account's profile
+	# must not show.
+	if not user_id.is_empty() and String(parsed.get("user", "")) != user_id:
+		return {}
+	var data: Dictionary = parsed["profile"]
+	Cosmetics.apply_equipped(data.get("equipped", {}))
+	swag = SwagTier.normalize(String(data.get("swag", "")))
+	return data
+
+
+func _save_profile(data: Dictionary) -> void:
+	var f := FileAccess.open(PROFILE_CACHE_PATH, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify({"user": user_id, "profile": data}))
+
+
+## Forgets the saved profile (another account signed in).
+func forget_profile() -> void:
+	if FileAccess.file_exists(PROFILE_CACHE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PROFILE_CACHE_PATH))
 
 
 ## Daily bonus: {claimed: bool, xpAwarded: int, progress: {...}}, or {} on failure.
@@ -731,7 +768,15 @@ func claim_daily() -> Dictionary:
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "claim_daily", "{}")
 	if rpc.is_exception():
 		return {}
-	return JSON.parse_string(rpc.payload)
+	var data: Dictionary = JSON.parse_string(rpc.payload)
+	# The saved profile keeps the new XP and streak too.
+	if data.get("progress") is Dictionary:
+		var saved := cached_profile()
+		if not saved.is_empty():
+			saved["progress"] = data["progress"]
+			saved["dailyAvailable"] = false
+			_save_profile(saved)
+	return data
 
 
 ## Top season records plus the caller's own. Returns [] on failure.
@@ -1437,6 +1482,7 @@ func _switch_to_social(name: String, token: String) -> bool:
 	# Another account: whether it has a name is not known until it says.
 	named = false
 	swag = ""
+	forget_profile()
 	provider = name
 	save_settings()
 	if not await _open_socket():

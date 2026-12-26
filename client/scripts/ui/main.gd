@@ -114,6 +114,8 @@ func _ready() -> void:
 	if not Net.is_connected_to_server():
 		_saved_name = Net.display_name
 	_build()
+	# The last profile seen, at once; the server's answer replaces it.
+	_apply_profile(Net.cached_profile(), true)
 	Net.connected.connect(_on_connected)
 	Net.connection_failed.connect(_on_failed)
 	Net.lobby_updated.connect(_on_lobby)
@@ -1179,12 +1181,20 @@ func _connected_text() -> String:
 
 func _refresh_profile() -> void:
 	var data: Dictionary = await Net.get_profile()
+	_apply_profile(data, false)
+
+
+## Shows a profile: the server's answer, or the saved one (`saved`), whose
+## daily gift and quests may be out of date, so they wait for the server.
+func _apply_profile(data: Dictionary, saved: bool) -> void:
 	if data.is_empty():
 		return
-	_apply_progress(data.get("progress", {}), bool(data.get("dailyAvailable", false)))
+	_apply_progress(data.get("progress", {}), bool(data.get("dailyAvailable", false)), not saved)
 	_apply_swag()
-	_quests_panel.apply_profile(data)
 	_on_cosmetic_changed("table", Cosmetics.table)
+	if saved:
+		return
+	_quests_panel.apply_profile(data)
 	_refresh_quest_badge()
 
 
@@ -1205,7 +1215,9 @@ func _apply_swag() -> void:
 		_profile_panel.card.swag = tier
 
 
-func _apply_progress(p: Dictionary, daily_available: bool) -> void:
+## `daily_known` false (a saved profile): the daily gift waits for the
+## server, so the button stays as it is.
+func _apply_progress(p: Dictionary, daily_available: bool, daily_known := true) -> void:
 	_games_played = int(p.get("gamesPlayed", 0))
 	var level := int(p.get("level", 1))
 	var xp := int(p.get("xp", 0))
@@ -1223,6 +1235,8 @@ func _apply_progress(p: Dictionary, daily_available: bool) -> void:
 	_xp_bar.min_value = floor_xp
 	_xp_bar.max_value = next_xp
 	_xp_bar.value = xp
+	if not daily_known:
+		return
 	_daily_button.disabled = not daily_available
 	_daily_button.wiggle = daily_available
 	_daily_button.badge = "!" if daily_available else ""

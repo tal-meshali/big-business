@@ -32,7 +32,6 @@ function gameRates(nk: nkruntime.Nakama, logger: nkruntime.Logger): Rates {
   }
 }
 
-/** What a seat a bot finished is paid: the bot earned that capital, not the player. */
 /** Tries at the profile write, each on a fresh read of the row. */
 const GUARDED_SAVES = 8;
 

@@ -103,6 +103,8 @@ var named: bool = false
 var swag: String = ""
 ## Coins the account can spend, as the server last said. Set through set_coins.
 var coins := 0
+## Counts what AvatarApi writes, at the sending and at the answer.
+var avatar_writes := 0
 ## What the account's avatar wears (AvatarLook). Kept in the settings, so
 ## the lobby shows it before the server has answered and while offline.
 var look: Dictionary = {}
@@ -731,13 +733,16 @@ func send_emote(emote_id: String) -> void:
 ## Progression: {progress: {...}, dailyAvailable: bool, quests, trackXp,
 ## unlocked, equipped, track}, or {} on failure. Applies the equipped cosmetics.
 func get_profile() -> Dictionary:
+	var writes := avatar_writes
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "get_profile", "{}")
 	if rpc.is_exception():
 		return {}
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	Cosmetics.apply_equipped(data.get("equipped", {}))
 	swag = SwagTier.normalize(String(data.get("swag", "")))
-	_take_progress(data)
+	# Read before a purchase or a new outfit, answered after it: old news.
+	if writes == avatar_writes:
+		_take_progress(data)
 	return data
 
 

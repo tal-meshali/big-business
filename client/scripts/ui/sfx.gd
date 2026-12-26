@@ -18,7 +18,7 @@ const SETTINGS_PATH := "user://settings.cfg"
 const MIX_RATE := 22050
 const VOICES := 6
 ## Names every caller may play; `play` ignores anything else.
-const NAMES := ["deal", "place", "coin", "gold", "turn", "tick", "fanfare"]
+const NAMES := ["deal", "place", "coin", "gold", "turn", "tick", "fanfare", "roll", "crash"]
 ## Sounds whose pitch drifts a little on each play. The bells (turn, gold,
 ## fanfare) and the countdown tick stay in tune.
 const DRIFT := {"deal": 0.04, "place": 0.03, "coin": 0.02}
@@ -167,6 +167,13 @@ static func _build() -> void:
 	# Countdown: a woody tock. Short, so it needs more level than the rest
 	# to be noticed (table.gd plays it at -4 dB).
 	_streams["tick"] = [_wav(_mix([_tone(659.0, 0.06, 50.0, 0.3, MARIMBA), _slide(0.03, 0.06, 1100.0, 700.0, 3)]))]
+	# Dividend day's bowling: a low wooden rumble that nears, then pins
+	# knocking together. Soft blocks, not a real alley's crack.
+	_streams["roll"] = [_wav(_rumble(0.45, 0.2))]
+	_streams["crash"] = [_wav(_mix([
+		_thump(320.0, 180.0, 0.2, 0.24),
+		_seq([[523.0, 0.035], [392.0, 0.03], [622.0, 0.045], [440.0, 0.05], [554.0, 0.07], [370.0, 0.09], [466.0, 0.0]], 0.075, 26.0, MARIMBA),
+		_slide(0.22, 0.14, 1800.0, 600.0, 41)]))]
 	_streams["fanfare"] = [_wav(_seq([[523.0, 0.15], [659.0, 0.15], [784.0, 0.15], [1047.0, 0.0]], 0.13, 4.5, BELL))]
 
 
@@ -274,6 +281,15 @@ static func _slide(seconds: float, gain: float, cut_start: float, cut_end: float
 		# Low-passed noise loses level as the cutoff falls; make it up so the
 		# gain reads the same for every cutoff.
 		out[i] = lp2 * env * gain * sqrt(MIX_RATE / (2.0 * cut))
+	return out
+
+
+## A ball on wood: dark noise that swells as it nears, with a slow wobble.
+static func _rumble(seconds: float, gain: float) -> PackedFloat32Array:
+	var out := _slide(seconds, gain, 500.0, 900.0, 53)
+	out.reverse()
+	for i in out.size():
+		out[i] *= 0.7 + 0.3 * sin(TAU * 17.0 * i / MIX_RATE)
 	return out
 
 

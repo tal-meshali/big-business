@@ -85,7 +85,7 @@ static func playing(n: int) -> Dictionary:
 ## the strict majority collects a coin per share from every other holder.
 static func ended(n: int) -> Dictionary:
 	var v := playing(n)
-	var hands := [[0, 3, 5], [2, 2, 4], [0, 0, 5], [4, 1, 5], [3, 3, 1], [5, 1, 2], [4, 4, 0]]
+	var hands := [[0, 3, 5], [2, 2, 4], [0, 0, 5], [4, 5, 5], [3, 3, 1], [5, 1, 2], [4, 4, 0]]
 	var id := 200
 	for i in n:
 		v["seats"][i].erase("hand")

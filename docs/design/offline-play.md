@@ -1,6 +1,6 @@
 # Offline play: plan
 
-Status: being built. Slice 1 (golden games) is merged; slice 2 (the GDScript engine) is in progress. Decision: D31 in `docs/decisions.md`.
+Status: being built. Slices 1 (golden games) and 2 (the GDScript engine) are merged; slice 3 (offline Vs bots and tutorial) is in progress. Decision: D31 in `docs/decisions.md`.
 
 Goal: a player with no connection (plane, subway, the home server down) can still play a full game against bots on their phone. A later step adds pass-and-play: several people sharing one phone.
 

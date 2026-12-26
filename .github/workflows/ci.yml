@@ -65,6 +65,18 @@ jobs:
             echo "::error::The golden-games test hit a script error (see the log above)."
             exit 1
           fi
+      - name: Offline bot game and offline tutorial, with no server
+        timeout-minutes: 8
+        # docs/design/offline-play.md slice 3: the lobby with no server, a
+        # whole bot game on the phone, and the coached tutorial dealt locally.
+        run: |
+          set -o pipefail
+          ./godot --headless --path client --script res://tests/offline_game.gd 2>&1 | tee offline.log
+          ./godot --headless --path client --script res://tests/e2e_tutorial.gd -- --offline 2>&1 | tee -a offline.log
+          if grep -q "SCRIPT ERROR" offline.log; then
+            echo "::error::An offline test hit a script error (see the log above)."
+            exit 1
+          fi
       - name: Supply-draw coins land only on shares that took one
         run: |
           set -o pipefail

@@ -130,9 +130,12 @@ var offline: bool = false
 ## The game played on this phone with no server (LocalMatch), or null. While
 ## it runs, match_id stays empty: nothing reconnects to it or rejoins it.
 var local_game: LocalMatch = null
-## True from a failed sign-in or a reconnect gone quiet until the next one
-## that gets through: the lobby offers games on the phone meanwhile.
+## True once the server could not be reached through the quiet retries,
+## or refused the sign-in, until a sign-in gets through: the lobby offers
+## games on the phone meanwhile.
 var unreachable: bool = false
+## Tests only: LocalMatch properties (speed, step_seconds) for the next games.
+var local_overrides: Dictionary = {}
 ## The last sign-in was answered with a refusal (bad key, banned account),
 ## not lost to the network: retrying will not help.
 var last_refused: bool = false
@@ -351,7 +354,11 @@ func _connect_socket(s: NakamaSocket) -> NakamaAsyncResult:
 func _fail(msg: String) -> void:
 	push_warning(msg)
 	if not _reconnecting:
-		unreachable = true
+		# WHY only a refusal: a server not reached yet gets its quiet retries
+		# first (keep_trying), as it may be waking up; _set_offline(true)
+		# marks it unreachable once they are over.
+		if last_refused:
+			unreachable = true
 		connection_failed.emit(msg)
 
 
@@ -509,14 +516,17 @@ func again_is_bots() -> bool:
 func play_again() -> bool:
 	# WHY read first: leaving the match forgets what kind of game it was.
 	var bots := again_is_bots()
-	# An offline game is followed by another one on the phone: the lobby is
-	# where a player goes back online.
+	# After an offline game: on the server if it is back, since games there
+	# count (D31), else another game on the phone. A player with no name
+	# yet stays offline: the lobby asks for one before online play.
 	if local_game != null:
 		var leaves_local := _leave_count + 1
 		await leave_match()
 		if _leave_count != leaves_local:
 			return false
-		return await play_offline(bot_count)
+		if not is_connected_to_server() or _reconnecting or offline or not named:
+			return await play_offline(bot_count)
+		return await play_bots(bot_count)
 	# WHY not awaited: on a connection that went silent the leave below would
 	# wait half a minute for its answer; this ping drops it after 3 seconds.
 	_beat(3.0)
@@ -540,6 +550,7 @@ func play_offline(count: int) -> bool:
 	await _leave_for_local()
 	bot_count = clampi(count, MIN_BOTS, MAX_BOTS)
 	save_settings()
+	tutorial_mode = false
 	bots_game = true
 	_start_local(bot_count, false)
 	return true
@@ -549,6 +560,7 @@ func play_offline(count: int) -> bool:
 func start_offline_tutorial() -> bool:
 	await _leave_for_local()
 	tutorial_mode = true
+	bots_game = false
 	_start_local(0, true)
 	return true
 
@@ -564,12 +576,23 @@ func _start_local(count: int, tutorial: bool) -> void:
 	lm.name = "LocalMatch"
 	local_game = lm
 	add_child(lm)
+	# WHY the checks: a game that was left (its node waits to be freed) must
+	# not speak for the next one.
 	lm.view_ready.connect(func(v: Dictionary) -> void:
+		if lm != local_game:
+			return
 		last_view = v
 		view_updated.emit(v))
-	lm.events_ready.connect(func(seq: int, events: Array) -> void: events_received.emit(seq, events))
-	lm.refused.connect(func(m: String) -> void: server_error.emit(m))
-	var who := display_name if not display_name.is_empty() else "You"
+	lm.events_ready.connect(func(seq: int, events: Array) -> void:
+		if lm == local_game:
+			events_received.emit(seq, events))
+	lm.refused.connect(func(m: String) -> void:
+		if lm == local_game:
+			server_error.emit(m))
+	for key in local_overrides:
+		lm.set(key, local_overrides[key])
+	# An account that never chose a name holds a random one; it is not shown.
+	var who := display_name if named and not display_name.is_empty() else "You"
 	lm.start.call_deferred(count, who, tutorial)
 
 
@@ -731,6 +754,7 @@ func watch_friend(target_user_id: String) -> bool:
 func leave_match() -> void:
 	_leave_count += 1
 	if local_game != null:
+		local_game.set_process(false)
 		local_game.queue_free()
 		local_game = null
 	var left := match_id
@@ -783,7 +807,7 @@ func send_emote(emote_id: String) -> void:
 	# Offline the player's own emote shows; bots never answer one.
 	if local_game != null:
 		var seat := int(last_view.get("you", -1))
-		if seat >= 0:
+		if seat >= 0 and not local_game.is_over():
 			emote_shown.emit.call_deferred(seat, emote_id)
 		return
 	if match_id.is_empty():

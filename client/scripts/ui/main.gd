@@ -111,9 +111,9 @@ var keyboard_override := -1.0
 const LOBBY_SHEET := &"lobby_sheet"
 ## The lobby's line while the connection is down and Net keeps trying.
 const OFFLINE_TEXT := "Could not reach the server. Trying again…"
-const OFFLINE_NOTE := "Bots and Learn still work offline, as practice with no XP."
+const OFFLINE_NOTE := "Offline, Bots and Learn are practice: no XP."
 const BOTS_HINT := "Tap a table size to start. More bots, fewer turns for you."
-const BOTS_HINT_OFFLINE := "No connection, so this game plays on your phone as practice. Tap a table size to start."
+const BOTS_HINT_OFFLINE := "Practice game: no XP or quests. More bots, fewer turns for you."
 
 
 func _ready() -> void:
@@ -130,6 +130,8 @@ func _ready() -> void:
 	Net.account_switched.connect(_on_account_switched)
 	Net.remote_config_updated.connect(_apply_remote_config)
 	Net.offline_changed.connect(_on_offline_changed)
+	# Back online: the note goes and Bots waits for the account, as before.
+	Net.connected.connect(_sync_offline)
 	# WHY: a Connect press while offline says "Connecting to…"; the next
 	# attempt that fails puts the offline line back.
 	Net.reconnecting.connect(func(_a: int) -> void:
@@ -1140,11 +1142,15 @@ func _set_online_buttons(enabled: bool) -> void:
 ## (Net.play_offline): their buttons stay on and the note says so.
 func _sync_offline() -> void:
 	var local := _plays_offline()
-	_offline_note.visible = local
-	if local:
-		_bots_button.disabled = false
-		for b in _bot_buttons:
-			b.disabled = false
+	if local != _offline_note.visible:
+		_offline_note.visible = local
+		if local:
+			# A short fade, so the line arriving does not just pop in.
+			_offline_note.modulate.a = 0.0
+			_offline_note.create_tween().tween_property(_offline_note, "modulate:a", 1.0, 0.15).set_ease(Tween.EASE_OUT)
+	_bots_button.disabled = not (local or _online_actions_ready)
+	for b in _bot_buttons:
+		b.disabled = _bots_button.disabled
 
 
 ## True when a game started now would be played on this phone.

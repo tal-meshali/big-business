@@ -16,11 +16,11 @@ func _run() -> void:
 	var net: Node = root.get_node("Net")
 	var offline := OS.get_cmdline_user_args().has("--offline")
 	if offline:
+		net.local_overrides = {"speed": 20.0}
 		if not await net.start_offline_tutorial():
 			print("E2E TUTORIAL FAILED: start_offline_tutorial")
 			quit(1)
 			return
-		net.local_game.speed = 20.0
 	else:
 		net.host = "127.0.0.1"
 		if not await net.connect_to_server():
@@ -41,6 +41,15 @@ func _run() -> void:
 	var shown: Array = []
 	table.coach.step_shown.connect(func(id: String) -> void: shown.append(id))
 	await process_frame
+	if offline:
+		# The server's deal of TUTORIAL_SEED with the learner rotated first
+		# (createGame in server/src/engine, handler.ts startGame).
+		var first: Dictionary = net.last_view
+		var hand: Array = first["seats"][0].get("hand", []).map(func(c: Dictionary) -> int: return int(c["id"]))
+		if int(first["you"]) != 0 or int(first["active"]) != 0 or hand != [24, 7, 27]:
+			print("E2E TUTORIAL FAILED: not the server's tutorial deal: you=%s active=%s hand=%s" % [first["you"], first["active"], hand])
+			quit(1)
+			return
 	var errors := 0
 	net.server_error.connect(func(m: String) -> void:
 		errors += 1

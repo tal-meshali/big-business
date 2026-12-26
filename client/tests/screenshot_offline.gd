@@ -28,8 +28,8 @@ func _run() -> void:
 	lobby._open_bots_sheet()
 	await create_timer(0.6).timeout
 	await _save(out_dir + "/offline_bots.png")
+	_net.local_overrides = {"speed": 10.0}
 	lobby._on_play_bots(3)
-	_net.local_game.speed = 10.0
 	await _until(func() -> bool: return current_scene != null and current_scene.name == "Table" and not current_scene.view.is_empty(), 10.0)
 	var table: Control = current_scene
 	# Plays the player's turns to the end; the table itself is the online one.

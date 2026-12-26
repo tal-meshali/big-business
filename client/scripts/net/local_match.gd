@@ -26,7 +26,7 @@ const PLAYER_ID := "local:player"
 
 var tutorial := false
 ## Tests only: the turn timer of a bot game, and how many times faster the
-## countdown and the bots run. Set before start() runs.
+## bots think. Set before start() runs (Net.local_overrides).
 var step_seconds := STEP_SECONDS
 var speed := 1.0
 var game: Dictionary = {}
@@ -40,6 +40,8 @@ var _seat := 0
 var _inbox: Array = []
 ## Bots draw from here (the server uses Math.random for its bots).
 var _rng := RandomNumberGenerator.new()
+## Epoch ms when the app went to the background; 0 while it is in front.
+var _away_since := 0
 
 
 ## Seats the player and `bots` bots and deals. The tutorial ignores `bots`:
@@ -54,7 +56,7 @@ func start(bots: int, player_name: String, is_tutorial: bool) -> void:
 	# WHY 31 bits: the server's seeds are Math.floor(Math.random() * 0x7fffffff).
 	var game_seed := TUTORIAL_SEED if tutorial else _rng.randi_range(1, 0x7FFFFFFE)
 	# WHY no countdown in the tutorial: its coach opens with a welcome card.
-	var ready_ms := 0 if tutorial else int(GET_READY_MS / speed)
+	var ready_ms := 0 if tutorial else GET_READY_MS
 	var first_turn_at := _now() + ready_ms
 	game = Rules.create_game(defs, game_seed, {"stepSeconds": 0 if tutorial else step_seconds}, first_turn_at)
 	_play_starts_at = first_turn_at if ready_ms > 0 else 0
@@ -82,13 +84,48 @@ func is_over() -> bool:
 	return game.is_empty() or game.get("phase") == "ended"
 
 
-## A move from the player, applied on the next frame.
+## A move from the player, applied on the next frame. Like the server's
+## input.ts, a move of the wrong shape is refused before the rules see it.
 func submit(action: Dictionary) -> void:
+	if not _well_formed(action):
+		refused.emit.call_deferred("bad action payload")
+		return
 	_inbox.append(action.duplicate(true))
 
 
+static func _well_formed(action: Dictionary) -> bool:
+	if not (action.get("type") is String):
+		return false
+	if action.has("cardId") and not (action["cardId"] is float or action["cardId"] is int):
+		return false
+	return true
+
+
+## The player is the only one at this table, so a game left in the
+## background waits for them: on return every clock moves on by the time
+## away. WHY unlike the server: there nobody else is kept waiting.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if _away_since == 0:
+			_away_since = _now()
+	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		if _away_since == 0:
+			return
+		var gap := _now() - _away_since
+		_away_since = 0
+		if gap <= 0 or is_over():
+			return
+		_bot_act_at += gap
+		if _play_starts_at > 0:
+			_play_starts_at += gap
+		if int(game["deadline"]) > 0:
+			game["deadline"] = int(game["deadline"]) + gap
+		_send_view()
+
+
 func _process(_delta: float) -> void:
-	if is_over():
+	# Nothing moves while the player is away (_notification).
+	if is_over() or _away_since > 0:
 		return
 	var now := _now()
 	# Get ready: nobody acts until the countdown ends.
@@ -116,9 +153,23 @@ func _process(_delta: float) -> void:
 		# WHY two bots: the tutorial's coach is written against the simple
 		# policy with tie-break 0 (handler.ts), real games use the heuristic bot.
 		var action := RulesAuto.auto_action(game, 0.0) if tutorial else RulesBot.bot_action(game, _rng.randf)
-		_apply(game["active"], action, "bot")
+		if not _apply(game["active"], action, "bot"):
+			_stuck(action)
 	elif not active["isBot"] and int(game["deadline"]) > 0 and now >= int(game["deadline"]):
-		_apply(game["active"], RulesAuto.auto_action(game), "timeout")
+		if not _apply(game["active"], RulesAuto.auto_action(game), "timeout"):
+			_stuck({})
+
+
+## A bot or timeout move the rules refused (none should be): try the first
+## legal move instead, so the game cannot hang on a frame-by-frame retry.
+func _stuck(refused_action: Dictionary) -> void:
+	var legal := Rules.legal_actions(game, game["active"])
+	push_error("offline game: a %s move was refused; playing the first legal one" % refused_action.get("type", "timeout"))
+	if legal.is_empty() or not _apply(game["active"], legal[0], "bot"):
+		# Nothing playable: wait a think time rather than spin.
+		_bot_act_at = _now() + _think_ms()
+		if int(game["deadline"]) > 0:
+			game["deadline"] = _now() + step_seconds * 1000
 
 
 ## actions.ts apply(): false when the rules refuse the move.

@@ -26,7 +26,7 @@ extends Control
 const FLY_TIME := 0.35
 ## Under the standings when there is no earnings report to show.
 const AWAY_TEXT := "You were away, so a bot finished this game for you. It paid no XP."
-const PRACTICE_TEXT := "Offline practice game. It doesn't count toward XP or quests."
+const PRACTICE_TEXT := "Practice game: no XP or quests."
 const COIN_TIME := 0.3
 ## Height of the bottom bar's buttons (before _px).
 const BUTTON_H := 50
@@ -1243,6 +1243,10 @@ func _on_seat_menu(id: int) -> void:
 ## a game it tries until the network is back (Net._try_reconnect).
 ## On the results the standings stay in view: there is no game to rejoin.
 func _on_reconnecting(_attempt: int) -> void:
+	# The lobby's background retries go on during an offline game; they
+	# have nothing to do with its moves.
+	if Net.is_local_game():
+		return
 	# A play sent into the dropped connection may never have arrived.
 	_drag.give_up()
 	# WHY the match check: a reconnect with no match to rejoin is the
@@ -1429,8 +1433,9 @@ func _on_leave() -> void:
 
 
 ## True while you hold a seat in a real game that is not over yet.
+## Offline nothing is counted and nobody plays on, so Leave just leaves.
 func _can_forfeit() -> bool:
-	return not Net.tutorial_mode and _my_seat >= 0 and not view.is_empty() and view.get("phase") != "ended"
+	return not Net.tutorial_mode and not Net.is_local_game() and _my_seat >= 0 and not view.is_empty() and view.get("phase") != "ended"
 
 
 func _on_leave_pressed() -> void:

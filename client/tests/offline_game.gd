@@ -8,10 +8,11 @@ extends SceneTree
 ## Run: godot --headless --path client --script res://tests/offline_game.gd
 
 const BOTS := 3
-## How many times faster the countdown and the bots run here.
+## How many times faster the bots think here.
 const SPEED := 30.0
 
 var _net: Node
+var _saved: Array = []
 
 
 func _init() -> void:
@@ -22,7 +23,11 @@ func _run() -> void:
 	# A script error stops only _run: end the test rather than hang.
 	create_timer(180.0, true, false, true).timeout.connect(_fail.bind("timed out"))
 	_net = root.get_node("Net")
-	# The table's animations too: the bots and countdown are sped up apart.
+	# WHY: the lobby saves the address and the bot count; a developer's
+	# own settings come back when the test ends (_restore).
+	_saved = [_net.server_address(), _net.bot_count]
+	_net.local_overrides = {"speed": SPEED}
+	# The table's animations too: the bots are sped up apart.
 	Engine.time_scale = 4.0
 	# Nothing listens on port 9, so every sign-in fails fast.
 	_net.set_server_address("127.0.0.1:9")
@@ -42,9 +47,14 @@ func _run() -> void:
 	if lobby._bot_buttons.any(func(b: Button) -> bool: return b.disabled):
 		return _fail("every table size should be on offline")
 	var views: Array = []
-	_net.view_updated.connect(func(view: Dictionary) -> void: views.append(view))
+	var errors: Array = []
+	_net.server_error.connect(func(m: String) -> void: errors.append(m))
+	# A move sent during the countdown is refused as the server refuses it.
+	_net.view_updated.connect(func(view: Dictionary) -> void:
+		views.append(view)
+		if views.size() == 1:
+			_net.send_action({"type": "take_supply"}))
 	lobby._on_play_bots(BOTS)
-	_speed_up()
 	if not await _until(_on_table, 5.0):
 		return _fail("an offline bot game should open the table")
 	var table: Control = current_scene
@@ -59,8 +69,17 @@ func _run() -> void:
 	if _net.is_connected_to_server() or not _net.match_id.is_empty():
 		return _fail("an offline game has no server match")
 
-	var errors: Array = []
-	_net.server_error.connect(func(m: String) -> void: errors.append(m))
+	if not await _until(func() -> bool: return not errors.is_empty(), 3.0) or errors[0] != "the game has not started yet":
+		return _fail("a move in the countdown should be refused, got %s" % [errors])
+	errors.clear()
+	# The lobby's retries going on in the background leave the game alone.
+	_net.reconnecting.emit(1)
+	_net.connection_failed.emit("Could not reach the server.")
+	_net.reconnected.emit()
+	if table._reconnect_overlay.visible:
+		return _fail("an offline game should never show Reconnecting")
+	if table._leave_button.text != "Leave":
+		return _fail("offline, Leave should leave rather than forfeit")
 	var turns := await _play_to_end(table)
 	if turns < 0:
 		return _fail("the offline game never reached Dividend day")
@@ -81,13 +100,25 @@ func _run() -> void:
 	# WHY the id: the first game's node is freed once it is left.
 	var first: int = _net.local_game.get_instance_id()
 	table._on_play_again()
-	_speed_up()
 	if not await _until(func() -> bool: return _net.local_game != null and _net.local_game.get_instance_id() != first and not table.view.is_empty() and table.view.get("phase") != "ended", 3.0):
 		return _fail("Play again should deal a new offline game")
 	if table.view["seats"].size() != BOTS + 1 or not _net.bots_game:
 		return _fail("Play again should keep %d bots" % BOTS)
 	if not await _until(func() -> bool: return not table._wait_overlay.visible, 3.0):
 		return _fail("the wait should clear once the new game is there")
+
+	# Time in the background does not count: every clock moves on by it.
+	var lm: LocalMatch = _net.local_game
+	var bot_at: int = lm._bot_act_at
+	var deadline := int(lm.game["deadline"])
+	var seq := int(lm.game["seq"])
+	lm._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	await create_timer(0.6, true, false, true).timeout
+	if int(lm.game["seq"]) != seq:
+		return _fail("nothing should move while the app is in the background")
+	lm._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	if lm._bot_act_at - bot_at < 500 or (deadline > 0 and int(lm.game["deadline"]) - deadline < 500):
+		return _fail("a pause should push the bots and the turn timer back")
 
 	# Leaving goes home and ends the game on the phone.
 	table._on_leave()
@@ -100,23 +131,28 @@ func _run() -> void:
 	lobby = current_scene
 	if not await _until(func() -> bool: return not lobby._bots_button.disabled, 5.0):
 		return _fail("back home with no server, Bots should be on at once")
+	_net.local_overrides = {"speed": SPEED, "step_seconds": 1}
 	lobby._on_play_bots(2)
-	_speed_up()
-	_net.local_game.step_seconds = 1
 	if not await _until(_on_table, 5.0):
 		return _fail("the second offline game should open the table")
 	if not await _until(func() -> bool: return _seat_is_bot(), 30.0):
 		return _fail("three missed turns should hand the seat to a bot")
+	errors.clear()
 	var take_back := func() -> bool:
 		if _seat_is_bot() and _my_turn():
 			_net.send_action(_net.last_view["legal"][0])
 		return not _seat_is_bot()
 	if not await _until(take_back, 15.0):
 		return _fail("a move of the player's own should take the seat back")
+	if not errors.is_empty():
+		return _fail("taking the seat back should not be refused: %s" % [errors])
 	current_scene._on_leave()
 	if not await _until(func() -> bool: return current_scene != null and current_scene.name == "Main", 5.0):
 		return _fail("Leave should go back to the lobby again")
+	if not _net.last_view.is_empty():
+		return _fail("leaving should forget the game's view")
 	print("OFFLINE GAME OK")
+	_restore()
 	quit(0)
 
 
@@ -144,11 +180,6 @@ func _play_to_end(_table: Control) -> int:
 	return -1
 
 
-func _speed_up() -> void:
-	if _net.local_game != null:
-		_net.local_game.speed = SPEED
-
-
 func _on_table() -> bool:
 	return current_scene != null and current_scene.name == "Table" and not current_scene.view.is_empty()
 
@@ -173,4 +204,13 @@ func _until(done: Callable, seconds: float) -> bool:
 
 func _fail(why: String) -> void:
 	print("OFFLINE GAME FAILED: ", why)
+	_restore()
 	quit(1)
+
+
+func _restore() -> void:
+	if _saved.is_empty():
+		return
+	_net.set_server_address(_saved[0])
+	_net.bot_count = _saved[1]
+	_net.save_settings()

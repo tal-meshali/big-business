@@ -1,16 +1,16 @@
 class_name DividendShow
 extends Control
-## Dividend day as a bowling alley's overhead cartoon. Each company is a
-## bowling ball, the players who owe it a dividend are the pins, and the
-## player with the majority pops up to catch their coins. The scorecard on top
-## keeps what every company paid.
+## Dividend day as a shareholder meeting. Each company is an item on the
+## agenda: its holders sit at the boardroom table and hold up how many shares
+## they have, the one with the majority sits at the head and bangs the gavel,
+## and the others' coins slide up the table to them. The agenda on top keeps
+## what every company paid.
 ##
-##   strike   somebody pays: the ball knocks the pins, coins fly out of them
-##   gutter   no majority: the ball rolls into the gutter, the pins laugh
-##   alone    a majority nobody else holds: there are no pins to knock
-##   broke    the others who hold it have no capital left: the pins turn out
-##            empty pockets, and the ball goes by
-##   finale   the winner on a heap of gold
+##   passed   somebody pays: MOTION PASSED!, coins slide to the head
+##   tied     no majority: the head of the table stays empty, ADJOURNED!
+##   alone    a majority nobody else holds: the other chairs are empty
+##   broke    the others who hold it have no capital left to pay
+##   finale   the winner becomes the chair of the board
 ##
 ## Everything on the stage is drawn from the shot and its clock (`_shot`,
 ## `_t`), so a shot can be cut short or shown at any moment. A tap goes to the next
@@ -19,24 +19,28 @@ extends Control
 
 signal finished
 
-## Seconds from a shot's start to the ball reaching the pins. The first ball
-## winds up for longer, so the idea lands once.
-const HIT_FIRST := 1.3
-const HIT_NEXT := 0.88
-## Seconds a strike runs on after the hit.
-const AFTER_STRIKE := 1.55
-const AFTER_STRIKE_AGAIN := 1.35
-const AFTER_GUTTER := 1.35
-## After the first gutter or empty lane the joke is known: they run on for less.
+## Seconds from a shot's start to the gavel's bang. The first vote takes
+## longer, so the idea lands once.
+const HIT_FIRST := 1.6
+const HIT_NEXT := 1.1
+## Seconds a paid dividend runs on after the bang.
+const AFTER_PASSED := 1.6
+const AFTER_PASSED_AGAIN := 1.4
+const AFTER_NOTHING := 1.35
+## After the first of a kind the joke is known: it runs on for less.
 const AFTER_AGAIN := 0.95
-const INTRO_SECONDS := 1.1
+const INTRO_SECONDS := 1.2
 const FINALE_SECONDS := 2.8
-## The roll itself, at the end of the wind-up.
-const ROLL_SECONDS := 0.42
-## The shutter between two shots, down and up.
+## The hands go up one after another from here.
+const VOTE_AT := 0.32
+const VOTE_STEP := 0.05
+## The gavel goes up, then comes down.
+const RAISE_SECONDS := 0.3
+const SWING_SECONDS := 0.1
+## The doors between two shots, shut and open.
 const SHUT_SECONDS := 0.2
 const OPEN_SECONDS := 0.24
-## How long of SHUT_SECONDS it stays closed.
+## How long of SHUT_SECONDS they stay closed.
 const HOLD_SECONDS := 0.04
 const COIN_FLIGHT := 0.55
 ## A tap this soon after a shot began is the tail of the last one.
@@ -44,19 +48,18 @@ const TAP_GUARD := 0.2
 ## A frame counts for at most this long (the app was in the background).
 const MAX_STEP := 0.1
 
-const LANE_LIGHT := Color("#F3C98B")
-const LANE_DARK := Color("#D79A55")
-const GUTTER := Color("#1B1245")
-const NEON_PINK := Color("#FF5FA8")
-const NEON_BLUE := Color("#4FD8FF")
-const PIN_SHADE := Color("#D9D2EE")
-const GLOVE := Color.WHITE
+const WOOD_LIGHT := Color("#E9B777")
+const WOOD_DARK := Color("#C4813F")
+const WOOD_EDGE := Color("#8A5226")
+const DUSK := Color("#FF9E7A")
+const LEATHER := Color("#B9503F")
+const SCREEN := Color("#241A5C")
 
-## Half the pin's outline, base to crown: [height, half width], both as
-## parts of the pin's height. A bigger head than a real pin, for the face.
-const PROFILE := [[0.0, 0.10], [0.03, 0.135], [0.14, 0.19], [0.28, 0.22], [0.42, 0.195], [0.54, 0.135], [0.62, 0.115], [0.7, 0.14], [0.8, 0.17], [0.9, 0.15], [0.97, 0.085], [1.0, 0.0]]
+## Half the suit's outline, seat to neck: [height, half width], both as
+## parts of the player's height.
+const SUIT := [[0.0, 0.25], [0.2, 0.25], [0.36, 0.235], [0.46, 0.19], [0.52, 0.1], [0.54, 0.0]]
 
-enum Mood { CALM, SCARED, DIZZY, HAPPY, SHRUG }
+enum Mood { CALM, WORRIED, GLUM, HAPPY, SHRUG }
 
 ## Design points to px.
 var s := 1.85
@@ -77,17 +80,16 @@ var _over := false
 var _room: Control
 var _stage: Control
 var _word: Control
-var _shutter: Control
+var _doors: Control
 var _card: Control
-## What the scorecard last showed, so it is drawn only when that changes.
+## What the agenda last showed, so it is drawn only when that changes.
 var _card_state := Vector2i(-2, 0)
 ## Texts cut and sized to their room, and plates, kept from frame to frame.
 var _fits: Dictionary = {}
 var _boxes: Dictionary = {}
 var _skip: Button
-static var _pin_shape := PackedVector2Array()
-static var _pin_body: ArrayMesh
-static var _pin_shadow: ArrayMesh
+static var _suit_shape := PackedVector2Array()
+static var _suit_body: ArrayMesh
 
 
 ## `result` is the server's DividendResult and `seats` the final view's
@@ -146,27 +148,33 @@ func _plan(result: Dictionary) -> Array[Dictionary]:
 	var told := {}
 	for div in result.get("companies", []):
 		var company := int(div.get("company", 0))
-		var shot := {"company": company, "hit": hit, "total": 0, "winner": -1, "pins": []}
+		# `side` holds everyone along the table: all holders but the majority.
+		var shot := {"company": company, "hit": hit, "total": 0, "winner": -1, "side": []}
 		var majority = div.get("majority")
 		if majority == null:
-			shot["kind"] = "gutter"
-			shot["pins"] = _holders(company)
+			shot["kind"] = "tied"
+			for i in _seats.size():
+				if _shares(i, company) > 0:
+					shot["side"].append({"seat": i, "coins": 0, "votes": _shares(i, company)})
 		else:
 			shot["winner"] = int(majority)
 			for p in div.get("payments", []):
 				var n := int(p.get("coins", 0))
-				shot["pins"].append({"seat": int(p.get("from", 0)), "coins": n})
+				var from := int(p.get("from", 0))
+				shot["side"].append({"seat": from, "coins": n, "votes": _shares(from, company)})
 				shot["total"] += n
 			if shot["total"] > 0:
-				shot["kind"] = "strike"
-				# Only those who pay are knocked down.
-				shot["pins"] = shot["pins"].filter(func(p: Dictionary) -> bool: return p["coins"] > 0)
+				shot["kind"] = "passed"
 			else:
-				shot["kind"] = "alone" if shot["pins"].is_empty() else "broke"
+				shot["kind"] = "alone" if shot["side"].is_empty() else "broke"
+		var most := _shares(shot["winner"], company)
+		for p in shot["side"]:
+			most = maxi(most, p["votes"])
+		shot["most"] = most
 		var kind: String = shot["kind"]
 		shot["seconds"] = hit + (
-			(AFTER_STRIKE_AGAIN if told.has(kind) else AFTER_STRIKE) if kind == "strike"
-			else (AFTER_AGAIN if told.has(kind) else AFTER_GUTTER))
+			(AFTER_PASSED_AGAIN if told.has(kind) else AFTER_PASSED) if kind == "passed"
+			else (AFTER_AGAIN if told.has(kind) else AFTER_NOTHING))
 		told[kind] = true
 		out.append(shot)
 		hit = HIT_NEXT
@@ -183,15 +191,11 @@ func _plan(result: Dictionary) -> Array[Dictionary]:
 	return out
 
 
-## Every seat with a share of `company`, as pins that owe nothing.
-func _holders(company: int) -> Array:
-	var out := []
-	for i in _seats.size():
-		for c in _seats[i].get("portfolio", []):
-			if int(c.get("company", -1)) == company:
-				out.append({"seat": i, "coins": 0})
-				break
-	return out
+## How many shares of `company` the player in `seat` ended with.
+func _shares(seat: int, company: int) -> int:
+	if seat < 0 or seat >= _seats.size():
+		return 0
+	return _seats[seat].get("portfolio", []).filter(func(c: Dictionary) -> bool: return int(c.get("company", -1)) == company).size()
 
 
 func _ready() -> void:
@@ -202,17 +206,17 @@ func _ready() -> void:
 	# WHY its own node: the room does not change, so it is drawn once.
 	_room = Control.new()
 	_stage = Control.new()
-	_shutter = Control.new()
+	_doors = Control.new()
 	_card = Control.new()
-	# In this order: the shutter comes down over the word, never the scorecard.
-	for layer in [_room, _stage, _shutter, _card]:
+	# In this order: the doors close over the word, never the agenda.
+	for layer in [_room, _stage, _doors, _card]:
 		layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(layer)
 	_room.draw.connect(_draw_room)
 	_stage.draw.connect(_draw_stage)
-	_shutter.draw.connect(_draw_shutter)
-	_card.draw.connect(_draw_scorecard)
+	_doors.draw.connect(_draw_doors)
+	_card.draw.connect(_draw_agenda)
 	_skip = UiTheme.button("Skip", _px(UiTheme.TYPE_LABEL), _px(36), "ghost")
 	_skip.custom_minimum_size = Vector2(_px(72), maxf(48.0, _px(36)))
 	_skip.pressed.connect(end)
@@ -277,7 +281,7 @@ func _process(delta: float) -> void:
 			if float(cue[0]) > before and float(cue[0]) <= _t:
 				if sfx != null:
 					sfx.play(cue[1], cue[2])
-				if cue[1] == "crash":
+				if cue[1] == "gavel":
 					Sfx.buzz(35)
 		if _t >= float(shot["seconds"]):
 			next_shot()
@@ -288,7 +292,7 @@ func _process(delta: float) -> void:
 func _pose() -> void:
 	_pose_word()
 	_stage.queue_redraw()
-	_shutter.queue_redraw()
+	_doors.queue_redraw()
 	var state := Vector2i(_shot, 1 if _paid_out(_shot) else 0)
 	if state != _card_state:
 		_card_state = state
@@ -301,10 +305,12 @@ func _cues(shot: Dictionary) -> Array:
 	match String(shot["kind"]):
 		"intro":
 			return [[0.1, "turn", 0.0]]
-		"strike":
-			return [[hit - ROLL_SECONDS, "roll", 0.0], [hit, "crash", 0.0], [hit + 0.45, "gold", 0.0]]
-		"gutter", "alone", "broke":
-			return [[hit - ROLL_SECONDS, "roll", 0.0], [hit, "place", 0.0]]
+		"passed":
+			return [[VOTE_AT, "deal", 0.0], [hit, "gavel", 0.0], [hit + 0.45, "gold", 0.0]]
+		"alone", "broke":
+			return [[VOTE_AT, "deal", 0.0], [hit, "gavel", 0.0]]
+		"tied":
+			return [[VOTE_AT, "deal", 0.0], [hit, "place", 0.0]]
 	return [[0.15, "fanfare", 0.0]]
 
 
@@ -320,7 +326,7 @@ func _top() -> float:
 	return maxf(_px(8), inset_top + _px(2))
 
 
-## Foot of the scorecard: the stage's own top.
+## Foot of the agenda: the stage's own top.
 func _card_bottom() -> float:
 	return _top() + maxf(48.0, _px(36)) + _px(8 + 50)
 
@@ -337,12 +343,12 @@ func _word_lines(shot: Dictionary) -> Array:
 	match String(shot["kind"]):
 		"intro":
 			return ["DIVIDEND", "DAY"]
-		"strike":
-			return ["STRIKE!" if shot["pins"].size() > 1 else "SPARE!"]
-		"gutter":
-			return ["GUTTER BALL"]
+		"passed":
+			return ["MOTION PASSED!"]
+		"tied":
+			return ["ADJOURNED!"] if not shot["side"].is_empty() else ["NOBODY CAME!"]
 		"alone":
-			return ["NO PINS!"]
+			return ["NOBODY ELSE!"]
 		"broke":
 			return ["NO COINS!"]
 	var winners: Array = shot["winners"]
@@ -367,11 +373,13 @@ func _set_word() -> void:
 		wide = maxf(wide, UiTheme.display_font().get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 100).x / 100.0)
 	logo.px = minf(_px(58), size.x * 0.88 / maxf(wide + 0.4, 1.0))
 	if _shots[_shot]["kind"] == "intro":
-		# Two lines between the scorecard and the pins' heads.
-		logo.px = minf(logo.px, (_horizon() - _pin_h(1) * 1.05 - _card_bottom()) / 2.6)
+		# Two lines between the agenda and the empty chair.
+		logo.px = minf(logo.px, _screen_box().size.y / 2.5)
+	elif _shots[_shot]["kind"] != "finale":
+		logo.px = minf(logo.px, _screen_box().size.y * 0.36)
 	_word.add_child(logo)
 	add_child(_word)
-	move_child(_word, _shutter.get_index())
+	move_child(_word, _doors.get_index())
 	logo.size = logo.get_combined_minimum_size()
 	_word.size = logo.size
 	_word.pivot_offset = logo.size / 2.0
@@ -380,112 +388,94 @@ func _set_word() -> void:
 func _pose_word() -> void:
 	var shot := _shots[_shot]
 	var t := _pose_time()
-	var at := size * Vector2(0.5, 0.5)
+	var screen := _screen_box()
+	# Stamped on the screen, under the company's name.
+	var at := Vector2(size.x / 2.0, lerpf(screen.position.y, screen.end.y, 0.7))
 	var begin: float = shot["hit"] + 0.04
-	var stay := 0.85
 	match String(shot["kind"]):
 		"intro":
-			at.y = lerpf(_card_bottom(), _horizon() - _pin_h(1), 0.45)
+			at.y = screen.get_center().y
 			begin = 0.12
-			stay = 10.0
 		"finale":
-			at.y = lerpf(_card_bottom(), size.y * 0.5, 0.42)
+			at.y = lerpf(_card_bottom(), size.y * 0.5, 0.4)
 			begin = 0.3
-			stay = 10.0
-		"gutter", "alone", "broke":
-			stay = 10.0
-	if still:
-		stay = 10.0
-	if stay > 1.0 and float(shot["hit"]) > 0.0:
-		# The pins stay standing: clear of the names under them.
-		at.y = size.y * 0.565
 	var k := clampf((t - begin) / 0.24, 0.0, 1.0)
-	var gone := clampf((t - begin - stay) / 0.16, 0.0, 1.0)
-	_word.visible = k > 0.0 and gone < 1.0
+	_word.visible = k > 0.0
 	_word.position = at - _word.size / 2.0
 	_word.rotation = deg_to_rad(LogoTitle.TILT_DEG)
-	_word.scale = Vector2.ONE * (lerpf(1.9, 1.0, _back_out(k)) + 0.15 * gone)
-	_word.modulate.a = minf(1.0, k * 2.5) * (1.0 - gone)
+	_word.scale = Vector2.ONE * lerpf(1.7, 1.0, _back_out(k))
+	_word.modulate.a = minf(1.0, k * 2.5)
 
 
 # ---------------------------------------------------------------------------
-# The stage
+# The room
 # ---------------------------------------------------------------------------
 
 ## The clock the pictures are drawn for. With reduced motion a shot is the
-## moment before the hit, then the moment after everything has landed.
+## moment before the bang, then the moment after everything has landed.
 func _pose_time() -> float:
 	if not still:
 		return _t
-	var shot := _shots[_shot]
-	var hit: float = shot["hit"]
+	var hit: float = _shots[_shot]["hit"]
 	if hit <= 0.0:
 		return 0.9
-	return hit - ROLL_SECONDS - 0.02 if _t < hit else hit + 1.05
+	return hit - SWING_SECONDS - 0.02 if _t < hit else hit + 1.2
 
 
-func _horizon() -> float:
-	return size.y * 0.46
+## The far edge of the table, where the majority sits.
+func _far() -> float:
+	return size.y * 0.52
 
 
-## A spot on the lane: `x` from -1 (left edge) to 1, `z` from 0 (at the
-## player's feet) to 1 (the pins).
-func _lane(x: float, z: float) -> Vector2:
-	var k := _depth(z)
-	return Vector2(size.x * (0.5 + x * 0.62 * k), lerpf(_horizon(), size.y * 0.9, (k - 0.5) / 0.5))
+func _near() -> float:
+	return size.y * 0.93
 
 
-## How large a thing at `z` is drawn.
-func _depth(z: float) -> float:
-	return 1.0 / (1.0 + z)
+## Half the table's width at screen height `y`.
+func _half(y: float) -> float:
+	return size.x * lerpf(0.2, 0.25, (y - _far()) / (_near() - _far()))
+
+
+## The screen on the wall, between the agenda and the head of the table.
+func _screen_box() -> Rect2:
+	var top := _card_bottom() + 14.0 * s
+	var foot := _head_foot().y - _head_h() * 1.08
+	return Rect2(size.x * 0.06, top, size.x * 0.88, foot - top)
 
 
 func _draw_room() -> void:
 	var c := _room
 	var w := size.x
 	var h := size.y
-	var y := _horizon()
 	# Painted past the screen's edges, which the shake would otherwise uncover.
 	var m := 20.0 * s
-	c.draw_polygon(PackedVector2Array([Vector2(-m, -m), Vector2(w + m, -m), Vector2(w + m, y), Vector2(-m, y)]), PackedColorArray([UiTheme.NIGHT, UiTheme.NIGHT, UiTheme.ROYAL_GLOW, UiTheme.ROYAL_GLOW]))
-	# Stars on the back wall, as on a glow-in-the-dark alley.
+	var floor_y := _far() - 14.0 * s
+	# The city at dusk, through a wall of glass.
+	c.draw_polygon(PackedVector2Array([Vector2(-m, -m), Vector2(w + m, -m), Vector2(w + m, floor_y), Vector2(-m, floor_y)]), PackedColorArray([UiTheme.VIOLET, UiTheme.VIOLET, DUSK, DUSK]))
+	c.draw_polygon(PackedVector2Array([Vector2(-m, -m), Vector2(w + m, -m), Vector2(w + m, floor_y * 0.6), Vector2(-m, floor_y * 0.6)]), PackedColorArray([UiTheme.NIGHT, UiTheme.NIGHT, Color(UiTheme.NIGHT, 0.0), Color(UiTheme.NIGHT, 0.0)]))
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
-	for i in 46:
-		var p := Vector2(rng.randf() * w, rng.randf() * y)
-		var r := rng.randf_range(0.8, 2.2) * s
-		var col: Color = [UiTheme.GOLD_PALE, NEON_PINK, NEON_BLUE][i % 3]
-		c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -r * 2), p + Vector2(r * 0.5, 0), p + Vector2(0, r * 2), p + Vector2(-r * 0.5, 0)]), Color(col, 0.6))
-		c.draw_colored_polygon(PackedVector2Array([p + Vector2(-r * 2, 0), p + Vector2(0, -r * 0.5), p + Vector2(r * 2, 0), p + Vector2(0, r * 0.5)]), Color(col, 0.6))
-	# The floor either side, then the lane between its gutters.
-	c.draw_polygon(PackedVector2Array([Vector2(-m, y), Vector2(w + m, y), Vector2(w + m, h + m), Vector2(-m, h + m)]), PackedColorArray([UiTheme.ROYAL, UiTheme.ROYAL, UiTheme.NIGHT, UiTheme.NIGHT]))
-	var strip := func(x0: float, x1: float, far: Color, near: Color) -> void:
-		c.draw_polygon(PackedVector2Array([_lane(x0, 1), _lane(x1, 1), _lane(x1, -0.2), _lane(x0, -0.2)]), PackedColorArray([far, far, near, near]))
-	strip.call(-1.24, 1.24, GUTTER, UiTheme.OUTLINE)
-	strip.call(-1.0, 1.0, LANE_DARK, LANE_LIGHT)
-	for i in 10:
-		if i % 2 == 0:
-			strip.call(-1.0 + i * 0.2, -0.8 + i * 0.2, Color(LANE_DARK, 0.35), Color(LANE_DARK, 0.3))
-	# The aiming arrows.
+	rng.seed = 7
+	for row in 2:
+		var x := -m
+		var col: Color = [UiTheme.VIOLET.lerp(DUSK, 0.35), UiTheme.ROYAL][row]
+		while x < w + m:
+			var bw := rng.randf_range(30.0, 58.0) * s
+			var bh := (floor_y - _card_bottom()) * rng.randf_range(0.45, 0.95) * (1.0 if row == 0 else 0.62)
+			c.draw_rect(Rect2(x, floor_y - bh, bw - 2.0 * s, bh), col)
+			if row == 1:
+				var y := floor_y - bh + 8.0 * s
+				while y < floor_y - 8.0 * s:
+					for i in int((bw - 10.0 * s) / (9.0 * s)):
+						if rng.randf() < 0.45:
+							c.draw_rect(Rect2(x + (6.0 + i * 9.0) * s, y, 4.5 * s, 5.5 * s), Color(UiTheme.GOLD_PALE, 0.8))
+					y += 11.0 * s
+			x += bw
 	for i in 5:
-		var x := (i - 2) * 0.32
-		var z := 0.36 + absf(i - 2) * -0.05
-		c.draw_colored_polygon(PackedVector2Array([_lane(x, z + 0.09), _lane(x + 0.06, z), _lane(x - 0.06, z)]), Color(UiTheme.OUTLINE, 0.55))
-	for side in [-1.0, 1.0]:
-		var tube: Color = NEON_PINK if side < 0 else NEON_BLUE
-		for pass_i in 3:
-			var wide: float = [9.0, 5.0, 2.0][pass_i] * s
-			var col: Color = [Color(tube, 0.18), Color(tube, 0.4), tube.lightened(0.55)][pass_i]
-			c.draw_line(_lane(side * 1.3, 1), _lane(side * 1.3, -0.2), col, wide, true)
-	# The lit mouth behind the pins, light enough for their ink arms.
-	var left := _lane(-1.24, 1).x
-	var right := _lane(1.24, 1).x
-	var tall := _pin_h(1) * 1.12
-	c.draw_polygon(PackedVector2Array([Vector2(left, y - tall), Vector2(right, y - tall), Vector2(right, y), Vector2(left, y)]), PackedColorArray([UiTheme.ROYAL, UiTheme.ROYAL, UiTheme.VIOLET, UiTheme.VIOLET]))
-	var frame := UiTheme.ink_box(UiTheme.OUTLINE, int(8 * s), 0)
-	c.draw_style_box(frame, Rect2(left - 7.0 * s, y - tall - 9.0 * s, right - left + 14.0 * s, 10.0 * s))
-	for x in [left - 7.0 * s, right]:
-		c.draw_rect(Rect2(x, y - tall, 7.0 * s, tall), UiTheme.OUTLINE)
+		var x := w * i / 4.0
+		c.draw_rect(Rect2(x - 3.0 * s, -m, 6.0 * s, floor_y + m), UiTheme.OUTLINE)
+	# The carpet.
+	c.draw_polygon(PackedVector2Array([Vector2(-m, floor_y), Vector2(w + m, floor_y), Vector2(w + m, h + m), Vector2(-m, h + m)]), PackedColorArray([UiTheme.ROYAL_GLOW, UiTheme.ROYAL_GLOW, UiTheme.ROYAL, UiTheme.ROYAL]))
+	c.draw_rect(Rect2(-m, floor_y - 9.0 * s, w + m * 2.0, 9.0 * s), UiTheme.OUTLINE)
 
 
 func _draw_stage() -> void:
@@ -493,20 +483,24 @@ func _draw_stage() -> void:
 		return
 	var shot := _shots[_shot]
 	var t := _pose_time()
-	var kind := String(shot["kind"])
 	var since := t - float(shot["hit"])
-	if kind == "strike" and since > 0.0 and not still:
-		var fade := maxf(0.0, 1.0 - since / 0.35)
-		_shake(Vector2(sin(since * 95.0), cos(since * 78.0)) * 9.0 * s * fade * fade)
+	if _bangs(shot) and since > 0.0 and not still:
+		var fade := maxf(0.0, 1.0 - since / 0.3)
+		_shake(Vector2(sin(since * 95.0) * 0.4, cos(since * 78.0)) * 7.0 * s * fade * fade)
 	else:
 		_shake(Vector2.ZERO)
-	match kind:
+	match String(shot["kind"]):
 		"intro":
 			_draw_intro(t)
 		"finale":
 			_draw_finale(shot, t)
 		_:
-			_draw_frame(shot, t)
+			_draw_item(shot, t)
+
+
+## Whether somebody has the majority, and so the gavel.
+func _bangs(shot: Dictionary) -> bool:
+	return int(shot.get("winner", -1)) >= 0
 
 
 func _shake(by: Vector2) -> void:
@@ -519,111 +513,134 @@ func _shake(by: Vector2) -> void:
 var _base := Transform2D.IDENTITY
 
 
+## Everybody takes a seat; the head of the table is still free.
 func _draw_intro(t: float) -> void:
-	var everyone := []
-	for i in _seats.size():
-		everyone.append({"seat": i, "coins": 0})
-	for i in everyone.size():
-		var spot := _pin_spot(i, everyone.size())
-		var hop := absf(sin(t * 7.0 + i * 0.9)) * _px(9)
-		var rise := (1.0 - _back_out(clampf((t - i * 0.04) / 0.3, 0.0, 1.0))) * _px(60)
-		_pin(spot + Vector2(0, rise - hop), _pin_h(everyone.size()), 0.0, everyone[i]["seat"], Mood.HAPPY, t + i)
-		_name_tag(everyone[i]["seat"], spot, everyone.size())
+	_draw_chair(_head_foot(), _head_h(), true)
+	_draw_table()
+	var n := _seats.size()
+	for i in n:
+		var spot := _side_spot(i, n)
+		var rise := (1.0 - _back_out(clampf((t - i * 0.05) / 0.3, 0.0, 1.0))) * 60.0 * s
+		var hop := absf(sin(t * 7.0 + i * 0.9)) * 6.0 * s
+		_draw_papers(i, spot, _side_h(n), 0.0)
+		_person(spot + Vector2(0, rise - hop), _side_h(n), i, Mood.HAPPY, t + i)
+	# On top of the next row's heads.
+	for i in n:
+		_name_tag(i, _side_spot(i, n), size.x * 0.26)
 
 
-## One company's shot.
-func _draw_frame(shot: Dictionary, t: float) -> void:
+## One company's item on the agenda.
+func _draw_item(shot: Dictionary, t: float) -> void:
 	var kind := String(shot["kind"])
 	var hit: float = shot["hit"]
 	var since := t - hit
-	var pins: Array = shot["pins"]
-	_draw_sign(shot["company"], t)
-	if kind == "strike" and since >= 0.0:
+	var side: Array = shot["side"]
+	var n := side.size()
+	var who: int = shot["winner"]
+	var most: int = shot["most"]
+	_draw_screen(shot["company"], t)
+	if since >= 0.0 and who >= 0 and not still:
 		_draw_burst(since)
-	# The biggest payer takes the camera.
-	var star := -1
-	if pins.size() > 1:
-		star = 0
-		for i in pins.size():
-			if int(pins[i]["coins"]) > int(pins[star]["coins"]):
-				star = i
-	var ph := _pin_h(pins.size())
-	var fear := clampf((t - 0.35) / maxf(hit - 0.35, 0.1), 0.0, 1.0)
-	var behind := kind == "strike" and since >= 0.0
-	if behind:
-		_draw_ball(shot, t)
-	for i in pins.size():
-		var seat: int = pins[i]["seat"]
-		var spot := _pin_spot(i, pins.size())
-		if kind == "strike" and since >= 0.0:
-			if still:
-				_pin(spot, ph, 0.12 * (1.0 if i % 2 == 0 else -1.0), seat, Mood.DIZZY, 0.0)
-				_name_tag(seat, spot, pins.size())
-			elif i != star:
-				_draw_flying(spot, ph, seat, i, pins.size(), since)
-			continue
-		if kind == "broke" and since >= 0.0:
-			_pin(spot, ph, 0.0, seat, Mood.SHRUG, t + i)
-		elif kind == "gutter" and since >= 0.0:
-			_pin(spot - Vector2(0, absf(sin(since * 9.0 + i)) * _px(16)), ph, 0.0, seat, Mood.HAPPY, t + i)
-		else:
-			var tremble := sin(t * 60.0 + i * 2.0) * fear * 1.6 * s
-			_pin(spot + Vector2(tremble, 0), ph, 0.0, seat, Mood.SCARED if fear > 0.05 else Mood.CALM, t + i)
-		_name_tag(seat, spot, pins.size())
-		var owes: int = pins[i]["coins"]
-		if owes > 0:
-			var ch := 15.0 * s
-			var w := CapitalChip.width(owes, "", ch)
-			CapitalChip.draw(_stage, spot + Vector2(-w / 2.0 + 2.0 * s, -ph - 12.0 * s), owes, "", ch, false, 0.0, UiTheme.NIGHT)
-			_stage.draw_set_transform_matrix(_base)
-	if not behind:
-		_draw_ball(shot, t)
+	var foot := _head_foot()
+	var head_h := _head_h()
+	if who >= 0:
+		var mood := Mood.CALM
+		if since >= 0.0:
+			mood = Mood.HAPPY if kind == "passed" else Mood.SHRUG
+		var bob := absf(sin(since * 8.0)) * 4.0 * s if kind == "passed" and since > 0.3 and not still else 0.0
+		_person(foot - Vector2(0, bob), head_h, who, mood, t, {"votes": _shares(who, shot["company"]), "up": _vote_up(t, n), "lit": since >= 0.0,
+			"side": -1.0, "grip": (_grip() - foot + Vector2(0, bob)) / head_h, "tall": true})
+	else:
+		_draw_chair(foot, head_h, true)
+	_draw_table()
+	if who >= 0:
+		_draw_pile(shot, since)
+		_name_tag(who, foot + Vector2(0, size.y * 0.062), _half(foot.y) * 1.9)
+		_draw_gavel(t, hit)
+	for i in n:
+		var p: Dictionary = side[i]
+		var spot := _side_spot(i, n)
+		var mood := Mood.CALM
+		if since >= 0.0:
+			mood = Mood.GLUM if kind == "passed" and p["coins"] > 0 else Mood.SHRUG
+		elif who >= 0 and t > VOTE_AT + 0.3:
+			mood = Mood.WORRIED
+		# The bang makes them jump.
+		var jump := 0.0
+		if who >= 0 and since > 0.0 and since < 0.26 and not still:
+			jump = sin(since / 0.26 * PI) * 15.0 * s
+		_draw_papers(i, spot, _side_h(n), jump)
+		_person(spot - Vector2(0, jump), _side_h(n), p["seat"], mood, t + i, {"votes": p["votes"], "up": _vote_up(t, i),
+			"lit": since >= 0.0 and p["votes"] == most, "side": _inward(i)})
+	# On top of the next row's heads.
+	for i in n:
+		_name_tag(side[i]["seat"], _side_spot(i, n), size.x * 0.26)
 	if since < 0.0:
 		return
+	var show := clampf(since / 0.2, 0.0, 1.0)
 	match kind:
-		"strike":
-			_draw_collector(shot["winner"], since)
-			if star >= 0:
-				_draw_splat(_pin_spot(star, pins.size()), ph, pins[star]["seat"], since)
+		"passed":
 			_draw_coins(shot, since)
-		"gutter":
-			_draw_plate("No majority, no dividend" if not pins.is_empty() else "Nobody holds it, no dividend", clampf(since / 0.2, 0.0, 1.0))
+		"tied":
+			_draw_plate("No majority, no dividend" if n > 0 else "Nobody holds it, no dividend", show)
 		"broke":
-			_draw_plate("They have no capital left to pay", clampf(since / 0.2, 0.0, 1.0))
+			_draw_plate("They have no capital left to pay", show)
 		"alone":
-			var up := _back_out(clampf((since - 0.1) / 0.3, 0.0, 1.0))
-			var bh := size.y * 0.24
-			_pin(Vector2(size.x / 2.0, _plate_top() + bh * (1.1 - up * 1.02)), bh, 0.0, shot["winner"], Mood.SHRUG, t)
-			var who: int = shot["winner"]
-			_draw_plate("Only you hold it, so nobody pays" if who == _my_seat else "Only %s holds it, so nobody pays" % _name(who, 10), clampf(since / 0.2, 0.0, 1.0))
+			_draw_plate("Only you hold it, so nobody pays" if who == _my_seat else "Only %s holds it, so nobody pays" % _name(who, 10), show)
 
 
-## The company's name over the pins, on the board that hides the machine.
-func _draw_sign(company: int, t: float) -> void:
-	var drop := 1.0 - _back_out(clampf((t - 0.05) / 0.28, 0.0, 1.0))
-	var h := 52.0 * s
-	var y := lerpf(_card_bottom() + 14.0 * s, _horizon() - _pin_h(1) * 1.12 - 30.0 * s - h, 0.6)
-	# Out from behind the scorecard, never above it.
-	y = lerpf(y, _card_bottom() - h, clampf(drop, -1.0, 1.0))
-	var name_text := Companies.name_of(company)
+## A coffee and the minutes, on the table by side seat `i`. They jump too.
+func _draw_papers(i: int, spot: Vector2, h: float, jump: float) -> void:
+	var way := _inward(i)
+	var y := spot.y - h * 0.08 - jump * 0.6
+	var x := size.x / 2.0 - way * (_half(spot.y) - h * 0.17)
+	var w := h * 0.12
+	var lean := way * h * 0.02
+	var sheet := PackedVector2Array([Vector2(x - w + lean, y - h * 0.1), Vector2(x + w + lean, y - h * 0.1), Vector2(x + w - lean, y + h * 0.1), Vector2(x - w - lean, y + h * 0.1)])
+	_stage.draw_colored_polygon(sheet, Color.WHITE)
+	sheet.append(sheet[0])
+	_stage.draw_polyline(sheet, UiTheme.OUTLINE, 1.6 * s, true)
+	for line in 3:
+		var ly := y + h * (-0.055 + 0.05 * line)
+		_stage.draw_line(Vector2(x - w * 0.65, ly), Vector2(x + w * (0.65 if line < 2 else 0.1), ly), UiTheme.LILAC, 1.6 * s)
+	var cup := Vector2(x + way * h * 0.03, y - h * 0.22 - jump * 0.5)
+	_ellipse(cup + Vector2(0, h * 0.035), Vector2(h * 0.068, h * 0.05), UiTheme.OUTLINE)
+	_ellipse(cup, Vector2(h * 0.068, h * 0.046), UiTheme.OUTLINE)
+	_ellipse(cup + Vector2(0, h * 0.025), Vector2(h * 0.055, h * 0.042), UiTheme.CREAM)
+	_ellipse(cup, Vector2(h * 0.055, h * 0.034), UiTheme.CREAM)
+	_ellipse(cup, Vector2(h * 0.042, h * 0.024), WOOD_EDGE)
+
+
+## How far player `i` has raised their vote, 0 to 1 and a little past.
+func _vote_up(t: float, i: int) -> float:
+	return _back_out(clampf((t - VOTE_AT - i * VOTE_STEP) / 0.24, 0.0, 1.0))
+
+
+## The company on the screen that comes down for its item.
+func _draw_screen(company: int, t: float) -> void:
+	var box := _screen_box()
+	var drop := _back_out(clampf((t - 0.05) / 0.28, 0.0, 1.0))
+	# Out from behind the agenda, never above it.
+	box.position.y = lerpf(_card_bottom() - box.size.y, box.position.y, drop)
+	for x in [box.position.x + 40.0 * s, box.end.x - 40.0 * s]:
+		_stage.draw_line(Vector2(x, _card_bottom() - 10.0 * s), Vector2(x, box.position.y + 4.0 * s), UiTheme.OUTLINE, 3.0 * s)
+	_stage.draw_style_box(_box(SCREEN, 12.0, 3.0, 3.0), box)
+	var band := Rect2(box.position + Vector2(3.0, 3.0) * s, Vector2(box.size.x - 6.0 * s, box.size.y * 0.42))
+	_stage.draw_style_box(_box(Companies.color_of(company), 9.0, 0.0), band)
+	# A chart of the year behind the stamp.
+	var chart := PackedVector2Array()
+	for i in 7:
+		chart.append(Vector2(lerpf(box.position.x + 18.0 * s, box.end.x - 18.0 * s, i / 6.0), lerpf(box.end.y - 14.0 * s, band.end.y + 12.0 * s, [0.05, 0.3, 0.2, 0.55, 0.4, 0.75, 1.0][i])))
+	_stage.draw_polyline(chart, Color(Companies.color_of(company).lightened(0.25), 0.55), 4.0 * s, true)
 	var font := UiTheme.display_font()
-	var px := _px(21)
-	var logo := 34.0 * s
-	var room := size.x - 40.0 * s
-	var fit := _fit_text(font, name_text, px, room - logo - 40.0 * s)
-	name_text = fit[0]
-	px = fit[1]
-	var tw: float = fit[2]
-	var w := tw + logo + 40.0 * s
-	var box := Rect2((size.x - w) / 2.0, y, w, h)
-	for x in [box.position.x + 24.0 * s, box.end.x - 24.0 * s]:
-		_stage.draw_line(Vector2(x, _card_bottom() - 10.0 * s), Vector2(x, y + 4.0 * s), UiTheme.OUTLINE, 3.0 * s)
-	var board := _box(Companies.color_of(company), 14.0, 2.0, 4.0)
-	_stage.draw_style_box(board, box)
-	var mid := y + h / 2.0 - 1.0 * s
-	_stage.draw_circle(Vector2(box.position.x + 14.0 * s + logo / 2.0, mid), logo * 0.56, Companies.CARD_FACE, true, -1.0, true)
-	_logo(_stage, company, Vector2(box.position.x + 14.0 * s + logo / 2.0, mid), logo * 0.8)
-	_stage.draw_string(font, Vector2(box.position.x + 24.0 * s + logo, mid + px * 0.36), name_text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Companies.band_text_color(company))
+	var logo := minf(40.0 * s, band.size.y * 0.8)
+	var fit := _fit_text(font, Companies.name_of(company), _px(24), band.size.x - logo - 40.0 * s)
+	var px: int = fit[1]
+	var left := band.get_center().x - (logo + 10.0 * s + float(fit[2])) / 2.0
+	var mid := band.get_center().y
+	_stage.draw_circle(Vector2(left + logo / 2.0, mid), logo * 0.54, Companies.CARD_FACE, true, -1.0, true)
+	_logo(_stage, company, Vector2(left + logo / 2.0, mid), logo * 0.78)
+	_stage.draw_string(font, Vector2(left + logo + 10.0 * s, mid + px * 0.36), fit[0], HORIZONTAL_ALIGNMENT_LEFT, -1, px, Companies.band_text_color(company))
 
 
 func _logo(on: CanvasItem, company: int, at: Vector2, box: float) -> void:
@@ -634,125 +651,131 @@ func _logo(on: CanvasItem, company: int, at: Vector2, box: float) -> void:
 		CompanyLogos.draw(on, Companies.logo_of(company), at, box, Companies.color_of(company))
 
 
-## Pin height for a row of `n`, px.
-func _pin_h(n: int) -> float:
-	return minf(size.y * 0.135, _pin_gap(n) * 1.9)
+func _head_h() -> float:
+	return size.y * 0.185
 
 
-func _pin_gap(n: int) -> float:
-	return minf(size.x * 0.2, size.x * 0.84 / maxi(n, 1))
+## The base of whoever sits at the head, behind the table's far edge.
+func _head_foot() -> Vector2:
+	return Vector2(size.x / 2.0, _far() + size.y * 0.028)
 
 
-## Where the base of pin `i` of `n` stands; the middle ones stand nearer.
-func _pin_spot(i: int, n: int) -> Vector2:
-	var off := i - (n - 1) / 2.0
-	return Vector2(size.x / 2.0 + off * _pin_gap(n), _horizon() + (16.0 - absf(off) * 5.0) * s)
+## Seats go left, right, left down the table; `n` people take half as many rows.
+func _side_spot(i: int, n: int) -> Vector2:
+	var rows := (n + 1) / 2
+	var y := size.y * 0.76
+	if rows > 1:
+		y = size.y * lerpf([0.0, 0.0, 0.67, 0.62, 0.605][mini(rows, 4)], [0.0, 0.0, 0.855, 0.875, 0.875][mini(rows, 4)], float(i / 2) / (rows - 1))
+	return Vector2(size.x / 2.0 - _inward(i) * (_half(y) + size.x * 0.115), y)
 
 
-func _name_tag(seat: int, spot: Vector2, n: int) -> void:
+## Which way the table is from side seat `i`: 1 is right.
+func _inward(i: int) -> float:
+	return 1.0 if i % 2 == 0 else -1.0
+
+
+func _side_h(n: int) -> float:
+	var rows := (n + 1) / 2
+	return size.y * [0.185, 0.185, 0.15, 0.106, 0.076][mini(rows, 4)]
+
+
+func _name_tag(seat: int, spot: Vector2, room: float) -> void:
 	var font := UiTheme.ui_font()
-	var px := _px(UiTheme.TYPE_LABEL if n < 5 else UiTheme.TYPE_CAPTION)
-	var fit := _fit_text(font, _name(seat), px, _pin_gap(n) - 12.0 * s, px)
-	var text: String = fit[0]
+	var px := _px(UiTheme.TYPE_LABEL)
+	var fit := _fit_text(font, _name(seat), px, room - 12.0 * s)
+	px = fit[1]
 	var w: float = fit[2]
-	var pill := Rect2(spot.x - w / 2.0 - 5.0 * s, spot.y + 5.0 * s, w + 10.0 * s, px * 1.35)
-	_stage.draw_style_box(_box(UiTheme.PLATE_ON if seat == _my_seat else UiTheme.CREAM, pill.size.y / 2.0 / s, 1.2), pill)
-	_stage.draw_string(font, Vector2(spot.x - w / 2.0, pill.get_center().y + px * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.OUTLINE)
+	var pill := Rect2(spot.x - w / 2.0 - 6.0 * s, spot.y - 1.0 * s, w + 12.0 * s, px * 1.4)
+	# Inside the screen's edge, whatever the name's length.
+	pill.position.x = clampf(pill.position.x, 4.0 * s, size.x - 4.0 * s - pill.size.x)
+	_stage.draw_style_box(_box(UiTheme.PLATE_ON if seat == _my_seat else UiTheme.CREAM, 5.0, 1.2), pill)
+	_stage.draw_string(font, Vector2(pill.position.x + 6.0 * s, pill.get_center().y + px * 0.35), fit[0], HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.OUTLINE)
+
+
+## The long table, seen from its free end.
+func _draw_table() -> void:
+	var far := _far()
+	var near := _near()
+	var mid := size.x / 2.0
+	var top := func(grow: float, down: float) -> PackedVector2Array:
+		var a := _half(far) + grow
+		var b := _half(near) + grow
+		var r := 16.0 * s
+		return PackedVector2Array([Vector2(mid - a + r, far - grow + down), Vector2(mid + a - r, far - grow + down), Vector2(mid + a, far + r * 0.6 + down),
+			Vector2(mid + b, near - r + down), Vector2(mid + b - r, near + grow + down), Vector2(mid - b + r, near + grow + down), Vector2(mid - b, near - r + down), Vector2(mid - a, far + r * 0.6 + down)])
+	_stage.draw_colored_polygon(top.call(9.0 * s, 16.0 * s), Color(0, 0, 0, 0.25))
+	_stage.draw_colored_polygon(top.call(2.5 * s, 9.0 * s), UiTheme.OUTLINE)
+	_stage.draw_colored_polygon(top.call(0.0, 7.0 * s), WOOD_EDGE)
+	_stage.draw_colored_polygon(top.call(2.5 * s, 0.0), UiTheme.OUTLINE)
+	var face: PackedVector2Array = top.call(0.0, 0.0)
+	_stage.draw_polygon(face, PackedColorArray([WOOD_DARK, WOOD_DARK, WOOD_DARK, WOOD_LIGHT, WOOD_LIGHT, WOOD_LIGHT, WOOD_LIGHT, WOOD_DARK]))
+	# A runner of leather down the middle, where the coins slide.
+	var inset := func(y: float, part: float) -> float: return _half(y) * part
+	_stage.draw_colored_polygon(PackedVector2Array([Vector2(mid - inset.call(far, 0.5), far + 12.0 * s), Vector2(mid + inset.call(far, 0.5), far + 12.0 * s),
+		Vector2(mid + inset.call(near, 0.5), near - 12.0 * s), Vector2(mid - inset.call(near, 0.5), near - 12.0 * s)]), Color(WOOD_LIGHT.lightened(0.35), 0.45))
 
 
 # ---------------------------------------------------------------------------
-# The ball
+# The gavel
 # ---------------------------------------------------------------------------
 
-func _draw_ball(shot: Dictionary, t: float) -> void:
-	var hit: float = shot["hit"]
-	var kind := String(shot["kind"])
-	var r := size.x * 0.17
-	var start := hit - ROLL_SECONDS
-	var x := 0.0
-	var z := 0.0
-	var turn := PI
-	var squash := Vector2.ONE
-	var lift := 0.0
-	if t < start:
-		# Hops up from below, looks at you, and leans back before the throw.
-		var up := _back_out(clampf((t - 0.08) / 0.3, 0.0, 1.0))
-		lift = -(1.0 - up) * size.y * 0.35
-		var wind := 0.0 if still else clampf((t - (start - 0.28)) / 0.28, 0.0, 1.0)
-		z = -0.12 * sin(wind * PI / 2.0)
-		squash = Vector2(1.0 + 0.1 * wind, 1.0 - 0.1 * wind)
-		turn = PI + (0.0 if wind <= 0.0 else -0.35 * wind)
-	else:
-		var k := (t - start) / ROLL_SECONDS
-		z = lerpf(-0.12, 1.0, k * (0.6 + 0.4 * k)) if k < 1.0 else 1.0
-		turn = PI - 0.35 + (t - start) * 21.0
-		if kind == "gutter" or kind == "broke":
-			x = -1.12 * smoothstep(0.25, 0.7, k)
-			lift = -r * 0.5 * smoothstep(0.55, 0.75, k)
-		if k >= 1.0:
-			# Through the pins and into the dark.
-			var out := (t - hit) / 0.22
-			if out >= 1.0:
-				return
-			_stage.draw_set_transform_matrix(_base)
-			_ball(_lane(x, 1.0) - Vector2(0, r * _depth(1.0) * 0.9 + lift * 0.5), r * _depth(1.0) * (1.0 - 0.5 * out), turn, shot["company"], Vector2.ONE, 1.0 - out)
-			return
-	var d := _depth(z)
-	var at := _lane(x, z) - Vector2(0, r * d + lift * d)
-	if lift > -r:
-		_ellipse(_lane(x, z), Vector2(r * d * 1.0, r * d * 0.22), Color(0, 0, 0, 0.3))
-	_ball(at, r * d, turn, shot["company"], squash, 1.0)
+## The hand that holds the gavel, to the right of the head's shoulder.
+func _grip() -> Vector2:
+	return Vector2(size.x * 0.665, _far() - size.y * 0.012)
 
 
-## A bowling ball in the company's colour. The finger holes are its face; the
-## company's logo is on the other side, and they take turns as it rolls.
-func _ball(at: Vector2, r: float, turn: float, company: int, squash: Vector2, alpha: float) -> void:
-	var col := Companies.color_of(company)
-	_stage.draw_set_transform_matrix(_base * Transform2D(0.0, squash, 0.0, at + Vector2(0, r * (1.0 - squash.y))))
-	_stage.draw_circle(Vector2.ZERO, r, Color(UiTheme.OUTLINE, alpha), true, -1.0, true)
-	var face := r - maxf(2.0, 2.4 * s * r / (size.x * 0.17))
-	_stage.draw_circle(Vector2.ZERO, face, Color(col.darkened(0.28), alpha), true, -1.0, true)
-	_stage.draw_circle(Vector2(-r * 0.07, -r * 0.09), face * 0.88, Color(col, alpha), true, -1.0, true)
-	for side in 2:
-		var a := turn + PI * side
-		var front := -cos(a)
-		if front <= 0.12:
-			continue
-		var centre := Vector2(0, sin(a) * r * 0.62)
-		var flat := Vector2(1.0, front)
-		_stage.draw_set_transform_matrix(_base * Transform2D(0.0, squash * flat, 0.0, at + Vector2(0, r * (1.0 - squash.y)) + centre))
-		if side == 0:
-			_ball_face(r, alpha)
-		else:
-			_stage.draw_circle(Vector2.ZERO, r * 0.5, Color(Companies.CARD_FACE, alpha), true, -1.0, true)
-			_logo(_stage, company, Vector2.ZERO, r * 0.74)
-	_stage.draw_set_transform_matrix(_base * Transform2D(-0.6, Vector2(1.0, 0.55), 0.0, at + Vector2(-r * 0.42, -r * 0.55)))
-	_stage.draw_circle(Vector2.ZERO, r * 0.2, Color(1, 1, 1, 0.75 * alpha), true, -1.0, true)
+func _reach() -> float:
+	return size.x * 0.155
+
+
+## Where the gavel lands.
+func _block() -> Vector2:
+	return _grip() + Vector2.from_angle(deg_to_rad(REST_DEG)) * _reach()
+
+
+const REST_DEG := 168.0
+const RAISED_DEG := 292.0
+
+
+func _draw_gavel(t: float, hit: float) -> void:
+	var block := _block() + Vector2(0, _reach() * 0.27)
+	var bw := _reach() * 0.42
+	_ellipse(block + Vector2(0, 7.0 * s), Vector2(bw + 2.0 * s, bw * 0.42 + 2.0 * s), UiTheme.OUTLINE)
+	_ellipse(block, Vector2(bw + 2.0 * s, bw * 0.42 + 2.0 * s), UiTheme.OUTLINE)
+	_ellipse(block + Vector2(0, 5.0 * s), Vector2(bw, bw * 0.42), WOOD_EDGE)
+	_ellipse(block, Vector2(bw, bw * 0.42), WOOD_DARK)
+	var deg := REST_DEG
+	if t < hit:
+		# Up it goes, a little further back, and down fast.
+		var up := clampf((t - (hit - SWING_SECONDS - RAISE_SECONDS)) / (RAISE_SECONDS * 0.8), 0.0, 1.0)
+		var down := clampf((t - (hit - SWING_SECONDS)) / SWING_SECONDS, 0.0, 1.0)
+		deg = lerpf(REST_DEG, RAISED_DEG, _back_out(up)) if down <= 0.0 else lerpf(RAISED_DEG, REST_DEG, down * down)
+	elif not still:
+		# One small bounce off the block.
+		var b := clampf((t - hit) / 0.2, 0.0, 1.0)
+		deg += sin(b * PI) * 16.0
+	var turn := deg_to_rad(deg)
+	var r := _reach()
+	_stage.draw_set_transform_matrix(_base * Transform2D(turn, _grip()))
+	var ink := UiTheme.OUTLINE
+	_stage.draw_line(Vector2(-r * 0.2, 0), Vector2(r, 0), ink, 13.0 * s)
+	_stage.draw_line(Vector2(-r * 0.2 + 2.0 * s, 0), Vector2(r, 0), WOOD_LIGHT, 8.5 * s)
+	var hw := r * 0.36
+	var hh := r * 0.54
+	_stage.draw_style_box(_box(WOOD_EDGE, 5.0, 2.2), Rect2(r - hw / 2.0, -hh / 2.0, hw, hh))
+	for y in [-hh * 0.34, hh * 0.18]:
+		_stage.draw_rect(Rect2(r - hw / 2.0 + 2.2 * s, y, hw - 4.4 * s, hh * 0.15), UiTheme.GOLD)
 	_stage.draw_set_transform_matrix(_base)
+	_stage.draw_circle(_grip(), 9.0 * s, ink, true, -1.0, true)
+	_stage.draw_circle(_grip(), 7.0 * s, Color.WHITE, true, -1.0, true)
 
-
-func _ball_face(r: float, alpha: float) -> void:
-	var ink := Color(UiTheme.OUTLINE, alpha)
-	for x in [-1.0, 1.0]:
-		var eye := Vector2(x * r * 0.27, -r * 0.12)
-		_stage.draw_circle(eye, r * 0.23, ink, true, -1.0, true)
-		_stage.draw_circle(eye, r * 0.19, Color(1, 1, 1, alpha), true, -1.0, true)
-		_stage.draw_circle(eye + Vector2(-x * r * 0.04, r * 0.03), r * 0.1, ink, true, -1.0, true)
-		# Determined brows.
-		_stage.draw_line(eye + Vector2(x * r * 0.24, -r * 0.34), eye + Vector2(-x * r * 0.17, -r * 0.18), ink, r * 0.09, true)
-	_stage.draw_arc(Vector2(0, r * 0.14), r * 0.26, 0.15 * PI, 0.85 * PI, 16, ink, r * 0.08, true)
-
-
-# ---------------------------------------------------------------------------
-# After the hit
-# ---------------------------------------------------------------------------
 
 func _draw_burst(since: float) -> void:
-	var c := Vector2(size.x / 2.0, _horizon() - _pin_h(1) * 0.4)
+	var c := _block()
 	var k := clampf(since / 0.3, 0.0, 1.0)
 	if k >= 1.0:
 		return
-	var r := size.x * lerpf(0.2, 0.62, 1.0 - pow(1.0 - k, 3.0))
+	var r := size.x * lerpf(0.16, 0.5, 1.0 - pow(1.0 - k, 3.0))
 	for ring in 2:
 		var pts := PackedVector2Array()
 		var rr := r * (1.0 if ring == 0 else 0.66)
@@ -762,95 +785,82 @@ func _draw_burst(since: float) -> void:
 		_stage.draw_colored_polygon(pts, Color(UiTheme.GOLD if ring == 0 else UiTheme.GOLD_PALE, 1.0 - k * k))
 
 
-## A knocked pin tumbles up and off the stage.
-func _draw_flying(spot: Vector2, ph: float, seat: int, i: int, n: int, since: float) -> void:
-	var off := i - (n - 1) / 2.0
-	var side := signf(off) if absf(off) > 0.1 else (1.0 if i % 2 == 0 else -1.0)
-	var v := Vector2(off * 0.32 + side * 0.22, -0.95 - 0.12 * (i % 3)) * Vector2(size.x, size.y)
-	var p := spot + v * since + Vector2(0, 1.35 * size.y * since * since)
-	if p.y - ph > size.y or still:
-		return
-	_pin(p, ph * (1.0 + since * 0.5), side * since * 13.0, seat, Mood.DIZZY, since * 3.0)
+# ---------------------------------------------------------------------------
+# The coins
+# ---------------------------------------------------------------------------
+
+## Coins that have arrived stand in stacks before the head of the table.
+const STACK := 5
 
 
-## One pin flies at the camera, sticks to the glass and slides off.
-func _draw_splat(spot: Vector2, ph: float, seat: int, since: float) -> void:
-	if still:
-		return
-	var side := -1.0 if spot.x < size.x / 2.0 else 1.0
-	var glass := Vector2(size.x * (0.5 + side * 0.31), size.y * 0.72)
-	var big := size.y * 0.33
-	var k := clampf(since / 0.34, 0.0, 1.0)
-	var slide := maxf(0.0, since - 0.54)
-	var p := spot.lerp(glass, k) - Vector2(0, sin(k * PI) * size.y * 0.12)
-	p.y += slide * slide * size.y * 2.2
-	if p.y - big > size.y:
-		return
-	var h := lerpf(ph, big, k * k)
-	var flat := 0.0
-	if k >= 1.0:
-		var land := since - 0.34
-		flat = 0.22 * exp(-land * 9.0) * cos(land * 30.0) + 0.06
-		var hub := glass - Vector2(0, big * 0.5)
-		for i in 9:
-			var a := TAU * i / 9.0 + 0.3
-			var reach := big * (0.5 + 0.16 * (i % 3))
-			var bend := hub + Vector2.from_angle(a + 0.12) * reach * 0.6
-			var crack := Color(1, 1, 1, 0.75 * clampf(1.0 - slide / 0.25, 0.0, 1.0))
-			_stage.draw_polyline(PackedVector2Array([hub, bend, hub + Vector2.from_angle(a) * reach]), crack, 1.6 * s, true)
-	_pin(p, h, side * (1.0 - k) * 9.0 + side * 0.22, seat, Mood.DIZZY, 0.4, Vector2(1.0 + flat, 1.0 - flat))
-
-
-func _draw_collector(who: int, since: float) -> void:
-	var up := _back_out(clampf((since - 0.12) / 0.3, 0.0, 1.0))
-	var bh := size.y * 0.25
-	var foot := Vector2(size.x / 2.0, _plate_top() + bh * (1.1 - up * 1.02))
-	foot.y -= absf(sin(since * 8.0)) * 7.0 * s * up
-	_pin(foot, bh, sin(since * 8.0) * 0.06, who, Mood.HAPPY, since * 2.0)
-
-
-## Every coin owed flies from its pin to the collector's plate, turning gold
-## on the way; the plate counts them as they land.
-func _draw_coins(shot: Dictionary, since: float) -> void:
-	var who: int = shot["winner"]
-	var pins: Array = shot["pins"]
-	var total: int = shot["total"]
+## The payer of every coin (its place in `side`), in the order they leave:
+## one each, round and round.
+func _coin_order(shot: Dictionary) -> Array[int]:
+	var side: Array = shot["side"]
 	var from: Array[int] = []
 	var most := 0
-	for p in pins:
+	for p in side:
 		most = maxi(most, int(p["coins"]))
 	for round_i in most:
-		for i in pins.size():
-			if round_i < int(pins[i]["coins"]):
+		for i in side.size():
+			if round_i < int(side[i]["coins"]):
 				from.append(i)
+	return from
+
+
+## When coin `k` of `total` leaves: all are under way within half a second.
+func _coin_start(k: int, total: int) -> float:
+	return 0.03 + 0.5 * k / maxf(total, 6.0)
+
+
+func _stack_spot(k: int, total: int) -> Vector2:
+	var stacks := (total + STACK - 1) / STACK
+	var gap := minf(24.0 * s, _half(_far()) * 1.7 / maxi(stacks, 1))
+	return Vector2(size.x / 2.0 + (k / STACK - (stacks - 1) / 2.0) * gap, _far() + size.y * 0.15 - (k % STACK) * 5.0 * s)
+
+
+func _draw_pile(shot: Dictionary, since: float) -> void:
+	var total: int = shot["total"]
+	for k in total:
+		if since >= _coin_start(k, total) + COIN_FLIGHT:
+			_flat_coin(_stack_spot(k, total), 11.0 * s, true)
+
+
+## A coin lying on the table.
+func _flat_coin(at: Vector2, r: float, gold: bool) -> void:
+	_stage.draw_set_transform_matrix(_base * Transform2D(0.0, Vector2(1.0, 0.6), 0.0, at + Vector2(0, 2.5 * s)))
+	_stage.draw_circle(Vector2.ZERO, r * 1.04, UiTheme.OUTLINE, true, -1.0, true)
+	_stage.draw_set_transform_matrix(_base * Transform2D(0.0, Vector2(1.0, 0.6), 0.0, at))
+	CapitalChip.coin(_stage, Vector2.ZERO, r, gold)
+	_stage.draw_set_transform_matrix(_base)
+
+
+## Every coin slides from its payer to the middle of the table and up it,
+## turning gold on the way; the plate counts them as they arrive.
+func _draw_coins(shot: Dictionary, since: float) -> void:
+	var who: int = shot["winner"]
+	var total: int = shot["total"]
+	var n: int = shot["side"].size()
+	var from := _coin_order(shot)
 	var landed := 0
 	var last_land := 0.0
-	var flying: Array[Vector2] = []
 	for k in from.size():
-		# All in the air within half a second, however many there are.
-		var begin := 0.03 + 0.5 * k / maxf(total, 6.0)
+		var begin := _coin_start(k, total)
 		var f := (since - begin) / COIN_FLIGHT
 		if f >= 1.0:
 			landed += 1
 			last_land = begin + COIN_FLIGHT
-		elif f > 0.0:
-			flying.append(Vector2(k, f))
+		elif f > 0.0 and not still:
+			var spot := _side_spot(from[k], n)
+			var a := Vector2(size.x / 2.0 - _inward(from[k]) * _half(spot.y) * 0.8, spot.y - _side_h(n) * 0.2)
+			var b := _stack_spot(k, total)
+			var mid := Vector2(size.x / 2.0, a.y)
+			# Pushed off, then gliding to a stop.
+			var g := 1.0 - (1.0 - f) * (1.0 - f)
+			var u := 1.0 - g
+			_flat_coin(a * u * u + mid * 2.0 * u * g + b * g * g, 11.0 * s, f > 0.4)
 	var pop := clampf(1.0 - (since - last_land) / 0.15, 0.0, 1.0) if landed > 0 and not still else 0.0
-	var at := _draw_plate("You collect" if who == _my_seat else "%s collects" % _name(who, 12), clampf((since - 0.08) / 0.2, 0.0, 1.0), landed, pop)
-	if still:
-		return
-	for coin in flying:
-		var k := int(coin.x)
-		var f := coin.y
-		var a := _pin_spot(from[k], pins.size()) - Vector2(0, _pin_h(pins.size()) * 0.5)
-		var out := (float((k + 1) * 37 % 100) / 100.0 - 0.5) * size.x * 0.75
-		var mid := Vector2(size.x / 2.0 + out, minf(a.y, at.y) - size.y * 0.24)
-		var u := 1.0 - f
-		var p := a * u * u + mid * 2.0 * u * f + at * f * f
-		var spin := cos(f * PI * 5.0)
-		_stage.draw_set_transform_matrix(_base * Transform2D(0.0, Vector2(maxf(absf(spin), 0.12), 1.0), 0.0, p))
-		CapitalChip.coin(_stage, Vector2.ZERO, 11.0 * s * (1.0 + 0.5 * sin(f * PI)), f > 0.4)
-	_stage.draw_set_transform_matrix(_base)
+	_draw_plate("You collect" if who == _my_seat else "%s collects" % _name(who, 12), clampf((since - 0.08) / 0.2, 0.0, 1.0), landed, pop)
 
 
 func _plate_top() -> float:
@@ -858,8 +868,7 @@ func _plate_top() -> float:
 
 
 ## The line at the foot of the stage, with a gold count when `count` is set.
-## Returns the count's coin.
-func _draw_plate(text: String, show: float, count := -1, pop := 0.0) -> Vector2:
+func _draw_plate(text: String, show: float, count := -1, pop := 0.0) -> void:
 	var h := 48.0 * s
 	var y := _plate_top() + (1.0 - _back_out(show)) * 90.0 * s
 	var font := UiTheme.ui_font()
@@ -879,85 +888,72 @@ func _draw_plate(text: String, show: float, count := -1, pop := 0.0) -> Vector2:
 	# WHY left to right: a Hebrew name in front would turn the sentence round.
 	_stage.draw_string(font, Vector2(box.position.x + 18.0 * s, mid + px * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.OUTLINE, TextServer.JUSTIFICATION_NONE, TextServer.DIRECTION_LTR)
 	if count < 0:
-		return Vector2.ZERO
+		return
 	var at := Vector2(box.position.x + 30.0 * s + tw, mid)
 	CapitalChip.draw(_stage, at, count, "", ch, true, pop, UiTheme.CREAM)
 	_stage.draw_set_transform_matrix(_base)
-	return at + Vector2(ch * CapitalChip.COIN_R, 0)
 
 
 # ---------------------------------------------------------------------------
 # The finale
 # ---------------------------------------------------------------------------
 
+## The winner behind the big desk, in the tall chair.
 func _draw_finale(shot: Dictionary, t: float) -> void:
 	var winners: Array = shot["winners"]
-	var c := Vector2(size.x / 2.0, size.y * 0.56)
-	_stage.draw_rect(Rect2(Vector2.ZERO, size).grow(20), Color(UiTheme.NIGHT, 0.45 * clampf(t / 0.2, 0.0, 1.0)))
-	LobbyBackdrop.draw_rays(_stage, c, size.length() * 0.7, 0.0 if still else t * 0.35, 14, 0.5)
-	_draw_mirror_ball(t)
+	var n := winners.size()
+	_stage.draw_rect(Rect2(Vector2.ZERO, size).grow(20), Color(UiTheme.NIGHT, 0.55 * clampf(t / 0.2, 0.0, 1.0)))
+	LobbyBackdrop.draw_rays(_stage, Vector2(size.x / 2.0, size.y * 0.6), size.length() * 0.7, 0.0 if still else t * 0.35, 14, 0.5)
 	# The others clap from the sides.
 	var rest: Array[int] = []
 	for i in _seats.size():
 		if not winners.has(i):
 			rest.append(i)
-	var small := size.y * 0.15
+	var small := size.y * 0.105
 	for i in rest.size():
 		var side := -1.0 if i % 2 == 0 else 1.0
-		var row := i / 2
-		var p := Vector2(size.x * (0.5 + side * (0.4 - 0.05 * (row % 2))), size.y * (0.6 + 0.115 * row))
+		var p := Vector2(size.x * (0.5 + side * 0.4), size.y * (0.53 + 0.115 * (i / 2)))
 		p.y -= absf(sin(t * 6.0 + i)) * 8.0 * s
-		_pin(p, small, 0.0, rest[i], Mood.HAPPY, t + i * 0.7)
-	# Coins rain behind the winner, so none crosses the face.
+		_person(p, small, rest[i], Mood.HAPPY, t + i * 0.7)
+	# Ticker tape falls behind the winner, so none crosses the face.
 	if not still:
-		for i in 16:
-			var life := fposmod(t * (0.55 + 0.03 * (i % 5)) + i * 0.137, 1.0)
+		for i in 34:
+			var life := fposmod(t * (0.42 + 0.03 * (i % 5)) + i * 0.137, 1.0)
 			if t < life * 0.8:
 				continue
-			var p := Vector2(size.x * float(i * 53 % 100) / 100.0, lerpf(-0.05, 1.05, life) * size.y)
-			_stage.draw_set_transform_matrix(_base * Transform2D(0.0, Vector2(maxf(0.15, absf(cos(t * 7.0 + i))), 1.0), 0.0, p))
-			CapitalChip.coin(_stage, Vector2.ZERO, (6.0 + i % 3) * s, true)
+			var p := Vector2(size.x * float(i * 53 % 100) / 100.0 + sin(t * 3.0 + i) * 10.0 * s, lerpf(-0.05, 1.05, life) * size.y)
+			var col: Color = [UiTheme.GOLD, UiTheme.CREAM, Companies.color_of(i % 6)][i % 3]
+			_stage.draw_set_transform_matrix(_base * Transform2D(t * 2.0 + i, Vector2(1.0, maxf(0.2, absf(cos(t * 6.0 + i)))), 0.0, p))
+			_stage.draw_rect(Rect2(-7.0 * s, -3.0 * s, 14.0 * s, 6.0 * s), col)
 		_stage.draw_set_transform_matrix(_base)
-	# The heap of gold, back to front.
 	var rise := _back_out(clampf(t / 0.35, 0.0, 1.0))
-	var base := _plate_top() + 16.0 * s + (1.0 - rise) * size.y * 0.4
-	var wide := size.x * 0.32
-	var n := winners.size()
-	var big := size.y * (0.31 if n == 1 else (0.25 if n == 2 else 0.2))
+	var desk := _plate_top() - 92.0 * s + (1.0 - rise) * size.y * 0.4
+	var big := size.y * (0.31 if n == 1 else (0.22 if n == 2 else 0.16))
 	for i in n:
-		var x := (i - (n - 1) / 2.0) * minf(big * 0.62, size.x * 0.8 / n)
-		var hop := absf(sin(t * 6.5 + i)) * 12.0 * s
-		var foot := Vector2(size.x / 2.0 + x, base - 58.0 * s - hop)
-		_pin(foot, big, sin(t * 6.5 + i) * 0.05, winners[i], Mood.HAPPY, t * 1.6 + i)
+		var x := (i - (n - 1) / 2.0) * minf(big * 0.75, size.x * 0.84 / n)
+		var hop := absf(sin(t * 6.5 + i)) * 8.0 * s
+		var foot := Vector2(size.x / 2.0 + x, desk + big * 0.08)
+		_draw_chair(foot, big, true)
+		_person(foot - Vector2(0, hop), big, winners[i], Mood.HAPPY, t * 1.6 + i, {"seated": false})
 		var land := clampf((t - 0.45) / 0.25, 0.0, 1.0)
 		if land > 0.0:
-			_crown(foot - Vector2(0, big * 0.955 + (1.0 - land * land) * size.y * 0.07), big * 0.28)
-	for row in 4:
-		var many := 6 + row * 2
-		for i in many:
-			var x := (float(i) / (many - 1) - 0.5) * 2.0 * wide * (0.55 + 0.15 * row)
-			var y := base - 62.0 * s + row * 17.0 * s + x * x / (wide * wide) * 20.0 * s
-			CapitalChip.coin(_stage, Vector2(size.x / 2.0 + x, y), 12.5 * s, true)
-	var line := "%d capital each" % int(shot["score"]) if n > 1 else "%d capital" % int(shot["score"])
-	_draw_plate(line, clampf((t - 0.4) / 0.25, 0.0, 1.0))
-
-
-func _draw_mirror_ball(t: float) -> void:
-	var r := 30.0 * s
-	var y := _card_bottom() + 6.0 * s - (1.0 - _back_out(clampf(t / 0.4, 0.0, 1.0))) * 120.0 * s
-	var c := Vector2(size.x / 2.0, y + r)
-	_stage.draw_line(Vector2(c.x, 0), c, UiTheme.OUTLINE, 3.0 * s)
-	_stage.draw_circle(c, r + 2.0 * s, UiTheme.OUTLINE, true, -1.0, true)
-	_stage.draw_circle(c, r, UiTheme.LILAC, true, -1.0, true)
-	for j in range(-3, 4):
-		var yy := j * r * 0.27
-		var half := sqrt(maxf(0.0, r * r - yy * yy)) * 0.94
-		for i in 7:
-			var a := (float(i) + fposmod(t * 1.6, 1.0)) / 7.0 * PI
-			var x := -cos(a) * half
-			var w := maxf(1.0, sin(a) * r * 0.27)
-			var col: Color = [Color.WHITE, NEON_PINK, NEON_BLUE, UiTheme.GOLD_PALE, UiTheme.LILAC][absi(i * 3 + j + int(t * 1.6) * 2) % 5]
-			_stage.draw_rect(Rect2(c + Vector2(x - w / 2.0, yy - r * 0.1), Vector2(w, r * 0.2)), Color(col, 0.9))
+			_crown(foot - Vector2(0, hop + big * 0.9 + (1.0 - land * land) * size.y * 0.07), big * 0.27)
+	# The desk, with what they made stacked on both ends.
+	var top := Rect2(size.x * 0.05, desk, size.x * 0.9, 26.0 * s)
+	_stage.draw_style_box(_box(WOOD_DARK, 4.0, 2.5), Rect2(size.x * 0.09, desk + 10.0 * s, size.x * 0.82, 84.0 * s))
+	_stage.draw_style_box(_box(WOOD_LIGHT, 8.0, 2.5, 3.0), top)
+	for side in [-1.0, 1.0]:
+		for i in 3:
+			var x: float = size.x * 0.5 + side * (size.x * 0.4 - i * 25.0 * s)
+			for k in [7, 5, 3][i]:
+				_flat_coin(Vector2(x, desk + 9.0 * s - k * 5.0 * s), 12.0 * s, true)
+	var font := UiTheme.display_font()
+	var fit := _fit_text(font, "CHAIR OF THE BOARD" if n == 1 else "CHAIRS OF THE BOARD", _px(17), size.x * 0.66)
+	var w := float(fit[2]) + 28.0 * s
+	var sign_box := Rect2((size.x - w) / 2.0, desk + 34.0 * s, w, 34.0 * s)
+	_stage.draw_style_box(_box(UiTheme.GOLD, 6.0, 2.0), sign_box)
+	_stage.draw_string(font, Vector2(sign_box.position.x + 14.0 * s, sign_box.get_center().y + int(fit[1]) * 0.36), fit[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fit[1], UiTheme.OUTLINE)
+	_draw_plate("%d capital each" % int(shot["score"]) if n > 1 else "%d capital" % int(shot["score"]), clampf((t - 0.4) / 0.25, 0.0, 1.0))
 
 
 func _crown(at: Vector2, w: float) -> void:
@@ -972,35 +968,31 @@ func _crown(at: Vector2, w: float) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Pins
+# The players
 # ---------------------------------------------------------------------------
 
-## The pin's outline, 1 high, base at the origin, y up is negative. Also
-## builds the filled body and its shaded side.
+## The suit's outline, 1 high, base at the origin. Also builds its fill.
 static func _shape() -> PackedVector2Array:
-	if _pin_shape.is_empty():
+	if _suit_shape.is_empty():
 		var right := PackedVector2Array()
-		var n := PROFILE.size()
+		var n := SUIT.size()
 		var at := func(j: int) -> Vector2:
-			var q: Array = PROFILE[clampi(j, 0, n - 1)]
+			var q: Array = SUIT[clampi(j, 0, n - 1)]
 			return Vector2(q[1], -q[0])
 		for i in n - 1:
-			for k in 5:
-				right.append(at.call(i).cubic_interpolate(at.call(i + 1), at.call(i - 1), at.call(i + 2), k / 5.0))
-		right.append(Vector2(0, -1))
+			for k in 4:
+				right.append(at.call(i).cubic_interpolate(at.call(i + 1), at.call(i - 1), at.call(i + 2), k / 4.0))
+		right.append(at.call(n - 1))
 		var body := right.duplicate()
-		var shadow := right.duplicate()
 		for i in range(right.size() - 2, -1, -1):
 			body.append(right[i] * Vector2(-1, 1))
-			shadow.append(Vector2(right[i].x * 0.62, right[i].y))
-		_pin_body = _mesh(body)
-		_pin_shadow = _mesh(shadow)
-		_pin_shape = body
-		_pin_shape.append(body[0])
-	return _pin_shape
+		_suit_body = _mesh(body)
+		_suit_shape = body
+		_suit_shape.append(body[0])
+	return _suit_shape
 
 
-## WHY meshes: up to seven pins a frame, and drawing a polygon cuts it into
+## WHY a mesh: up to seven players a frame, and drawing a polygon cuts it into
 ## triangles anew each time.
 static func _mesh(outline: PackedVector2Array) -> ArrayMesh:
 	var arrays := []
@@ -1012,109 +1004,168 @@ static func _mesh(outline: PackedVector2Array) -> ArrayMesh:
 	return mesh
 
 
-## A player as a bowling pin: base at `foot`, `h` px high, turned by `rot`
-## about its middle. The stripes and the belly badge carry the player's
-## colour and initial from the table.
-func _pin(foot: Vector2, h: float, rot: float, seat: int, mood: Mood, t: float, stretch := Vector2.ONE) -> void:
-	var mid := foot - Vector2(0, h * 0.5)
-	var m := _base * Transform2D(rot, stretch, 0.0, mid) * Transform2D(0.0, Vector2(0, h * 0.5))
+func _draw_chair(foot: Vector2, h: float, tall := false) -> void:
+	var high := 1.02 if tall else 0.8
+	var wide := 0.62 if tall else 0.6
+	var back := Rect2(foot.x - h * wide / 2.0, foot.y - h * high, h * wide, h * (high + 0.02))
+	_stage.draw_style_box(_box(UiTheme.GOLD if tall else LEATHER.darkened(0.25), h * 0.14 / s, 2.0), back)
+	_stage.draw_style_box(_box(LEATHER, h * 0.1 / s, 1.2), back.grow_individual(-h * 0.055, -h * 0.055, -h * 0.055, -h * 0.03))
+
+
+## A player in a suit of their colour from the table, with their initial on
+## it: base at `foot`, `h` px high. `opts`: "votes" to hold up, how far "up",
+## "lit" for the most votes, on which "side"; "grip" is a hand held somewhere
+## (in parts of `h`); "tall" for the head's chair, "seated" false for none.
+func _person(foot: Vector2, h: float, seat: int, mood: Mood, t: float, opts := {}) -> void:
+	if opts.get("seated", true):
+		_draw_chair(foot, h, opts.get("tall", false))
 	_k = h
-	_stage.draw_set_transform_matrix(m)
+	_stage.draw_set_transform_matrix(_base * Transform2D(0.0, foot))
 	var ink := UiTheme.OUTLINE
-	var line := 0.022
+	var line := maxf(0.02, 1.6 * s / h)
 	var tint: Color = _colors.get(seat, SeatView.AVATARS[0])
-	_draw_arms(mood, t, line)
-	var shape := _shape()
-	var grow := Transform2D(0.0, Vector2(h, h), 0.0, Vector2.ZERO)
-	_stage.draw_mesh(_pin_body, null, grow, Companies.CARD_FACE)
-	_stage.draw_mesh(_pin_shadow, null, grow, PIN_SHADE)
-	for y in [0.575, 0.635]:
-		_seg(Vector2(-0.115, -y), Vector2(0.115, -y), tint.darkened(0.12), 0.034)
-	_line(shape, ink, line)
-	var belly := Vector2(0, -0.29)
-	_dot(belly, 0.135, UiTheme.GOLD if seat == _my_seat else ink)
-	_dot(belly, 0.112, tint)
-	_draw_face(mood, t, line)
-	_stage.draw_set_transform_matrix(m * Transform2D(0.0, belly * h))
 	var font := UiTheme.display_font()
-	var px := maxi(8, int(h * 0.15))
-	var initial := _name(seat).substr(0, 1).to_upper()
-	_stage.draw_string(font, Vector2(-_text_w(font, initial, px) / 2.0, px * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, px, ink)
+	var shape := _shape()
+	_stage.draw_mesh(_suit_body, null, Transform2D(0.0, Vector2(h, h), 0.0, Vector2.ZERO), tint)
+	# Shirt, lapels and tie.
+	_fill(PackedVector2Array([Vector2(-0.105, -0.51), Vector2(0.105, -0.51), Vector2(0, -0.29)]), Color.WHITE)
+	_fill(PackedVector2Array([Vector2(-0.03, -0.5), Vector2(0.03, -0.5), Vector2(0.036, -0.38), Vector2(0, -0.31), Vector2(-0.036, -0.38)]), UiTheme.BADGE)
+	for x in [-1.0, 1.0]:
+		_seg(Vector2(x * 0.115, -0.5), Vector2(0, -0.28), ink, line)
+	_line(shape, ink, line)
+	# The gavel is in front of the head's; the plate on the table names them.
+	if not opts.has("grip"):
+		var badge := Vector2(0, -0.155)
+		_dot(badge, 0.12, ink)
+		_dot(badge, 0.1, UiTheme.GOLD if seat == _my_seat else Companies.CARD_FACE)
+		var bpx := maxi(8, int(h * 0.13))
+		var initial := _name(seat).substr(0, 1).to_upper()
+		_stage.draw_string(font, badge * h + Vector2(-_text_w(font, initial, bpx) / 2.0, bpx * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, bpx, ink)
+	_draw_arms(mood, t, line, tint, opts)
+	_dot(Vector2(0, -0.7), 0.2 + line * 0.6, ink)
+	_dot(Vector2(0, -0.7), 0.2 - line * 0.4, Companies.CARD_FACE)
+	_draw_face(mood, t, line)
+	_draw_look(seat, line)
+	var votes: int = opts.get("votes", 0)
+	var up: float = opts.get("up", 0.0)
+	if votes > 0 and up > 0.0:
+		var hand := _vote_hand(opts)
+		var at := hand + Vector2(0, -0.2)
+		_seg(hand + Vector2(0, 0.03), at, ink, 0.05)
+		_dot(at, 0.165, ink)
+		_dot(at, 0.165 - line, UiTheme.GOLD if opts.get("lit", false) else Color.WHITE)
+		var vpx := maxi(_px(UiTheme.TYPE_CAPTION), int(h * 0.21))
+		var text := str(votes)
+		_stage.draw_string(font, at * h + Vector2(-_text_w(font, text, vpx) / 2.0, vpx * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, vpx, ink)
 	_stage.draw_set_transform_matrix(_base)
 
 
-## Rubber-hose arms with white gloves.
-func _draw_arms(mood: Mood, t: float, line: float) -> void:
+## The hand with the vote, from the lap to beside the head.
+func _vote_hand(opts: Dictionary) -> Vector2:
+	var side: float = opts.get("side", 1.0)
+	return Vector2(side * 0.3, -0.15).lerp(Vector2(side * 0.4, -0.52), float(opts.get("up", 0.0)))
+
+
+func _draw_arms(mood: Mood, t: float, line: float, tint: Color, opts: Dictionary) -> void:
 	for x in [-1.0, 1.0]:
-		var shoulder := Vector2(x * 0.15, -0.47)
+		var shoulder := Vector2(x * 0.19, -0.4)
 		var elbow: Vector2
 		var hand: Vector2
-		match mood:
-			Mood.HAPPY:
-				var wave := sin(t * 11.0 + x) * 0.05
-				elbow = Vector2(x * 0.36, -0.52)
-				hand = Vector2(x * (0.33 + wave), -0.82 + absf(wave))
-			Mood.SCARED:
-				elbow = Vector2(x * 0.34, -0.5)
-				hand = Vector2(x * 0.19, -0.7)
-			Mood.DIZZY:
-				elbow = Vector2(x * 0.34, -0.6)
-				hand = Vector2(x * 0.46, -0.78 if x > 0 else -0.42)
-			Mood.SHRUG:
-				elbow = Vector2(x * 0.3, -0.36)
-				hand = Vector2(x * 0.42, -0.54)
-			_:
-				elbow = Vector2(x * 0.32, -0.4)
-				hand = Vector2(x * 0.25, -0.26)
+		if opts.get("votes", 0) > 0 and x == opts.get("side", 1.0):
+			hand = _vote_hand(opts)
+			elbow = Vector2(x * 0.38, -0.26)
+		elif opts.has("grip") and x > 0.0:
+			hand = opts["grip"]
+			elbow = Vector2(lerpf(shoulder.x, hand.x, 0.6), -0.22)
+		else:
+			match mood:
+				Mood.HAPPY:
+					var wave := sin(t * 11.0 + x) * 0.05
+					elbow = Vector2(x * 0.38, -0.42)
+					hand = Vector2(x * (0.36 + wave), -0.72 + absf(wave))
+				Mood.WORRIED:
+					elbow = Vector2(x * 0.36, -0.36)
+					hand = Vector2(x * 0.2, -0.56)
+				Mood.SHRUG:
+					elbow = Vector2(x * 0.3, -0.2)
+					hand = Vector2(x * 0.37, -0.36)
+				_:
+					elbow = Vector2(x * 0.33, -0.2)
+					hand = Vector2(x * 0.22, -0.06)
 		var arm := PackedVector2Array()
 		for i in 9:
 			var k := i / 8.0
 			arm.append(shoulder.lerp(elbow, k).lerp(elbow.lerp(hand, k), k))
-		_line(arm, UiTheme.OUTLINE, line * 1.7)
-		_dot(hand, 0.062, UiTheme.OUTLINE)
-		_dot(hand, 0.043, GLOVE)
+		_line(arm, UiTheme.OUTLINE, 0.085 + line * 1.4)
+		_line(arm, tint.darkened(0.12), 0.085)
+		_dot(hand, 0.058 + line * 0.7, UiTheme.OUTLINE)
+		_dot(hand, 0.058, Color.WHITE)
+
+
+## A small thing of their own for each seat, so the row is not one face.
+func _draw_look(seat: int, line: float) -> void:
+	var ink := UiTheme.OUTLINE
+	match seat % 4:
+		0:
+			# A tuft of hair.
+			for a in [-0.5, 0.0, 0.5]:
+				_seg(Vector2(a * 0.06, -0.89), Vector2(a * 0.2, -0.97), ink, line * 1.5)
+		1:
+			for x in [-1.0, 1.0]:
+				_bow(Vector2(x * 0.078, -0.725), 0.072, 0.0, TAU, ink, line * 0.9)
+			_seg(Vector2(-0.01, -0.73), Vector2(0.01, -0.73), ink, line * 0.9)
+		2:
+			# A round hat.
+			var dome := PackedVector2Array()
+			for i in 13:
+				dome.append(Vector2(0, -0.85) + Vector2.from_angle(PI + PI * i / 12.0) * Vector2(0.135, 0.15))
+			_fill(dome, ink)
+			_seg(Vector2(-0.2, -0.85), Vector2(0.2, -0.85), ink, 0.04)
+			_seg(Vector2(-0.12, -0.885), Vector2(0.12, -0.885), UiTheme.GOLD, 0.025)
+		3:
+			# A side parting.
+			var hair := PackedVector2Array()
+			for i in 13:
+				hair.append(Vector2(0, -0.7) + Vector2.from_angle(PI * 1.1 + PI * 0.8 * i / 12.0) * 0.205)
+			_fill(hair, ink)
 
 
 func _draw_face(mood: Mood, t: float, line: float) -> void:
 	var ink := UiTheme.OUTLINE
 	for x in [-1.0, 1.0]:
-		var eye := Vector2(x * 0.07, -0.83)
+		var eye := Vector2(x * 0.078, -0.725)
 		match mood:
 			Mood.HAPPY:
-				_bow(eye + Vector2(0, 0.015), 0.04, PI * 1.05, PI * 1.95, ink, line * 1.2)
-			Mood.DIZZY:
-				for d in [Vector2(1, 1), Vector2(1, -1)]:
-					_seg(eye - d * 0.035, eye + d * 0.035, ink, line * 1.2)
+				_bow(eye + Vector2(0, 0.015), 0.038, PI * 1.05, PI * 1.95, ink, line * 1.3)
 			_:
-				var r := 0.066 if mood == Mood.SCARED else 0.05
-				_dot(eye, r + 0.014, ink)
-				_dot(eye, r, Color.WHITE)
-				_dot(eye + Vector2(0, 0.012), 0.02 if mood == Mood.SCARED else 0.026, ink)
-	var mouth := Vector2(0, -0.735)
+				var wide := 0.034 if mood == Mood.WORRIED else 0.028
+				_dot(eye, wide, ink)
+				_dot(eye + Vector2(0.01, -0.011), 0.01, Color.WHITE)
+				if mood != Mood.CALM:
+					# Brows up in the middle.
+					_seg(eye + Vector2(x * 0.045, -0.05), eye + Vector2(-x * 0.03, -0.075), ink, line)
+	var mouth := Vector2(0, -0.61)
 	match mood:
 		Mood.HAPPY:
 			var grin := PackedVector2Array()
 			for i in 11:
-				grin.append(mouth + Vector2.from_angle(PI * i / 10.0) * Vector2(0.065, 0.06) - Vector2(0, 0.02))
+				grin.append(mouth + Vector2.from_angle(PI * i / 10.0) * Vector2(0.075, 0.062) - Vector2(0, 0.025))
 			_fill(grin, Color("#8E1F3B"))
 			grin.append(grin[0])
 			_line(grin, ink, line * 0.8)
-		Mood.SCARED:
-			_dot(mouth + Vector2(0, 0.005), 0.034 + 0.006 * sin(t * 30.0), ink)
-		Mood.DIZZY:
-			var wavy := PackedVector2Array()
-			for i in 9:
-				wavy.append(mouth + Vector2((i / 8.0 - 0.5) * 0.14, sin(i * 1.6) * 0.013))
-			_line(wavy, ink, line)
+		Mood.WORRIED:
+			_dot(mouth, 0.028 + 0.005 * sin(t * 30.0), ink)
+		Mood.GLUM:
+			_bow(mouth + Vector2(0, 0.035), 0.05, PI * 1.15, PI * 1.85, ink, line)
 		Mood.SHRUG:
-			_seg(mouth + Vector2(-0.045, 0), mouth + Vector2(0.045, -0.012), ink, line)
+			_seg(mouth + Vector2(-0.045, 0), mouth + Vector2(0.045, -0.014), ink, line)
 		_:
-			_bow(mouth - Vector2(0, 0.03), 0.045, PI * 0.15, PI * 0.85, ink, line)
+			_bow(mouth - Vector2(0, 0.03), 0.05, PI * 0.15, PI * 0.85, ink, line)
 
 
-## The pin's parts are given in parts of its height, `_k`, and drawn in px.
+## A player's parts are given in parts of their height, `_k`, and drawn in px.
 ## WHY not a scaled transform: Godot feathers an edge by a px of the shape's
-## own units, which scaled up turns the whole pin to a blur.
+## own units, which scaled up turns the whole figure to a blur.
 var _k := 1.0
 
 
@@ -1143,12 +1194,12 @@ func _bow(c: Vector2, r: float, from: float, to: float, col: Color, wide: float)
 
 
 # ---------------------------------------------------------------------------
-# Scorecard and shutter
+# Agenda and doors
 # ---------------------------------------------------------------------------
 
-## One box per company, like a bowling scorecard: its logo, then who
+## One box per company, the items of the meeting: its logo, then who
 ## collected and how much, or a dash.
-func _draw_scorecard() -> void:
+func _draw_agenda() -> void:
 	var frames := _shots.filter(func(x: Dictionary) -> bool: return x.has("company"))
 	if frames.is_empty():
 		return
@@ -1195,11 +1246,11 @@ func _draw_scorecard() -> void:
 ## none are coming).
 func _paid_out(i: int) -> bool:
 	var shot := _shots[i]
-	return shot.has("company") and _pose_time() > float(shot["hit"]) + (0.95 if shot["kind"] == "strike" else 0.1)
+	return shot.has("company") and _pose_time() > float(shot["hit"]) + (1.05 if shot["kind"] == "passed" else 0.1)
 
 
-## The pinsetter's bar drops over the lane between two shots and lifts again.
-func _draw_shutter() -> void:
+## The boardroom's double doors close between two shots and open again.
+func _draw_doors() -> void:
 	# Not once the show is over: the last picture stays open.
 	if still or _over or _shot < 0:
 		return
@@ -1213,18 +1264,18 @@ func _draw_shutter() -> void:
 		k = maxf(k, shut * shut)
 	if k <= 0.0:
 		return
-	# It comes out from behind the scorecard.
-	var top := _card_bottom() - 44.0 * s
-	var foot := lerpf(_card_bottom() - 24.0 * s, size.y + 40.0 * s, k)
-	_shutter.draw_rect(Rect2(-20, top, size.x + 40, foot - top), UiTheme.ROYAL)
-	var tall := 34.0 * s
-	var y := foot - tall
-	while y > top:
-		_shutter.draw_line(Vector2(-20, y), Vector2(size.x + 20, y), Color(UiTheme.NIGHT, 0.5), 3.0 * s)
-		y -= tall
-	_shutter.draw_rect(Rect2(-20, foot - 16.0 * s, size.x + 40, 16.0 * s), UiTheme.GOLD)
-	_shutter.draw_line(Vector2(-20, foot), Vector2(size.x + 20, foot), UiTheme.OUTLINE, 4.0 * s)
-	_shutter.draw_line(Vector2(-20, foot - 16.0 * s), Vector2(size.x + 20, foot - 16.0 * s), UiTheme.OUTLINE, 3.0 * s)
+	# Under the agenda, which stays in view.
+	var top := _card_bottom() + 7.0 * s
+	var w := size.x / 2.0
+	var h := size.y + 20.0 * s - top
+	for side in [-1.0, 1.0]:
+		var x: float = lerpf(-w - 8.0 * s, 0.0, k) if side < 0 else lerpf(size.x + 8.0 * s, w, k)
+		var door := Rect2(x, top, w, h)
+		_doors.draw_style_box(_box(WOOD_EDGE, 0.0, 3.0), door)
+		for part in [[0.04, 0.4], [0.47, 0.46]]:
+			_doors.draw_style_box(_box(WOOD_DARK, 6.0, 2.0), Rect2(x + w * 0.12, top + h * part[0], w * 0.76, h * part[1]))
+		var knob := Rect2((door.end.x - 24.0 * s) if side < 0 else (x + 14.0 * s), top + h * 0.38, 10.0 * s, h * 0.16)
+		_doors.draw_style_box(_box(UiTheme.GOLD, 5.0, 2.0), knob)
 
 
 # ---------------------------------------------------------------------------

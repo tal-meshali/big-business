@@ -57,9 +57,14 @@ func _open(result: Dictionary, seats := 3) -> DividendShow:
 func _plan_checks() -> void:
 	var show := await _open(_mixed())
 	var kinds := show._shots.map(func(x: Dictionary) -> String: return x["kind"])
-	_check(kinds == ["intro", "strike", "gutter", "alone", "broke", "finale"], "the shots follow the result, got %s" % [kinds])
-	_check(show._shots[1]["total"] == 5, "a strike counts every coin owed")
-	_check(show._shots[5]["winners"] == [0, 1], "a tie has every first place on the heap")
+	_check(kinds == ["intro", "passed", "tied", "alone", "broke", "finale"], "the shots follow the result, got %s" % [kinds])
+	_check(show._shots[1]["total"] == 5, "a passed motion counts every coin paid")
+	var solar: Dictionary = Fixture.ended(5)
+	var real := await _open(solar["result"], 5)
+	for shot in real._shots.filter(func(x: Dictionary) -> bool: return x["kind"] == "passed"):
+		_check(shot["side"].all(func(p: Dictionary) -> bool: return p["votes"] == p["coins"] and p["votes"] < real._shares(shot["winner"], shot["company"])), "everyone holds up their shares, the head the most")
+	real.queue_free()
+	_check(show._shots[5]["winners"] == [0, 1], "a tie has every first place behind the desk")
 	# Every shot draws at any moment, in motion and as stills.
 	for still in [false, true]:
 		show.still = still
@@ -97,10 +102,10 @@ func _run_checks() -> void:
 			order.append(show._shots[show._shot]["kind"])
 		show._process(1.0 / 60.0)
 		steps += 1
-	_check(order == ["intro", "strike", "gutter", "alone", "broke", "finale"], "the show runs by itself, got %s" % [order])
+	_check(order == ["intro", "passed", "tied", "alone", "broke", "finale"], "the show runs by itself, got %s" % [order])
 	_check(ends[0] == 1, "the show ends by itself")
 	var heard: Array = show.sfx.history
-	_check(heard == ["turn", "roll", "crash", "gold", "roll", "place", "roll", "place", "roll", "place", "fanfare"], "the sounds follow the shots, got %s" % [heard])
+	_check(heard == ["turn", "deal", "gavel", "gold", "deal", "place", "deal", "gavel", "deal", "gavel", "fanfare"], "the sounds follow the shots, got %s" % [heard])
 	show.sfx.queue_free()
 	show.queue_free()
 	await process_frame

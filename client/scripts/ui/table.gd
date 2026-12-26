@@ -158,6 +158,9 @@ var _result_leave: Button
 var _result_continue: Button
 ## Dividend day's cut scene while it plays.
 var _show: DividendShow
+## What each company paid in the game that ended (DividendShow.settled): the
+## server's own list holds the whole debts, and it may send it again.
+var _paid_companies: Array = []
 ## Time.get_ticks_msec() from which the standings' buttons answer.
 var _result_armed_at := 0
 ## What the game paid you, shown after the standings (see EarningsReport).
@@ -1498,8 +1501,8 @@ func _set_buttons_enabled(enabled: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_error(message: String) -> void:
-	# Nothing to act on during dividend day's cut scene, and it would cover it.
-	if _show != null:
+	# Nothing to act on while dividend day plays, and it would cover the scene.
+	if _animating and view.get("phase") == "ended":
 		return
 	_show_notice(message)
 	_set_buttons_enabled(true)
@@ -1515,11 +1518,15 @@ func _on_view(v: Dictionary) -> void:
 	# A last view of the finished game does not start the next one.
 	if v.get("phase") != "ended":
 		_end_wait()
+		_paid_companies = []
 	if _reset_capital_on_view:
 		_reset_capital_on_view = false
 		for sv in _seat_views:
 			sv.reset_capital()
-	_last_view = view
+	# WHY not on a second last view (somebody left, or a reconnect): the one
+	# before the end still has the capital the dividends are paid from.
+	if v.get("phase") != "ended" or view.get("phase") != "ended":
+		_last_view = view
 	view = v
 	_my_seat = int(v.get("you", -1)) if v.get("you") != null else -1
 	_update_get_ready(int(v.get("startsInMs", 0)))
@@ -2265,7 +2272,7 @@ func _render_result(seats: Array) -> void:
 		var rank := int(sc.get("rank", 1))
 		_result_rows.add_child(UiTheme.standing_row(rank, who, "%d bronze + %d gold" % [int(sc.get("bronze", 0)), int(sc.get("gold", 0))], str(int(sc.get("score", 0))), seat_idx == _my_seat))
 	var lines := PackedStringArray()
-	for div in result.get("companies", []):
+	for div in (_paid_companies if not _paid_companies.is_empty() else result.get("companies", [])):
 		var company := int(div.get("company", 0))
 		var majority = div.get("majority")
 		if majority == null:
@@ -2751,12 +2758,11 @@ func _play_dividends(result: Dictionary) -> void:
 	_leave_button.text = "Leave"
 	_leave_button.theme_type_variation = "GhostButton"
 	_emote_bar.visible = false
-	if view.get("result") is Dictionary:
-		var before: Array = _last_view.get("seats", []).map(func(seat: Dictionary) -> int: return int(seat.get("bronze", 0)))
-		result = result.duplicate()
-		result["companies"] = DividendShow.settled(result, before)
-		# The standings under the show say the same.
-		view["result"]["companies"] = result["companies"]
+	_notice.visible = false
+	var before: Array = _last_view.get("seats", []).map(func(seat: Dictionary) -> int: return int(seat.get("bronze", 0)))
+	_paid_companies = DividendShow.settled(result, before)
+	result = result.duplicate()
+	result["companies"] = _paid_companies
 	_reveal_shares(seats)
 	await get_tree().create_timer(REVEAL_TIME).timeout
 	# Somebody reading the rules sees the show when they are done.

@@ -8,6 +8,8 @@ extends Control
 ##   strike   somebody pays: the ball knocks the pins, coins fly out of them
 ##   gutter   no majority: the ball rolls into the gutter, the pins laugh
 ##   alone    a majority nobody else holds: there are no pins to knock
+##   broke    the others who hold it have no capital left: the pins turn out
+##            empty pockets, and the ball goes by
 ##   finale   the winner on a heap of gold
 ##
 ## Everything on the stage is drawn from the shot and its clock (`_shot`,
@@ -153,11 +155,14 @@ func _plan(result: Dictionary) -> Array[Dictionary]:
 			shot["winner"] = int(majority)
 			for p in div.get("payments", []):
 				var n := int(p.get("coins", 0))
-				if n > 0:
-					shot["pins"].append({"seat": int(p.get("from", 0)), "coins": n})
-					shot["total"] += n
-			var pays: bool = shot["total"] > 0
-			shot["kind"] = "strike" if pays else "alone"
+				shot["pins"].append({"seat": int(p.get("from", 0)), "coins": n})
+				shot["total"] += n
+			if shot["total"] > 0:
+				shot["kind"] = "strike"
+				# Only those who pay are knocked down.
+				shot["pins"] = shot["pins"].filter(func(p: Dictionary) -> bool: return p["coins"] > 0)
+			else:
+				shot["kind"] = "alone" if shot["pins"].is_empty() else "broke"
 		var kind: String = shot["kind"]
 		shot["seconds"] = hit + (
 			(AFTER_STRIKE_AGAIN if told.has(kind) else AFTER_STRIKE) if kind == "strike"
@@ -298,7 +303,7 @@ func _cues(shot: Dictionary) -> Array:
 			return [[0.1, "turn", 0.0]]
 		"strike":
 			return [[hit - ROLL_SECONDS, "roll", 0.0], [hit, "crash", 0.0], [hit + 0.45, "gold", 0.0]]
-		"gutter", "alone":
+		"gutter", "alone", "broke":
 			return [[hit - ROLL_SECONDS, "roll", 0.0], [hit, "place", 0.0]]
 	return [[0.15, "fanfare", 0.0]]
 
@@ -338,6 +343,8 @@ func _word_lines(shot: Dictionary) -> Array:
 			return ["GUTTER BALL"]
 		"alone":
 			return ["NO PINS!"]
+		"broke":
+			return ["NO COINS!"]
 	var winners: Array = shot["winners"]
 	if winners.size() > 1:
 		return ["IT'S A TIE!"]
@@ -385,10 +392,13 @@ func _pose_word() -> void:
 			at.y = lerpf(_card_bottom(), size.y * 0.5, 0.42)
 			begin = 0.3
 			stay = 10.0
-		"gutter", "alone":
+		"gutter", "alone", "broke":
 			stay = 10.0
 	if still:
 		stay = 10.0
+	if stay > 1.0 and float(shot["hit"]) > 0.0:
+		# The pins stay standing: clear of the names under them.
+		at.y = size.y * 0.565
 	var k := clampf((t - begin) / 0.24, 0.0, 1.0)
 	var gone := clampf((t - begin - stay) / 0.16, 0.0, 1.0)
 	_word.visible = k > 0.0 and gone < 1.0
@@ -552,7 +562,9 @@ func _draw_frame(shot: Dictionary, t: float) -> void:
 			elif i != star:
 				_draw_flying(spot, ph, seat, i, pins.size(), since)
 			continue
-		if kind == "gutter" and since >= 0.0:
+		if kind == "broke" and since >= 0.0:
+			_pin(spot, ph, 0.0, seat, Mood.SHRUG, t + i)
+		elif kind == "gutter" and since >= 0.0:
 			_pin(spot - Vector2(0, absf(sin(since * 9.0 + i)) * _px(16)), ph, 0.0, seat, Mood.HAPPY, t + i)
 		else:
 			var tremble := sin(t * 60.0 + i * 2.0) * fear * 1.6 * s
@@ -576,6 +588,8 @@ func _draw_frame(shot: Dictionary, t: float) -> void:
 			_draw_coins(shot, since)
 		"gutter":
 			_draw_plate("No majority, no dividend" if not pins.is_empty() else "Nobody holds it, no dividend", clampf(since / 0.2, 0.0, 1.0))
+		"broke":
+			_draw_plate("They have no capital left to pay", clampf(since / 0.2, 0.0, 1.0))
 		"alone":
 			var up := _back_out(clampf((since - 0.1) / 0.3, 0.0, 1.0))
 			var bh := size.y * 0.24
@@ -588,7 +602,9 @@ func _draw_frame(shot: Dictionary, t: float) -> void:
 func _draw_sign(company: int, t: float) -> void:
 	var drop := 1.0 - _back_out(clampf((t - 0.05) / 0.28, 0.0, 1.0))
 	var h := 52.0 * s
-	var y := lerpf(_card_bottom() + 14.0 * s, _horizon() - _pin_h(1) * 1.12 - 30.0 * s - h, 0.6) - drop * 90.0 * s
+	var y := lerpf(_card_bottom() + 14.0 * s, _horizon() - _pin_h(1) * 1.12 - 30.0 * s - h, 0.6)
+	# Out from behind the scorecard, never above it.
+	y = lerpf(y, _card_bottom() - h, clampf(drop, -1.0, 1.0))
 	var name_text := Companies.name_of(company)
 	var font := UiTheme.display_font()
 	var px := _px(21)
@@ -601,7 +617,7 @@ func _draw_sign(company: int, t: float) -> void:
 	var w := tw + logo + 40.0 * s
 	var box := Rect2((size.x - w) / 2.0, y, w, h)
 	for x in [box.position.x + 24.0 * s, box.end.x - 24.0 * s]:
-		_stage.draw_line(Vector2(x, 0), Vector2(x, y + 4.0 * s), UiTheme.OUTLINE, 3.0 * s)
+		_stage.draw_line(Vector2(x, _card_bottom() - 10.0 * s), Vector2(x, y + 4.0 * s), UiTheme.OUTLINE, 3.0 * s)
 	var board := _box(Companies.color_of(company), 14.0, 2.0, 4.0)
 	_stage.draw_style_box(board, box)
 	var mid := y + h / 2.0 - 1.0 * s
@@ -670,7 +686,7 @@ func _draw_ball(shot: Dictionary, t: float) -> void:
 		var k := (t - start) / ROLL_SECONDS
 		z = lerpf(-0.12, 1.0, k * (0.6 + 0.4 * k)) if k < 1.0 else 1.0
 		turn = PI - 0.35 + (t - start) * 21.0
-		if kind == "gutter":
+		if kind == "gutter" or kind == "broke":
 			x = -1.12 * smoothstep(0.25, 0.7, k)
 			lift = -r * 0.5 * smoothstep(0.55, 0.75, k)
 		if k >= 1.0:
@@ -819,7 +835,7 @@ func _draw_coins(shot: Dictionary, since: float) -> void:
 			last_land = begin + COIN_FLIGHT
 		elif f > 0.0:
 			flying.append(Vector2(k, f))
-	var pop := clampf(1.0 - (since - last_land) / 0.15, 0.0, 1.0) if landed > 0 else 0.0
+	var pop := clampf(1.0 - (since - last_land) / 0.15, 0.0, 1.0) if landed > 0 and not still else 0.0
 	var at := _draw_plate("You collect" if who == _my_seat else "%s collects" % _name(who, 12), clampf((since - 0.08) / 0.2, 0.0, 1.0), landed, pop)
 	if still:
 		return

@@ -41,7 +41,8 @@ func _mixed() -> Dictionary:
 	return {"companies": [
 		{"company": 0, "majority": 1.0, "payments": [{"from": 0.0, "to": 1.0, "coins": 2.0}, {"from": 2.0, "to": 1.0, "coins": 3.0}]},
 		{"company": 1, "majority": null, "payments": []},
-		{"company": 2, "majority": 0.0, "payments": []}],
+		{"company": 2, "majority": 0.0, "payments": []},
+		{"company": 3, "majority": 0.0, "payments": [{"from": 2.0, "to": 0.0, "coins": 0.0}]}],
 		"scores": [{"seat": 0.0, "score": 14.0, "rank": 1.0}, {"seat": 1.0, "score": 14.0, "rank": 1.0}, {"seat": 2.0, "score": 3.0, "rank": 3.0}]}
 
 
@@ -56,9 +57,9 @@ func _open(result: Dictionary, seats := 3) -> DividendShow:
 func _plan_checks() -> void:
 	var show := await _open(_mixed())
 	var kinds := show._shots.map(func(x: Dictionary) -> String: return x["kind"])
-	_check(kinds == ["intro", "strike", "gutter", "alone", "finale"], "the shots follow the result, got %s" % [kinds])
+	_check(kinds == ["intro", "strike", "gutter", "alone", "broke", "finale"], "the shots follow the result, got %s" % [kinds])
 	_check(show._shots[1]["total"] == 5, "a strike counts every coin owed")
-	_check(show._shots[4]["winners"] == [0, 1], "a tie has every first place on the heap")
+	_check(show._shots[5]["winners"] == [0, 1], "a tie has every first place on the heap")
 	# Every shot draws at any moment, in motion and as stills.
 	for still in [false, true]:
 		show.still = still
@@ -96,10 +97,10 @@ func _run_checks() -> void:
 			order.append(show._shots[show._shot]["kind"])
 		show._process(1.0 / 60.0)
 		steps += 1
-	_check(order == ["intro", "strike", "gutter", "alone", "finale"], "the show runs by itself, got %s" % [order])
+	_check(order == ["intro", "strike", "gutter", "alone", "broke", "finale"], "the show runs by itself, got %s" % [order])
 	_check(ends[0] == 1, "the show ends by itself")
 	var heard: Array = show.sfx.history
-	_check(heard == ["turn", "roll", "crash", "gold", "roll", "place", "roll", "place", "fanfare"], "the sounds follow the shots, got %s" % [heard])
+	_check(heard == ["turn", "roll", "crash", "gold", "roll", "place", "roll", "place", "roll", "place", "fanfare"], "the sounds follow the shots, got %s" % [heard])
 	show.sfx.queue_free()
 	show.queue_free()
 	await process_frame
@@ -127,7 +128,7 @@ func _tap_checks() -> void:
 	tap.pressed = true
 	show._gui_input(tap)
 	_check(show._shot == 0, "a tap as a shot begins belongs to the last one")
-	for i in 5:
+	for i in 6:
 		show._t = 0.5
 		show._gui_input(tap)
 	_check(ends[0] == 1, "a tap in every shot ends the show once, got %d" % ends[0])
@@ -176,13 +177,47 @@ func _table_checks() -> void:
 	table._on_view(Fixture.playing(5))
 	await process_frame
 	_check(not table._result_backdrop.visible, "the next game takes the standings down")
+	table._on_error("join failed")
+	_check(table._notice.visible, "errors show again in the next game")
 	last = Fixture.ended(5)
+	# Maya was down to 1 coin and owes more; the server pays what is there.
+	var poor := _short_payer(table, last)
 	table._on_events(2, [{"type": "game_ended", "result": last["result"]}])
 	table._on_view(last)
+	table._on_view(last.duplicate(true))
+	table._on_error("join failed")
+	_check(not table._notice.visible, "no error covers dividend day")
 	while table._show == null:
 		await process_frame
+	_check(table._show._shots.filter(func(x: Dictionary) -> bool: return x.has("company")).reduce(func(sum: int, x: Dictionary) -> int: return sum + x["total"], 0) == poor, "the show pays what was paid, also when the last view comes twice")
 	table._show.end.call_deferred()
 	await create_timer(0.8).timeout
 	_check(table._result_backdrop.visible and is_equal_approx(table._result_backdrop.color.a, 0.72) and center.offset_top == 0.0, "a second dividend day ends the same way")
+	table._on_view(last.duplicate(true))
+	var said := 0
+	for line in table._result_label.text.split("\n"):
+		said += int(line.get_slice(" ", line.get_slice_count(" ") - 1))
+	_check(said == poor, "the standings keep to what was paid, got %d of %d" % [said, poor])
 	table.queue_free()
 	await process_frame
+
+
+## Leaves seat 2 with a single coin before the end, and settles `last` as the
+## server would. Returns the coins paid in all.
+func _short_payer(table, last: Dictionary) -> int:
+	table.view["seats"][2]["bronze"] = 1
+	var owes := 0
+	var first := -1
+	for div in last["result"]["companies"]:
+		for p in div["payments"]:
+			if p["from"] == 2:
+				owes += p["coins"]
+				if first < 0 or p["to"] < first:
+					first = p["to"]
+	_check(owes > 1, "the fixture has seat 2 owe more than it has")
+	for div in last["result"]["companies"]:
+		for p in div["payments"]:
+			if p["from"] == 2:
+				last["result"]["scores"][p["to"]]["gold"] -= p["coins"]
+	last["result"]["scores"][first]["gold"] += 1
+	return last["result"]["scores"].reduce(func(sum: int, sc: Dictionary) -> int: return sum + sc["gold"], 0)

@@ -9,7 +9,8 @@ extends Control
 ##   plates       opponents around the far side of the felt
 ##   felt         tilted table (TableBoard): Supply, the Market, your Portfolio,
 ##                and each opponent's hand and kept shares
-##   hand         your 3-4 cards standing at the near edge of the felt
+##   hand         your 3-4 cards standing at the near edge of the felt; tap
+##                one and choose, or drag it to where it goes (HandDrag)
 ##   bottom bar   you (capital, holdings), emotes, rules, prompt and buttons
 ##
 ## Where the words go: the top bar holds no words (whose turn it is shows on
@@ -134,6 +135,7 @@ var _supply_pile: CardView
 var _supply_tag: Control
 var _hand_layer: Control
 var _hand_cards: Array[CardView] = []
+var _drag: HandDrag
 var _bar: PanelContainer
 var _draw_button: Button
 var _prompt: Label
@@ -314,6 +316,9 @@ func _build_layout() -> void:
 	_hand_layer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_hand_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hand_layer)
+
+	_drag = HandDrag.new(self)
+	add_child(_drag)
 
 	# Urgency glow: a pulsing red rim while your own step runs out.
 	_glow = Panel.new()
@@ -1235,6 +1240,8 @@ func _on_seat_menu(id: int) -> void:
 ## a game it tries until the network is back (Net._try_reconnect).
 ## On the results the standings stay in view: there is no game to rejoin.
 func _on_reconnecting(_attempt: int) -> void:
+	# A play sent into the dropped connection may never have arrived.
+	_drag.give_up()
 	# WHY the match check: a reconnect with no match to rejoin is the
 	# lobby's quiet one (tests open a table on views made up offline).
 	if _is_over() or Net.match_id.is_empty():
@@ -1376,6 +1383,9 @@ func _on_market_card_pressed(card_id: int) -> void:
 func _on_hand_card_pressed(card_id: int) -> void:
 	if not _is_my_turn() or view.get("phase") != "play" or not _card_playable(card_id):
 		return
+	# A card already dropped on the table waits for the server.
+	if _drag.dropped != null:
+		return
 	_selected_card = -1 if _selected_card == card_id else card_id
 	for cv in _hand_cards:
 		cv.selected = cv.card_id == _selected_card
@@ -1384,14 +1394,17 @@ func _on_hand_card_pressed(card_id: int) -> void:
 
 func _on_keep_pressed() -> void:
 	if _selected_card >= 0 and _allowed("play_portfolio", _selected_card):
-		Net.send_action(Protocol.play_portfolio(_selected_card))
-		_set_buttons_enabled(false)
+		_play_card(_selected_card, false)
 
 
 func _on_sell_pressed() -> void:
 	if _selected_card >= 0 and _allowed("play_market", _selected_card):
-		Net.send_action(Protocol.play_market(_selected_card))
-		_set_buttons_enabled(false)
+		_play_card(_selected_card, true)
+
+
+func _play_card(card_id: int, to_market: bool) -> void:
+	Net.send_action(Protocol.play_market(card_id) if to_market else Protocol.play_portfolio(card_id))
+	_set_buttons_enabled(false)
 
 
 func _on_cancel_pressed() -> void:
@@ -1474,6 +1487,9 @@ func _on_play_again() -> void:
 func _set_buttons_enabled(enabled: bool) -> void:
 	for b in [_draw_button, _keep_button, _sell_button, _cancel_button]:
 		b.disabled = not enabled
+	# One move at a time: no card can be picked up once a move is sent.
+	for cv in _hand_cards:
+		cv.draggable = enabled and cv.selectable
 
 
 # ---------------------------------------------------------------------------
@@ -1483,6 +1499,10 @@ func _set_buttons_enabled(enabled: bool) -> void:
 func _on_error(message: String) -> void:
 	_show_notice(message)
 	_set_buttons_enabled(true)
+	# The move was refused: the card you dropped goes back to your hand.
+	if _drag.dropped != null:
+		_drag.give_up()
+		_render()
 
 
 func _on_events(_seq: int, events: Array) -> void:
@@ -1907,28 +1927,45 @@ static func _portfolio_pos(gi: int, count: int, j: int) -> Vector2:
 ## Glides the shares on the Market to their slots for the row as it now
 ## stands (`_market_ids`, in order), as when a share joins or leaves it, so
 ## the render after the flight draws them where they already are.
-func _slide_market() -> void:
+func _slide_market(ids: Array = _market_ids, seconds := FLY_TIME) -> void:
 	for cv in _market_row.get_children():
 		if not cv is CardView:
 			continue
-		var k := _market_ids.find(cv.card_id)
+		var k := ids.find(cv.card_id)
 		if k < 0:
 			continue
-		var p := _market_pos(k, _market_ids.size())
-		var kk := _felt_scale(p, MARKET_CARD)
-		var tw := cv.create_tween().set_parallel().set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
-		tw.tween_property(cv, "position", _board.project(p) - cv.pivot_offset, FLY_TIME)
-		tw.tween_property(cv, "scale", Vector2(kk, kk), FLY_TIME)
+		var p := _market_pos(k, ids.size())
+		_glide(cv, _board.project(p) - cv.pivot_offset, _felt_scale(p, MARKET_CARD), seconds)
+
+
+## Moves a thing lying on the felt to `pos` at scale `k`, in place of any
+## move it is still making.
+func _glide(node: Control, pos: Vector2, k: float, seconds: float) -> void:
+	var before = node.get_meta("glide") if node.has_meta("glide") else null
+	if before is Tween:
+		before.kill()
+	if seconds <= 0.0:
+		node.position = pos
+		node.scale = Vector2(k, k)
+		return
+	var tw := node.create_tween().set_parallel().set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(node, "position", pos, seconds)
+	tw.tween_property(node, "scale", Vector2(k, k), seconds)
+	node.set_meta("glide", tw)
 
 
 ## Glides the shares (and token chips) already in your Portfolio to where
 ## the current view puts them, as when a new stack makes room in the row,
 ## so the render after the flight draws them where they already are.
-func _slide_portfolio() -> void:
+func _slide_portfolio(seconds := FLY_TIME) -> void:
 	var seats: Array = view.get("seats", [])
 	if _my_seat < 0 or _my_seat >= seats.size():
 		return
-	var groups := _portfolio_groups(seats[_my_seat])
+	_slide_stacks(_portfolio_groups(seats[_my_seat]), seconds)
+
+
+## Glides your Portfolio to where `groups` (see _portfolio_groups) puts it.
+func _slide_stacks(groups: Array, seconds: float) -> void:
 	for child in _portfolio_layer.get_children():
 		var p := Vector2.INF
 		if child is CardView:
@@ -1943,13 +1980,10 @@ func _slide_portfolio() -> void:
 		if p == Vector2.INF:
 			continue
 		var to_pos: Vector2 = _board.project(p)
-		var tw := child.create_tween().set_parallel().set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 		if child is CardView:
-			var k := _felt_scale(p, PORTFOLIO_CARD)
-			tw.tween_property(child, "position", to_pos - child.pivot_offset, FLY_TIME)
-			tw.tween_property(child, "scale", Vector2(k, k), FLY_TIME)
+			_glide(child, to_pos - child.pivot_offset, _felt_scale(p, PORTFOLIO_CARD), seconds)
 		else:
-			tw.tween_property(child, "position", to_pos, FLY_TIME)
+			_glide(child, to_pos, 1.0, seconds)
 
 
 ## Where share `card_id` sits in your Portfolio in the current view
@@ -2057,10 +2091,27 @@ func _render_portfolio(seats: Array) -> void:
 
 
 func _render_hand(seats: Array, phase: String) -> void:
+	# WHY: a view can arrive while you carry a card (a player drops out, the
+	# screen turns); the card stays under your finger as long as you may
+	# still play it.
+	var carried := _drag.card
+	if carried != null and not (_is_my_turn() and phase == "play" and _card_playable(carried.card_id)):
+		carried = null
+	# A dropped card waits on the table for the server's answer, whatever
+	# else is drawn meanwhile; if it was not played it goes back to the hand.
+	var waiting := _drag.dropped if _drag.is_waiting() else null
+	var refused := -1
+	var refused_at := Transform2D()
+	if _drag.dropped != null and waiting == null:
+		refused = _drag.dropped.card_id
+		refused_at = Transform2D(_drag.dropped.rotation, _drag.dropped.scale, 0.0, _drag.dropped.position)
 	for cv in _hand_cards:
+		if cv == carried or cv == waiting:
+			continue
 		_hand_layer.remove_child(cv)
 		cv.queue_free()
 	_hand_cards.clear()
+	_drag.reset(carried, waiting)
 	if _my_seat < 0 or _my_seat >= seats.size():
 		return
 	var me: Dictionary = seats[_my_seat]
@@ -2070,6 +2121,11 @@ func _render_hand(seats: Array, phase: String) -> void:
 		return
 	for i in count:
 		var card: Dictionary = hand[i]
+		var kept := carried if carried != null else waiting
+		if kept != null and int(card.get("id", -1)) == kept.card_id:
+			_hand_layer.move_child(kept, i)
+			_hand_cards.append(kept)
+			continue
 		var cv := CardView.new()
 		cv.setup(int(card.get("id", -1)), int(card.get("company", 0)))
 		cv.scale = Vector2(_hand_scale, _hand_scale)
@@ -2082,8 +2138,14 @@ func _render_hand(seats: Array, phase: String) -> void:
 		cv.card_pressed.connect(_on_hand_card_pressed)
 		cv.card_held.connect(_on_card_held)
 		cv.card_released.connect(_on_card_released)
+		_drag.watch(cv)
 		_hand_layer.add_child(cv)
 		_hand_cards.append(cv)
+		if cv.card_id == refused:
+			cv.rotation = refused_at.get_rotation()
+			cv.scale = refused_at.get_scale()
+			cv.position = refused_at.origin
+			_drag.send_back(cv, i, count)
 
 
 ## Resting place of hand card i of count: "pos" is its top-left in the hand
@@ -2157,6 +2219,9 @@ func _update_prompt() -> void:
 	_cancel_button.visible = choosing
 	_set_buttons_enabled(true)
 	_board.glow = {}
+	if _drag.card != null or _drag.dropped != null:
+		_drag.refresh()
+		return
 	if phase == "ended":
 		_prompt.text = "The supply is empty. Dividends are paid."
 		return
@@ -2193,7 +2258,8 @@ func _update_prompt() -> void:
 		return
 	# Play step.
 	if _selected_card < 0:
-		_prompt.text = _hinted("Tap a share in your hand to play it.")
+		var coached := String(_restriction.get("hint", ""))
+		_prompt.text = coached if coached != "" else "Drag a share to your Portfolio or the Market, or tap it."
 		return
 	var company := -1
 	for cv in _hand_cards:
@@ -2440,6 +2506,9 @@ func _play_events_then_render() -> void:
 				var from_k := _hand_scale if mine else small_k
 				var to := _seat_anchor(seat)
 				var to_k := small_k
+				# A card you dropped already lies where it goes: it only settles.
+				var settled: bool = mine and _drag.settled(int(card.get("id", -1)), to_market)
+				var slide_time := HandDrag.SETTLE_TIME if settled else FLY_TIME
 				if to_market:
 					# WHY its own slot in the view: the card lands where the
 					# render draws it, and the shares already there make room.
@@ -2448,14 +2517,14 @@ func _play_events_then_render() -> void:
 					var p := _market_pos(_market_ids.size() - 1, _market_ids.size())
 					to = _board.get_global_transform() * _board.project(p)
 					to_k = _felt_scale(p, MARKET_CARD)
-					_slide_market()
+					_slide_market(_market_ids, slide_time)
 				elif mine:
 					# WHY its own spot, not the zone's centre: the card then
 					# lands where the next render draws it, with no jump.
 					var p := _portfolio_spot(int(card.get("id", -1)))
 					to = _board.get_global_transform() * _board.project(p)
 					to_k = _felt_scale(p, PORTFOLIO_CARD)
-					_slide_portfolio()
+					_slide_portfolio(slide_time)
 				elif _portfolio_spots.has(seat):
 					var p: Vector2 = _portfolio_spots[seat]
 					to = _board.get_global_transform() * _board.project(p)
@@ -2465,14 +2534,16 @@ func _play_events_then_render() -> void:
 					await _fly_card(from, to, company, true, from_k, to_k)
 				else:
 					_end_play_choice("You %s %s%s." % ["sell" if to_market else "keep", Companies.name_of(company), " to the Market" if to_market else ""])
-					var played := _take_from_hand(int(card.get("id", -1)))
+					var played := _take_from_hand(int(card.get("id", -1)), settled)
 					if played != null:
-						await _fly_view(played, to, to_k)
+						await _fly_view(played, to, to_k, slide_time, 0.0 if settled else 40.0 * _s)
 					else:
 						await _fly_card(from, to, company, true, from_k, to_k)
-				sfx.play("place")
-				if mine:
-					Sfx.buzz(25)
+				# A dropped card was heard and felt as it left the finger.
+				if not settled:
+					sfx.play("place")
+					if mine:
+						Sfx.buzz(25)
 			"token_moved":
 				var moved := int(e.get("company", 0))
 				if moved >= 0 and moved < _shown_tokens.size():
@@ -2589,19 +2660,18 @@ func _fly_card(from: Vector2, to: Vector2, company: int, face_up: bool, from_k: 
 
 ## Hops `card` (already in the effects layer, pivot at its centre) to
 ## centre `to` on screen, scaling to `to_k` and levelling out, then frees it.
-func _fly_view(card: CardView, to: Vector2, to_k: float) -> void:
+func _fly_view(card: CardView, to: Vector2, to_k: float, seconds := FLY_TIME, hop := 40.0 * _s) -> void:
 	# WHY position, not global_position: on a scaled or tilted Control the
 	# global_position getter is the transformed corner, not what the setter
 	# takes, so mixing them makes the card jump. With the pivot at the
 	# centre, position + pivot is the centre whatever the scale and tilt.
 	var a := card.position
 	var b := _fx_point(to) - card.pivot_offset
-	var hop := 40.0 * _s
 	var tw := create_tween().set_parallel().set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 	tw.tween_method(func(t: float) -> void:
-		card.position = a.lerp(b, t) + Vector2(0, -sin(t * PI) * hop), 0.0, 1.0, FLY_TIME)
-	tw.tween_property(card, "scale", Vector2(to_k, to_k), FLY_TIME)
-	tw.tween_property(card, "rotation", 0.0, FLY_TIME)
+		card.position = a.lerp(b, t) + Vector2(0, -sin(t * PI) * hop), 0.0, 1.0, seconds)
+	tw.tween_property(card, "scale", Vector2(to_k, to_k), seconds)
+	tw.tween_property(card, "rotation", 0.0, seconds)
 	await tw.finished
 	card.queue_free()
 
@@ -2609,8 +2679,9 @@ func _fly_view(card: CardView, to: Vector2, to_k: float) -> void:
 ## Lifts the card you just played out of your hand so it can fly to the
 ## table as itself, and closes the hand up behind it. Returns the card,
 ## now in the effects layer with its pivot at its centre (null if it is
-## not in the hand on screen).
-func _take_from_hand(card_id: int) -> CardView:
+## not in the hand on screen). `settled`: you dropped it, and it already
+## lies where it was played.
+func _take_from_hand(card_id: int, settled := false) -> CardView:
 	var played: CardView = null
 	for cv in _hand_cards:
 		if cv.card_id == card_id:
@@ -2618,6 +2689,8 @@ func _take_from_hand(card_id: int) -> CardView:
 	if played == null:
 		return null
 	_hand_cards.erase(played)
+	# The turn can run out while you carry a card, this one or another.
+	_drag.stop(settled)
 	played.leave_hand()
 	# WHY: re-pivot about the centre without moving it on screen, so the
 	# flight can level it out and shrink it into place like a ghost card.
@@ -2628,7 +2701,7 @@ func _take_from_hand(card_id: int) -> CardView:
 	var count := _hand_cards.size()
 	for i in count:
 		var slot := _hand_slot(i, count)
-		_hand_cards[i].slide_to(slot["pos"], slot["rot"], CLOSE_UP_TIME)
+		_hand_cards[i].slide_to(slot["pos"], slot["rot"], _hand_scale, CLOSE_UP_TIME)
 	return played
 
 

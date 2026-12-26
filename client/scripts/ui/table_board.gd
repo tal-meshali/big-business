@@ -54,6 +54,12 @@ var glow := {}:
 	set(value):
 		glow = value
 		queue_redraw()
+## The zone a carried card would be played to if let go now ("" for none):
+## it fills with gold, and the other lit zone steps back.
+var hot := "":
+	set(value):
+		hot = value
+		queue_redraw()
 ## Opponents' hands: [{"at": Vector2 (dp), "angle": degrees, "count": int}].
 var hands: Array = []:
 	set(value):
@@ -173,9 +179,9 @@ func _draw() -> void:
 	var market := _legend_rect("THE MARKET", ZONE_MARKET)
 	var portfolio := _legend_rect("YOUR PORTFOLIO", ZONE_PORTFOLIO, market_wraps)
 	# The Market's bottom line runs behind the Portfolio's name: it skips it.
-	_draw_zone(ZONE_MARKET, glow.has("market"), Rect2() if market_wraps else portfolio)
+	_draw_zone(ZONE_MARKET, glow.has("market"), Rect2() if market_wraps else portfolio, hot == "market")
 	_draw_zone(ZONE_SUPPLY, glow.has("supply"))
-	_draw_zone(ZONE_PORTFOLIO, glow.has("portfolio"))
+	_draw_zone(ZONE_PORTFOLIO, glow.has("portfolio"), Rect2(), hot == "portfolio")
 	_draw_legend("THE MARKET", market, glow.has("market"))
 	if not market_wraps:
 		_draw_legend("YOUR PORTFOLIO", portfolio, glow.has("portfolio"))
@@ -198,10 +204,18 @@ func _draw_felt(ring: PackedVector2Array) -> void:
 
 
 ## `gap` is a screen rect the dashed line leaves free (the zone's legend).
-func _draw_zone(zone: Rect2, on: bool, gap := Rect2()) -> void:
+func _draw_zone(zone: Rect2, on: bool, gap := Rect2(), is_hot := false) -> void:
 	var pts := PackedVector2Array()
 	for p in _stadium(zone, 14):
 		pts.append(project(p - PLANE / 2.0))
+	if is_hot:
+		draw_colored_polygon(pts, Color(UiTheme.GOLD, 0.5))
+		draw_polyline(_closed(pts), UiTheme.OUTLINE, 6.0 * s, true)
+		draw_polyline(_closed(pts), UiTheme.GOLD, 3.0 * s, true)
+		return
+	if on and hot != "":
+		draw_polyline(_closed(pts), UiTheme.OUTLINE, 2.0 * s, true)
+		return
 	if on:
 		var pulse := 0.3 + 0.25 * (0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * PI * 2.0))
 		draw_colored_polygon(pts, Color(Companies.CARD_FACE, pulse))

@@ -136,7 +136,7 @@ export const rpcGrantUnlock: nkruntime.RpcFunction = (ctx, logger, nk, payload) 
   }
   refuse(isUserId(userId) ? '' : 'invalid user');
   const revoke = req['revoke'] === true;
-  const owned = setGranted(nk, userId as string, id, revoke);
+  const owned = setGranted(nk, userId as string, id, revoke, logger);
   logger.info('grant_unlock %s %s %s', revoke ? 'revoked' : 'granted', id, userId as string);
   const seen = nk.sqlQuery('SELECT username, create_time, update_time FROM users WHERE id = $1::uuid', [userId as string])[0];
   return JSON.stringify({

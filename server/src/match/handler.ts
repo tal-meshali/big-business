@@ -15,7 +15,7 @@ import { handleForfeits } from './forfeit';
 import { botThinkMs, GET_READY_MS, label, lobbyJoinError, lobbyMessage, nowMs, readLobbyMessages, send, type MatchState } from './state';
 import { chooseRoomDeck, sendDeck } from './room_deck';
 import { pushTurnIfAway } from './turn_push';
-import { sendEarnings, sendViews } from './views';
+import { noteSwag, sendEarnings, sendViews } from './views';
 import { answerSignal, mayWatch, recordPlaying } from './watch';
 
 const TICK_RATE = 4; // ticks per second
@@ -137,12 +137,13 @@ export const matchJoinAttempt: nkruntime.MatchJoinAttemptFunction<MatchState> = 
 };
 
 export const matchJoin: nkruntime.MatchJoinFunction<MatchState> = (ctx, logger, nk, dispatcher, tick, state, presences) => {
-  void ctx; void nk; void tick;
+  void ctx; void tick;
   for (const p of presences) {
     // A second session of the same user (another device, or a reconnect the
     // server has not noticed yet) takes over: views go to the newest socket.
     state.presences[p.userId] = p;
     delete state.pendingJoins[p.userId];
+    noteSwag(state, nk, p.userId);
     if (state.game) {
       const seat = state.seatByUser[p.userId];
       if (seat !== undefined) {

@@ -158,7 +158,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install graphifyy
+      # Pinned: graphifyy 0.9.134 counts test-file edges differently and
+      # fails four untouched files at the 60-edge limit; bump on purpose.
+      - run: pip install graphifyy==0.9.127
       - run: python3 tools/graph_check.py
 
   prod-stack:

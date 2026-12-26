@@ -204,15 +204,25 @@ func _draw() -> void:
 	var c := _avatar_local()
 	var r := (13.0 if strip else 15.0) * s
 	var fill: Color = avatar_color if connected else avatar_color.lerp(Color.GRAY, 0.6)
-	# Ink edge, white ring, then the avatar's own colour, as in the lobby.
-	draw_circle(c, r, UiTheme.OUTLINE, true, -1.0, true)
-	draw_circle(c, r - 1.3 * s, Color.WHITE if connected else UiTheme.LILAC, true, -1.0, true)
-	draw_circle(c, r - 2.6 * s, fill, true, -1.0, true)
+	# Ink edge, the ring (white, or the player's swag), then the avatar's
+	# own colour, as in the lobby.
+	var tier := Swag.normalize(String(data.get("swag", "")))
+	var inner := Swag.draw_disc(self, c, r, s, fill, tier, Color.WHITE if connected else UiTheme.LILAC, not connected)
 	var name_text := "You" if is_me else String(data.get("name", "?"))
 	var initial := name_text.substr(0, 1).to_upper()
-	var ipx := int((12.0 if strip else 14.0) * s)
+	# The initial keeps its size against the plain disc and shrinks with a
+	# swag ring's smaller fill, so it never touches the ring.
+	var ipx := int((12.0 if strip else 14.0) * s * minf(1.0, inner / (r - 2.6 * s)))
 	var iw := display.get_string_size(initial, HORIZONTAL_ALIGNMENT_LEFT, -1, ipx).x
 	draw_string(display, c + Vector2(-iw / 2.0, ipx * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, ipx, UiTheme.OUTLINE)
+	# WHY before the timer arc: swag never covers the timer (engagement
+	# plan section 10); the arc runs over the medal's edge. Plates pull the
+	# medal in so the arc leaves the crown whole; the strip's smaller avatar
+	# keeps it out, where it would otherwise hide the initial.
+	if strip:
+		Swag.draw_medal(self, c, r, s, tier, not connected)
+	else:
+		Swag.draw_medal(self, c, r, s, tier, not connected, Swag.SEAT_REACH, Swag.SEAT_SCALE)
 
 	# Timer arc around the avatar.
 	if is_active and deadline_ms > 0 and step_ms > 0:

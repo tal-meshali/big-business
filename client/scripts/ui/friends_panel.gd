@@ -12,8 +12,6 @@ signal gifts_collected
 ## Joined a friend's game as a watcher; the table opens with the first view.
 signal watch_started
 
-const ONLINE := UiTheme.GREEN_INK
-const OFFLINE := UiTheme.INK_SOFT
 ## Minimum touch target on a phone.
 const TOUCH := 48
 ## Nakama friend states.
@@ -160,7 +158,7 @@ func set_extras(gifts: Dictionary, playing: Array) -> void:
 	_render_friends()
 
 
-## Renders friend rows ({userId, name, online, state}); used by refresh()
+## Renders friend rows ({userId, name, online, state, swag}); used by refresh()
 ## and by the smoke test.
 func set_friends(rows: Array) -> void:
 	_friends = rows
@@ -182,7 +180,7 @@ func _render_friends() -> void:
 		_list.add_child(well)
 
 
-## Row layout: dot, name, state button (Invite / Accept / Pending), then
+## Row layout: avatar (presence dot and swag), name, state button (Invite / Accept / Pending), then
 ## for a friend Watch, Gift and "•••" (a menu with Remove friend), and for
 ## a request Remove.
 ## Each row sits in a well. Gold is kept for what waits on you: Accept
@@ -194,15 +192,16 @@ func _friend_row(f: Dictionary) -> HBoxContainer:
 	var user_id := String(f.get("userId", ""))
 	var state := int(f.get("state", STATE_FRIENDS))
 
-	var dot := Label.new()
-	# Full or hollow, so it does not hang on the colour alone.
-	dot.text = "●" if bool(f.get("online", false)) else "○"
-	dot.add_theme_font_size_override("font_size", UiTheme.dp(13))
-	dot.add_theme_color_override("font_color", ONLINE if bool(f.get("online", false)) else OFFLINE)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(dot)
+	# The avatar carries the presence dot and the friend's swag.
+	var who := String(f.get("name", "?"))
+	var avatar := SwagAvatar.new()
+	avatar.initial = who.strip_edges().substr(0, 1).to_upper() if not who.strip_edges().is_empty() else "?"
+	avatar.fill = SwagAvatar.color_for(user_id)
+	avatar.tier = String(f.get("swag", ""))
+	avatar.online = bool(f.get("online", false))
+	row.add_child(avatar)
 
-	var name_label := UiTheme.label(String(f.get("name", "?")), UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
+	var name_label := UiTheme.label(who, UiTheme.dp(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER

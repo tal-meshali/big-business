@@ -2534,7 +2534,7 @@ func _play_events_then_render() -> void:
 					await _fly_card(from, to, company, true, from_k, to_k)
 				else:
 					_end_play_choice("You %s %s%s." % ["sell" if to_market else "keep", Companies.name_of(company), " to the Market" if to_market else ""])
-					var played := _take_from_hand(int(card.get("id", -1)))
+					var played := _take_from_hand(int(card.get("id", -1)), settled)
 					if played != null:
 						await _fly_view(played, to, to_k, slide_time, 0.0 if settled else 40.0 * _s)
 					else:
@@ -2679,8 +2679,9 @@ func _fly_view(card: CardView, to: Vector2, to_k: float, seconds := FLY_TIME, ho
 ## Lifts the card you just played out of your hand so it can fly to the
 ## table as itself, and closes the hand up behind it. Returns the card,
 ## now in the effects layer with its pivot at its centre (null if it is
-## not in the hand on screen).
-func _take_from_hand(card_id: int) -> CardView:
+## not in the hand on screen). `settled`: you dropped it, and it already
+## lies where it was played.
+func _take_from_hand(card_id: int, settled := false) -> CardView:
 	var played: CardView = null
 	for cv in _hand_cards:
 		if cv.card_id == card_id:
@@ -2689,7 +2690,7 @@ func _take_from_hand(card_id: int) -> CardView:
 		return null
 	_hand_cards.erase(played)
 	# The turn can run out while you carry a card, this one or another.
-	_drag.stop(played)
+	_drag.stop(settled)
 	played.leave_hand()
 	# WHY: re-pivot about the centre without moving it on screen, so the
 	# flight can level it out and shrink it into place like a ghost card.

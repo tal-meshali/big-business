@@ -15,8 +15,8 @@ signal card_pressed(card_id: int)
 signal card_held(card: CardView)
 signal card_released(card: CardView)
 ## The finger that came down at `from` picks this card up, moves it, and lets
-## go, at `at` on screen (canvas coordinates). `dropped` is false when the drag was cut off (a
-## call, another app) rather than let go.
+## go, at `at` on screen (canvas coordinates). `dropped` is false when the
+## drag was cut off (a call, another app) rather than let go.
 signal drag_started(card: CardView, from: Vector2, at: Vector2)
 signal drag_moved(card: CardView, at: Vector2)
 signal drag_ended(card: CardView, at: Vector2, dropped: bool)
@@ -96,7 +96,9 @@ var _leaving: bool = false
 ## Moves the card to a new resting place in the hand (see slide_to).
 var _slide_tween: Tween
 var _press_down: bool = false
-var _press_pos := Vector2.ZERO
+## Where the finger came down, in canvas coordinates. WHY not on the card:
+## a card can glide home under a still finger, which must not count as a drag.
+var _press_at := Vector2.ZERO
 ## Bumped on every press and release so a stale hold timer does nothing.
 var _press_serial: int = 0
 var _swallow_press: bool = false
@@ -142,7 +144,7 @@ func _gui_input(event: InputEvent) -> void:
 		_press_serial += 1
 		if event.pressed:
 			_press_down = true
-			_press_pos = event.position
+			_press_at = get_global_transform() * event.position
 			_swallow_press = false
 			var serial := _press_serial
 			get_tree().create_timer(HOLD_SECONDS).timeout.connect(func() -> void:
@@ -156,12 +158,13 @@ func _gui_input(event: InputEvent) -> void:
 			if dragging:
 				_end_drag(get_global_transform() * event.position, not event.canceled)
 	elif event is InputEventMouseMotion and _press_down:
+		var at: Vector2 = get_global_transform() * event.position
 		if dragging:
-			drag_moved.emit(self, get_global_transform() * event.position)
-		elif event.position.distance_to(_press_pos) > HOLD_SLOP:
+			drag_moved.emit(self, at)
+		elif at.distance_to(_press_at) > HOLD_SLOP * get_global_transform().get_scale().x:
 			_press_serial += 1
 			if draggable:
-				_begin_drag(get_global_transform() * event.position)
+				_begin_drag(at)
 
 
 func _notification(what: int) -> void:
@@ -181,7 +184,7 @@ func _begin_drag(at: Vector2) -> void:
 	# The lift that ends a drag must not also tap the card.
 	_swallow_press = true
 	dragging = true
-	drag_started.emit(self, get_global_transform() * _press_pos, at)
+	drag_started.emit(self, _press_at, at)
 
 
 func _end_drag(at: Vector2, dropped: bool) -> void:

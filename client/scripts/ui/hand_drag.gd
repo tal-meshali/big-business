@@ -96,7 +96,7 @@ func give_up() -> void:
 ## the card under the finger (`carried`) or the one `waiting` for the
 ## server; both may be null.
 func reset(carried: CardView, waiting: CardView = null) -> void:
-	_reopen = zone if carried != null else (_dropped_zone if waiting != null else "")
+	_reopen = zone if carried != null else ""
 	card = carried
 	dropped = waiting
 	zone = ""
@@ -105,18 +105,20 @@ func reset(carried: CardView, waiting: CardView = null) -> void:
 	_drop_landing()
 
 
-## `played` is about to leave the hand by itself: the server played it.
-func stop(played: CardView) -> void:
-	var was := card
-	# The copy of a card that settled stays until the next render draws it.
-	var copy := _landing if dropped == played else null
-	if copy != null:
+## The server played a share from your hand. `in_place`: the one you
+## dropped, where you dropped it, so its copy on the felt stays until the
+## next render draws the share itself.
+func stop(in_place: bool) -> void:
+	var copy := _landing if in_place else null
+	if in_place:
 		_landing = null
+	for cv: CardView in [card, dropped]:
+		if cv != null and not in_place:
+			cv.dragging = false
+			cv.visible = true
+			cv.z_index = 0
 	reset(null)
 	_landing = copy
-	if was != null:
-		was.dragging = false
-		was.z_index = 0
 
 
 ## Puts the prompt and the zones back after a render under a carried or a
@@ -125,7 +127,8 @@ func refresh() -> void:
 	if dropped != null:
 		_table._set_buttons_enabled(false)
 		_make_room(_dropped_zone, dropped, 0.0)
-		_settle(0.0)
+		# Still on its way to its spot: it carries on from where it is.
+		_settle(_time(SETTLE_TIME) if dropped.visible else 0.0)
 		_say_sent()
 		return
 	for cv: CardView in _table._hand_cards:
@@ -215,7 +218,6 @@ func _close_zones(cv: CardView) -> void:
 		_make_room(open, null, _time(MAKE_ROOM_TIME))
 	for other: CardView in _table._hand_cards:
 		other.highlight = other.selectable
-	cv.dragging = false
 	_table._update_prompt()
 
 
@@ -404,7 +406,15 @@ func _show_landing(cv: CardView, z: String) -> CardView:
 	_landing.selectable = false
 	_landing.highlight = true
 	_landing.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_table._board.add_child(_landing)
+	if z == MARKET:
+		_table._board.add_child(_landing)
+	else:
+		# Under your regulator token for that company, as the share will be.
+		var layer: Control = _table._portfolio_layer
+		layer.add_child(_landing)
+		for child in layer.get_children():
+			if child.has_meta("company") and int(child.get_meta("company")) == cv.company:
+				layer.move_child(_landing, child.get_index())
 	var spot := _landing_spot(cv, z)
 	_table._place_on_felt(_landing, spot["at"], spot["card"])
 	return _landing
@@ -422,6 +432,7 @@ func _say() -> void:
 		return
 	var who := Companies.name_of(card.company)
 	var zones := _allowed_zones()
+	var took = _table.view.get("tookCompany")
 	var hint := String(_table._restriction.get("hint", ""))
 	var text := ""
 	if zone == PORTFOLIO:
@@ -430,7 +441,7 @@ func _say() -> void:
 		text = "Let go to sell %s to the Market." % who
 	elif hint != "":
 		text = hint
-	elif refusing == MARKET and int(_table.view.get("tookCompany") if _table.view.get("tookCompany") != null else -1) == card.company:
+	elif refusing == MARKET and took != null and int(took) == card.company:
 		text = "You took %s from the Market, so you can't sell it back this turn." % who
 	elif zones.has(MARKET) and zones.has(PORTFOLIO):
 		text = "Drop %s on your Portfolio to keep it, or on the Market to sell it." % who

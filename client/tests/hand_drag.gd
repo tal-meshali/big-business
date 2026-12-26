@@ -262,6 +262,53 @@ func _run() -> void:
 		await process_frame
 	_check("time up in mid-drag plays nothing more", table.plays.is_empty() and table._drag.card == null and table._hand_cards.size() == 3 and table._board.hot == "")
 
+	# Time runs out just after a drop: the server plays another card, or this
+	# one to the other zone. The dropped card stays in sight throughout.
+	for other in [true, false]:
+		await _open(_view())
+		await _carry(2, _over("market"))
+		_mouse(_over("market"), false)
+		await create_timer(0.3).timeout
+		var kept := _view()
+		var id := 4 if other else 2
+		kept["seats"][0]["hand"].remove_at(3 if other else 1)
+		kept["seats"][0]["portfolio"].append({"id": id, "company": 3})
+		kept["legal"] = []
+		kept["active"] = 1
+		kept["phase"] = "take"
+		var late := _card(2)
+		table._on_events(22, [{"type": "played", "seat": 0, "card": {"id": id, "company": 3}, "to": "portfolio"}])
+		table._on_view(kept)
+		var seen := true
+		while table._animating:
+			seen = seen and is_instance_valid(late) and late.is_visible_in_tree() and table._drag._landing == null
+			await process_frame
+		_check("a late drop stays in sight, %s" % ("another card played" if other else "kept instead"), seen)
+
+	# A finger resting on a card that glides home does not drag it.
+	await _open(_view())
+	await _carry(2, _over("market"))
+	_mouse(_over("market"), false, true)
+	await process_frame
+	var still: Vector2 = table._center_of(_card(2))
+	_mouse(still, true)
+	for i in 14:
+		_move(still + Vector2(1.5, 0))
+		await process_frame
+	_mouse(still + Vector2(1.5, 0), false)
+	_check("a still finger on a card gliding home plays nothing", table.plays.is_empty(), table.plays)
+
+	# Your token stays on top of the share you keep.
+	var tok := _view()
+	tok["tokens"][3] = 0
+	tok["seats"][0]["tokens"] = [3]
+	await _open(tok)
+	await _carry(2, _over("portfolio"))
+	var chips: Array = table._portfolio_layer.get_children().filter(func(c) -> bool: return c.has_meta("company"))
+	_check("the landing copy lies under your token", chips.size() == 1 and table._drag._landing.get_index() < chips[0].get_index())
+	_mouse(_over("portfolio"), false, true)
+	await create_timer(0.35).timeout
+
 	# A tap still selects.
 	await _open(_view())
 	_mouse(_grip(2), true)

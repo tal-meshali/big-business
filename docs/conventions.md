@@ -26,7 +26,7 @@ Client: `scripts/game` and `scripts/net` are the bottom layer and never referenc
 ## Setup
 
 ```
-pip install graphifyy            # once per machine
+pip install graphifyy==0.9.125         # once per machine
 git config core.hooksPath .githooks   # once per clone
 python3 tools/graph_check.py     # run by hand any time
 ```

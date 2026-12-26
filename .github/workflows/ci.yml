@@ -169,7 +169,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install graphifyy
+      - run: pip install graphifyy==0.9.125  # a newer one counts edges differently and trips the god-node limit
       - run: python3 tools/graph_check.py
 
   prod-stack:

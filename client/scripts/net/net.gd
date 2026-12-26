@@ -751,6 +751,11 @@ func cached_profile() -> Dictionary:
 	return data
 
 
+## Whether this account has a saved profile (no side effects).
+func has_saved_profile() -> bool:
+	return not _read_profile().is_empty()
+
+
 ## The saved profile, checked and cleaned, with no side effects; {} when
 ## there is none or it is another account's.
 ## WHY its own file, not net.cfg: it belongs to one account, net.cfg to the
@@ -801,7 +806,8 @@ func _save_profile(data: Dictionary, who: String) -> void:
 	f.store_string(JSON.stringify({"user": who, "profile": _clean_profile(data)}))
 	f.close()
 	# WHY write then rename: a write cut short leaves the old file whole.
-	DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(PROFILE_CACHE_PATH))
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(PROFILE_CACHE_PATH)) != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 
 
 ## Changes one part of the saved profile ("progress" or "equipped") after an
@@ -819,8 +825,9 @@ func _patch_profile(key: String, value: Variant, who: String) -> void:
 ## Forgets the saved profile (another account signed in). WHY not on
 ## unlinking Apple or Google: the account stays the same.
 func forget_profile() -> void:
-	if FileAccess.file_exists(PROFILE_CACHE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(PROFILE_CACHE_PATH))
+	for path in [PROFILE_CACHE_PATH, PROFILE_CACHE_PATH + ".tmp"]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 ## Daily bonus: {claimed: bool, xpAwarded: int, progress: {...}}, or {} on failure.

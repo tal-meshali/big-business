@@ -76,6 +76,21 @@ func _run() -> void:
 	main2.queue_free()
 	await process_frame
 
+	# Signed in to another account: the lobby drops the saved one's look.
+	_net._save_profile({"progress": {"level": 7}, "swag": "founder", "equipped": {"table": "table_navy"}}, "user-a")
+	_net.user_id = ""
+	var main3: Control = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main3)
+	if main3._profile_label.text != "Level 7" or not main3._showing_saved:
+		return _fail("the saved profile should show before the sign-in")
+	_net.user_id = "user-b"
+	main3._drop_other_saved()
+	if main3._profile_label.text != "Level 1" or _net.swag != "" or Cosmetics.table != Cosmetics.DEFAULT_TABLE:
+		return _fail("another account's level, swag and table should go, got %s %s %s" % [main3._profile_label.text, _net.swag, Cosmetics.table])
+	main3.queue_free()
+	await process_frame
+	_net.user_id = "user-a"
+
 	_net.forget_profile()
 	if not _net.cached_profile().is_empty() or FileAccess.file_exists(_net.PROFILE_CACHE_PATH):
 		return _fail("forget_profile should delete it")

@@ -1160,11 +1160,7 @@ func _on_connected() -> void:
 	_board_button.disabled = false
 	# The session has just said which name the account holds.
 	_show_name()
-	# A saved profile of another account (it is gone now) stops showing.
-	if _showing_saved and Net.cached_profile().is_empty():
-		_apply_progress({}, false, false)
-		_apply_swag()
-	_showing_saved = false
+	_drop_other_saved()
 	_refresh_profile()
 	# WHY the wait: a new player is asked for a name before they can start
 	# a game, and the account answer says whether this one is new. An
@@ -1186,6 +1182,25 @@ func _on_connected() -> void:
 ## random one the server made.
 func _connected_text() -> String:
 	return "Connected as %s" % Net.display_name if Net.named else "Connected"
+
+
+## A saved profile of another account than the one that signed in (it is
+## gone now) stops showing.
+func _drop_other_saved() -> void:
+	if _showing_saved and not Net.has_saved_profile():
+		_show_blank_profile(false)
+	_showing_saved = false
+
+
+## Level 1, no streak, no swag and the default table and card back, until
+## this account's own profile answers. `daily_known` greys the gift button.
+func _show_blank_profile(daily_known: bool) -> void:
+	_apply_progress({}, false, daily_known)
+	Net.swag = ""
+	_apply_swag()
+	# Not Cosmetics.reset(): that would also drop a room's table.
+	Cosmetics.apply_equipped({"cardBack": Cosmetics.DEFAULT_CARD_BACK, "table": Cosmetics.DEFAULT_TABLE})
+	_on_cosmetic_changed("table", Cosmetics.table)
 
 
 func _refresh_profile() -> void:
@@ -1440,8 +1455,7 @@ func _on_account_switched(provider_name: String) -> void:
 	_shop_panel.founder_panel.drafts.clear()
 	_status.text = "Signed in to your existing %s account." % provider_name.capitalize()
 	# The other account's level and swag go until this one's answer.
-	_apply_progress({}, false, false)
-	_apply_swag()
+	_show_blank_profile(true)
 	_refresh_profile()
 
 

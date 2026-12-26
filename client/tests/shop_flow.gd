@@ -151,6 +151,8 @@ func _run() -> void:
 	_shop._on_action("back_gilded")
 	_check(String(_shop._status.text).begins_with("60 more coins"), "too few coins: '%s'" % _shop._status.text)
 	_check(_shop._confirming == "", "nothing to confirm with too few coins")
+	_check(_shop._pages.current == 0, "and the coin stacks are shown")
+	_shop._pages.go(2, false)
 	_shop._on_action("back_blueprint")
 	_check(_shop._row_by_id("back_blueprint")["button"].text == "Buy?", "the first tap asks")
 	_check(_shop._status.text.begins_with("Buy Blueprint for 300 coins?"), "and names what and how much: '%s'" % _shop._status.text)
@@ -163,14 +165,111 @@ func _run() -> void:
 	_net.set_coins(340)
 	_check(not _shop._debt.visible, "and only then")
 
+	await _pages_checks()
+
 	# Founder owned: its two rooms open, its price is gone.
 	_shop.apply_owned(["founder", "designer", "back_gilded", "back_blueprint", "table_walnut"])
 	_check(not _shop._founder_buy.visible and _shop._founder_button.visible and _shop._designer_button.visible, "an owner sees their companies and card art")
 	_check(_shop._row_by_id("back_gilded")["button"].text == "Use", "Founder brings every card back")
+	_check(not _shop._restore_button.visible, "with everything here there is nothing to restore")
+	RemoteConfig.apply({"companiesEnabled": false})
+	_shop._pages.go(2, false)
+	_shop.apply_catalog(ScreenshotShop.catalog([], 340))
+	_check(_shop._tabs.tab_count() == 2 and _shop._pages.page_count() == 2 and _shop._pages.current == 1, "without Founder its page leaves, and the Looks stay in view")
+	RemoteConfig.reset()
+	_shop.apply_catalog(ScreenshotShop.catalog([], 340))
+	_check(_shop._tabs.tab_count() == 3 and _shop._pages.current == 2, "and it comes back in its place")
 
 	Purchases.plugin_override = null
 	print("SHOP FLOW OK" if _failures == 0 else "SHOP FLOW FAILED (%d)" % _failures)
 	quit(0 if _failures == 0 else 1)
+
+
+## Three pages, none taller than a phone gives it, turned by a finger.
+func _pages_checks() -> void:
+	var catalog := ScreenshotShop.catalog([], -260)
+	catalog["unlocks"].append({"id": "plus", "productId": "bb_plus_monthly"})
+	var pages: SwipePages
+	# A tablet, a short phone and a tall one with a notch and a home bar.
+	for screen in [Vector2i(960, 0), Vector2i(1280, 40), Vector2i(1560, 172)]:
+		var tall: int = screen.x
+		root.size = Vector2i(720, tall)
+		UiTheme.layout_scale(root.size)
+		RemoteConfig.apply({"plusEnabled": true})
+		# A sheet is measured in the points of the screen it was made for.
+		var shop = load("res://scripts/ui/shop_panel.gd").new()
+		root.add_child(shop)
+		shop.size = Vector2(720 - UiTheme.dp(24), tall - screen.y - UiTheme.dp(24))
+		pages = shop._pages
+		_net.set_coins(-260)
+		shop.apply_catalog(catalog)
+		shop._status.text = "Two lines of words, as long as the shop ever says them, to take the most room away from the pages."
+		for i in pages.page_count():
+			pages.go(i, false)
+			await process_frame
+			await process_frame
+			var page: Control = pages.get_child(i)
+			_check(page.get_combined_minimum_size().y <= pages.size.y + 0.5, "page %d fits a %d px screen: %s of %s" % [i, tall, page.get_combined_minimum_size().y, pages.size.y])
+		shop.queue_free()
+	RemoteConfig.reset()
+	_net.set_coins(340)
+	_shop._status.text = ""
+	_shop.size = Vector2(672, 1512)
+	pages = _shop._pages
+	pages.go(0, false)
+	await process_frame
+
+	# Dragged from a stack: the page turns and nothing is bought.
+	_store.asked.clear()
+	var tile: Control = _shop.packs[1]
+	var from := tile.get_global_rect().get_center()
+	await _drag(from, Vector2(-300, 10), true)
+	_check(pages.current == 1 and _shop._tabs.current == 1, "a swipe turns the page and the tab")
+	_check(_store.asked.is_empty() and not _shop._busy, "a swipe from a stack buys nothing")
+	await _until(func(): return not pages.is_processing())
+	_check(pages.get_child(1).visible and not pages.get_child(0).visible and not pages.get_child(2).visible, "one page shows at rest")
+	await _drag(from, Vector2(-60, 0), false)
+	_check(pages.current == 1, "a short slow drag springs back")
+	await _drag(from, Vector2(-40, 260), true)
+	_check(pages.current == 1, "a pull down turns nothing")
+	await _until(func(): return not pages.is_processing())
+	await _drag(from, Vector2(-300, 0), true)
+	await _until(func(): return not pages.is_processing())
+	await _drag(from, Vector2(-300, 0), true)
+	_check(pages.current == 2, "the last page stays when swiped on")
+	await _until(func(): return not pages.is_processing())
+	_shop._on_action("back_blueprint")
+	pages.go(1)
+	_check(_shop._confirming == "" and _shop._status.text == "", "a turned page takes its question along")
+	_shop._tabs._pick(0)
+	_check(pages.current == 0, "a tab turns the page")
+	await _until(func(): return not pages.is_processing())
+
+
+## A finger from `from` by `by`, let go on the move (`flick`) or after a stop.
+func _drag(from: Vector2, by: Vector2, flick: bool) -> void:
+	_touch(from, true)
+	for i in 6:
+		await process_frame
+		OS.delay_msec(4)
+		var move := InputEventMouseMotion.new()
+		move.position = from + by * (i + 1) / 6.0
+		move.global_position = move.position
+		move.button_mask = MOUSE_BUTTON_MASK_LEFT
+		root.push_input(move)
+	if not flick:
+		OS.delay_msec(100)
+	_touch(from + by, false)
+	await process_frame
+
+
+func _touch(at: Vector2, down: bool) -> void:
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = at
+	press.global_position = at
+	press.pressed = down
+	root.push_input(press)
 
 
 ## What Net does when a sync brought something.

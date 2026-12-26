@@ -82,7 +82,7 @@ RevenueCat's **Test Store** sells pretend products in a debug build, which is en
 - [ ] Close the payment sheet: "Nothing was bought", and nothing changes.
 - [ ] Turn on airplane mode right after paying: the coins arrive once the phone is back online.
 - [ ] Android: pay with a card that asks for approval in the bank's app, go there and come back: the payment finishes.
-- [ ] Buy Founder, delete the app, install it again, tap Restore purchases: Founder is back.
+- [ ] Buy Founder, delete the app, install it again, tap Restore purchases on the shop's Founder page: Founder is back.
 - [ ] Refund a stack (RevenueCat > the customer > the purchase > Refund, or Play Console > Order management): the coins leave.
 
 ## How it works

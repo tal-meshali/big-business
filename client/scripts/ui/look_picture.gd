@@ -8,8 +8,8 @@ const SIZE_DP := Vector2(44, 56)
 var _table := ""
 
 
-func _init(slot: String, id: String) -> void:
-	custom_minimum_size = SIZE_DP * UiTheme.dp_scale()
+func _init(slot: String, id: String, big := 1.0) -> void:
+	custom_minimum_size = SIZE_DP * big * UiTheme.dp_scale()
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if slot == "table":

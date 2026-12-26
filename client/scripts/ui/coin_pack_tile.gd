@@ -5,7 +5,9 @@ extends Button
 ## opens the payment sheet; the gold strip carries the price because gold
 ## marks what costs real money.
 
+## The least it needs, and the most it can fill without looking empty.
 const HEIGHT_DP := 146.0
+const TALLEST_DP := 204.0
 
 var product_id := ""
 var coins := 0
@@ -69,7 +71,10 @@ func _draw() -> void:
 		draw_set_transform(Vector2(0, ButtonPress.travel(self)))
 	# The key's side takes the last 6 dp.
 	var floor_y := size.y - 6.0 * u
-	var strip := Rect2(9.0 * u, floor_y - 40.0 * u, size.x - 18.0 * u, 31.0 * u)
+	# A taller tile shows the same things larger.
+	var side := 9.0 * u
+	u = minf(size.y / HEIGHT_DP, size.x / 112.0)
+	var strip := Rect2(side, floor_y - side - 31.0 * u, size.x - side * 2.0, 31.0 * u)
 	CoinPile.draw(self, tier, Vector2(mid, 58.0 * u), 46.0 * u)
 	var amount := grouped(coins)
 	_centred(UiTheme.display_font(), amount, mid, 80.0 * u, 20.0 * u, UiTheme.OUTLINE)

@@ -2226,7 +2226,7 @@ func _account_checks() -> int:
 
 ## Shop: rows from a fake catalog with prices in coins, coin stacks and
 ## Founder off without the store plugin (payments: tests/shop_flow.gd),
-## Use / In use for owned skins, Restore purchases always offered, paid
+## Use / In use for owned skins, Restore purchases beside Founder, paid
 ## skins labelled in the quests picker, and Remote Config hiding the shop.
 func _shop_checks() -> int:
 	var failures := 0
@@ -2275,7 +2275,7 @@ func _shop_checks() -> int:
 		push_error("an owned skin offers Use (got '%s')" % walnut.text)
 		failures += 1
 	if not shop._restore_button.visible or shop._restore_button.disabled:
-		push_error("Restore purchases must always be offered")
+		push_error("Restore purchases must be offered where Founder is sold")
 		failures += 1
 	# Using an owned skin applies at once (the server call fails offline and keeps it).
 	await shop._use(shop._row_by_id("table_walnut"))

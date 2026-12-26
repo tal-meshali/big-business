@@ -5,10 +5,11 @@ extends PanelContainer
 ## (`Purchases`). Coins buy looks: card backs and table felts here, avatar
 ## pieces in the wardrobe. Fed by `Net.store_catalog()` through
 ## `apply_catalog`; what the player owns and how many coins they have always
-## comes back from the server. Restore purchases is always offered (required
-## by both stores). Founder's companies, Designer and the stats open their
-## own panels over this one; the Plus row shows only while Remote Config
-## offers it.
+## comes back from the server. Three pages to swipe between, none of which
+## scrolls: Coins, Founder (with Restore purchases, which both stores require
+## where something lasting is sold) and Looks. Founder's companies, Designer
+## and the stats open their own panels over this one; the Plus row shows only
+## while Remote Config offers it.
 
 signal closed
 ## Emitted after a skin is put on, once `Cosmetics` already reflects it.
@@ -26,6 +27,7 @@ const CONFIRM_SECONDS := 3.0
 const CONFIRM_GUARD_MSEC := 400
 ## Room before a price for the coin drawn there.
 const COIN_GAP := "      "
+const RESTORE := "Restore purchases"
 const OFFLINE := "Connect to see the shop."
 const SOON := "Buying opens soon. Coins you earn work today."
 const NO_ANSWER := "The store did not answer. Close the shop and open it again in a moment."
@@ -44,7 +46,13 @@ var founder_panel: FounderPanel
 var stats_panel: StatsPanel
 var sfx: Sfx
 var _balance: CoinBalance
-var _scroll: ScrollContainer
+var _tabs: TabStrip
+var _pages: SwipePages
+var _coins_page: VBoxContainer
+var _founder_page: VBoxContainer
+var _looks_page: VBoxContainer
+var _earn: Label
+var _fan: CompanyFan
 var _grid: GridContainer
 var _debt: Label
 var _list: VBoxContainer
@@ -85,43 +93,26 @@ func _init() -> void:
 	column.add_theme_constant_override("separation", UiTheme.dp(8))
 	deed["body"].add_child(column)
 
-	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(_scroll)
-	TouchScroll.watch(_scroll)
-	var page := VBoxContainer.new()
-	page.add_theme_constant_override("separation", UiTheme.dp(10))
-	# Room for the scroll bar, which lies over the page.
-	var frame := MarginContainer.new()
-	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	frame.add_theme_constant_override("margin_right", UiTheme.dp(9))
-	frame.add_child(page)
-	_scroll.add_child(frame)
-
-	page.add_child(_section("Coins"))
-	_debt = UiTheme.body("A refund took back coins that were already spent. Coins you earn fill the gap first.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.RED_INK)
-	_debt.visible = false
-	page.add_child(_debt)
-	_grid = GridContainer.new()
-	_grid.columns = 2
-	_grid.add_theme_constant_override("h_separation", UiTheme.dp(10))
-	_grid.add_theme_constant_override("v_separation", UiTheme.dp(8))
-	page.add_child(_grid)
-	page.add_child(_soft("You also earn coins in every game. They never expire."))
-
-	_build_founder(page)
-	_build_plus(page)
-
-	page.add_child(_section("Card backs and tables"))
-	_list = VBoxContainer.new()
-	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list.add_theme_constant_override("separation", UiTheme.dp(6))
-	page.add_child(_list)
-	page.add_child(_soft("They only change the look, never the game."))
-	_restore_button = _button("Restore purchases", "ghost")
-	_restore_button.pressed.connect(_on_restore)
-	page.add_child(_restore_button)
+	_tabs = TabStrip.new()
+	# Gold is for real money here, so the pill is not.
+	_tabs.pill_color = UiTheme.CREAM
+	column.add_child(_tabs)
+	_pages = SwipePages.new()
+	_pages.sheet = self
+	_pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# A page leaves over the sheet's edge, not at the margin.
+	deed["body"].clip_contents = true
+	_pages.gap = UiTheme.dp(28)
+	column.add_child(_pages)
+	_coins_page = _build_coins()
+	_founder_page = _build_founder_page()
+	_looks_page = _build_looks()
+	_tabs.tab_selected.connect(func(i: int) -> void: _pages.go(i))
+	_pages.moved.connect(func(at: float) -> void: _tabs.follow(at, _pages.current))
+	_pages.turned.connect(_on_turned)
+	_pages.resized.connect(_fit_tiles)
+	_pages.resized.connect(_fit_fan)
+	_refresh_tabs()
 
 	_status = UiTheme.body(OFFLINE, UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -161,6 +152,142 @@ func _ready() -> void:
 
 
 # ---- Building -----------------------------------------------------------------
+
+func _page(separation := 10.0) -> VBoxContainer:
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", UiTheme.dp(separation))
+	return page
+
+
+func _build_coins() -> VBoxContainer:
+	var page := _page()
+	_debt = UiTheme.body("A refund took back coins that were already spent. Coins you earn fill the gap first.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.RED_INK)
+	_debt.visible = false
+	_debt.minimum_size_changed.connect(_fit_tiles)
+	page.add_child(_debt)
+	_grid = GridContainer.new()
+	_grid.columns = 2
+	_grid.add_theme_constant_override("h_separation", UiTheme.dp(10))
+	_grid.add_theme_constant_override("v_separation", UiTheme.dp(10))
+	page.add_child(_grid)
+	_earn = _soft("You also earn coins in every game. They never expire.")
+	_earn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	page.add_child(_earn)
+	return page
+
+
+## The stacks grow into a tall phone's room, up to where they look empty.
+func _fit_tiles() -> void:
+	if packs.is_empty():
+		return
+	var lines := ceili(packs.size() / 2.0)
+	var gap := float(UiTheme.dp(10))
+	var taken := _earn.get_combined_minimum_size().y + gap * lines
+	if _debt.visible:
+		taken += _debt.get_combined_minimum_size().y + gap
+	var tall := clampf((_pages.size.y - taken) / lines, UiTheme.dp(CoinPackTile.HEIGHT_DP), UiTheme.dp(CoinPackTile.TALLEST_DP))
+	for tile in packs:
+		tile.custom_minimum_size.y = floorf(tall)
+
+
+## Founder, Plus while it is offered, and the way back to what was paid for.
+func _build_founder_page() -> VBoxContainer:
+	var page := _page()
+	_fan = CompanyFan.new()
+	page.add_child(_fan)
+	_build_founder(page)
+	_build_plus(page)
+	for part: Control in [_founder_box, _plus_box]:
+		part.minimum_size_changed.connect(_fit_fan)
+		part.visibility_changed.connect(_fit_fan)
+	# WHY here and quiet: both stores want it wherever something is sold that
+	# a new phone must get back. Coins are not such a thing, so the other
+	# pages do without.
+	_restore_button = _button("Bought it before?  " + RESTORE, "ghost")
+	var flat := StyleBoxEmpty.new()
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		_restore_button.add_theme_stylebox_override(state, flat)
+	for state in ["font_color", "font_hover_color"]:
+		_restore_button.add_theme_color_override(state, UiTheme.INK_SOFT)
+	for state in ["font_pressed_color", "font_hover_pressed_color"]:
+		_restore_button.add_theme_color_override(state, UiTheme.OUTLINE)
+	_restore_button.pressed.connect(_on_restore)
+	_restore_button.draw.connect(_underline_restore)
+	page.add_child(_restore_button)
+	_refresh_founder()
+	return page
+
+
+## The sample shares take what the page has to spare.
+func _fit_fan() -> void:
+	var spare := _pages.size.y
+	for part: Control in [_founder_box, _plus_box, _restore_button]:
+		if part.visible:
+			spare -= part.get_combined_minimum_size().y + UiTheme.dp(10)
+	_fan.fit(spare)
+
+
+## Marks the words that do something, on a button without a face.
+func _underline_restore() -> void:
+	var b := _restore_button
+	var font := b.get_theme_font("font")
+	var px := b.get_theme_font_size("font_size")
+	var all := font.get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var link := font.get_string_size(RESTORE, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var right := (b.size.x + all) / 2.0
+	var y := b.size.y / 2.0 + px * 0.5
+	b.draw_line(Vector2(right - link, y), Vector2(right, y), UiTheme.INK_SOFT, maxf(1.0, UiTheme.dp_scale()))
+
+
+func _build_looks() -> VBoxContainer:
+	var page := _page()
+	_list = VBoxContainer.new()
+	_list.add_theme_constant_override("separation", UiTheme.dp(8))
+	page.add_child(_list)
+	var note := _soft("They only change the look, never the game.")
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	page.add_child(note)
+	return page
+
+
+## The tabs follow what is on offer: Founder's leaves when Remote Config
+## switches Founder off (and is called Plus if only that is left).
+func _refresh_tabs() -> void:
+	var middle := ""
+	if RemoteConfig.companies_enabled:
+		middle = "Founder"
+	elif not plus.is_empty():
+		middle = "Plus"
+	var tabs := [{"label": "Coins", "icon": "coins"}, {"label": "Looks", "icon": "cards"}]
+	var shown: Array[Control] = [_coins_page, _looks_page]
+	if not middle.is_empty():
+		tabs.insert(1, {"label": middle, "icon": "crown" if middle == "Founder" else "star"})
+		shown.insert(1, _founder_page)
+	if _tabs.tabs == tabs:
+		return
+	var on: Control = _pages.get_child(_pages.current) if _pages.page_count() > 0 else null
+	for page in [_coins_page, _founder_page, _looks_page]:
+		if page.get_parent() == _pages and not shown.has(page):
+			_pages.remove_child(page)
+	for i in shown.size():
+		if shown[i].get_parent() == null:
+			_pages.add_child(shown[i])
+		_pages.move_child(shown[i], i)
+	_tabs.setup(tabs, UiTheme.dp_scale())
+	_pages.go(maxi(0, shown.find(on)), false)
+
+
+## A question asked on the page before does not wait on the next.
+func _on_turned(_index: int) -> void:
+	if not _confirming.is_empty():
+		_confirming = ""
+		_status.text = ""
+		_refresh_rows()
+
+
+func show_coins() -> void:
+	_pages.go(_coins_page.get_index())
+
 
 ## Founder: the gold plate, what it brings, and the store's price.
 func _build_founder(page: Control) -> void:
@@ -204,7 +331,6 @@ func _build_founder(page: Control) -> void:
 	_designer_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_designer_button.pressed.connect(_on_open_designer)
 	doors.add_child(_designer_button)
-	_refresh_founder()
 
 
 func _build_plus(page: Control) -> void:
@@ -253,7 +379,7 @@ func _soft(text: String) -> Label:
 ## Shows the panel and loads the catalog and prices.
 func open() -> void:
 	SheetMotion.open(self)
-	_scroll.scroll_vertical = 0
+	_pages.go(0, false)
 	_refresh_founder()
 	if not _busy:
 		_status.text = ""
@@ -344,8 +470,12 @@ func apply_catalog(data: Dictionary) -> void:
 	for r in rows:
 		r["row"].queue_free()
 	rows.clear()
-	for skin in data.get("skins", []):
-		_add_row(skin)
+	var skins: Array = data.get("skins", [])
+	# Few looks get large pictures. WHY no scrolling: seven fit a small
+	# phone; with more, card backs and tables each get their own page.
+	var big := 2.1 if skins.size() <= 3 else (1.5 if skins.size() == 4 else 1.0)
+	for skin in skins:
+		_add_row(skin, big)
 	founder = _unlock(data, "founder")
 	plus = _unlock(data, "plus") if RemoteConfig.plus_enabled or owned.has("plus") else {}
 	if not _configured:
@@ -381,6 +511,7 @@ func _apply_packs(list: Array) -> void:
 		tile.pressed.connect(_on_buy_pack.bind(tile))
 		_grid.add_child(tile)
 		packs.append(tile)
+	_fit_tiles()
 
 
 ## Store prices by product id. WHY no fallback price: a product the store
@@ -405,12 +536,16 @@ func _refresh_all() -> void:
 			tile.note = "In the app" if _configured and not OS.has_feature("mobile") else "Soon"
 	_refresh_founder()
 	_refresh_plus()
+	_refresh_tabs()
 	_refresh_rows()
 
 
 func _refresh_founder() -> void:
 	var yours := owned.has("founder")
 	_founder_box.visible = RemoteConfig.companies_enabled
+	# Nothing left to bring back once all of it is here.
+	_restore_button.visible = not yours or not plus.is_empty()
+	_fit_fan()
 	_founder_perks.visible = not yours
 	_founder_buy.visible = not yours
 	var price := String(prices.get(String(founder.get("productId", "")), ""))
@@ -440,7 +575,7 @@ func _refresh_plus() -> void:
 
 ## One skin in a well: its picture, its name over what it is, and its price
 ## in coins or Use.
-func _add_row(skin: Dictionary) -> void:
+func _add_row(skin: Dictionary, big := 1.0) -> void:
 	var id := String(skin.get("id", ""))
 	var slot := String(skin.get("slot", ""))
 	var row := UiTheme.well()
@@ -448,7 +583,7 @@ func _add_row(skin: Dictionary) -> void:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", UiTheme.dp(10))
 	row.add_child(line)
-	line.add_child(LookPicture.new(slot, id))
+	line.add_child(LookPicture.new(slot, id, big))
 	var names := VBoxContainer.new()
 	names.add_theme_constant_override("separation", 0)
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -525,10 +660,10 @@ func _on_action(id: String) -> void:
 		_confirming = ""
 		_refresh_rows()
 		_status.text = "%s more coins and %s is yours. Play a game or pick a stack." % [CoinPackTile.grouped(int(r["coins"]) - Net.coins), Cosmetics.name_of(id)]
-		create_tween().tween_property(_scroll, "scroll_vertical", 0, 0.0 if UiTheme.reduce_motion() else 0.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		show_coins()
 	elif _confirming != id:
 		# WHY a second tap: coins may have cost money, and a finger that
-		# only meant to scroll should not spend them.
+		# only meant to swipe should not spend them.
 		_confirming = id
 		_asked_at = Time.get_ticks_msec()
 		_ask_no += 1
@@ -581,7 +716,7 @@ func _use(r: Dictionary) -> void:
 	var res: Dictionary = await Net.equip_cosmetic(slot, id)
 	if not res.is_empty() and not res.get("ok", false):
 		Cosmetics.apply_equipped(res.get("equipped", {}))
-		_status.text = "That one is not on this account. Try Restore purchases."
+		_status.text = "That one is not on this account. If you bought Founder before, restore it on its page."
 		_refresh_rows()
 		cosmetic_changed.emit(slot, _current(slot))
 

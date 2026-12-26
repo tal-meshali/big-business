@@ -154,6 +154,15 @@ static func is_closing(root: Control) -> bool:
 	return m != null and m._closing
 
 
+## True when touches are this sheet's: nothing lies over it and it is not on
+## its way out.
+static func is_top(root: Control) -> bool:
+	var m := of(root)
+	if m == null:
+		return root.is_visible_in_tree()
+	return over == null and not m._closing and not _open.is_empty() and _open.back() == m
+
+
 ## True inside a step of the sheet. A page as large as the screen changes
 ## size on the way through one, which is nothing to lay out again for.
 static func is_stepping(root: Control) -> bool:

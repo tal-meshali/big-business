@@ -109,6 +109,17 @@ func select(i: int, animate := true) -> void:
 		_set_pill(float(i))
 
 
+## Puts the pill where pages that move under a finger are (see SwipePages);
+## `picked` is the page they are heading for. A pill the finger holds stays.
+func follow(at: float, picked: int) -> void:
+	if _sliding:
+		return
+	current = picked
+	if _tween != null:
+		_tween.kill()
+	_set_pill(clampf(at, 0.0, tabs.size() - 1.0))
+
+
 ## A pick by the player: moves the pill and tells the screen.
 func _pick(i: int) -> void:
 	if i == current:

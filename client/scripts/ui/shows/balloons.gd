@@ -33,7 +33,7 @@ func _item() -> void:
 			if (i < 0) != (pass_i == 1):
 				continue
 			var r := u(w * 0.47) if i >= 0 else u(w * 0.53)
-			var ph := minf(u(w) * 0.92, hh(0.2))
+			var ph := minf(u(w) * 1.15, hh(0.2))
 			var up: float = 0.38 * float(all[j][1]) / maxf(sh["most"], 3.0) * smoothstep(0.0, 1.0, ramp(VOTE_AT, hit - 0.1))
 			if i < 0 and since > 0.0:
 				up += 0.08 * back(clampf(since / 0.5, 0.0, 1.0))

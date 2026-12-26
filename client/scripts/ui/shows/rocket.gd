@@ -29,13 +29,13 @@ func _place() -> void:
 
 func _item() -> void:
 	var fly := pow(clampf(since / 1.5, 0.0, 1.0), 1.7) if kind == "passed" else 0.0
-	var tremble := sin(now * 70.0) * 3.0 * s if (ramp(hit - 0.4, hit) > 0.0 and who >= 0 and not still) else 0.0
+	var tremble := sin(now * 70.0) * 3.0 * s if (ramp(hit - 0.4, hit) > 0.0 and kind == "passed" and not still) else 0.0
 	var p := at(0.5, 0.82 - 0.36 * fly) + Vector2(tremble, 0)
-	if who >= 0 and since > -0.3:
+	if kind == "passed" and since > -0.3:
 		var flame := hh(0.06 + 0.12 * clampf(since * 3.0, 0.0, 1.0)) * (0.85 + 0.15 * sin(now * 45.0))
 		pg([p + Vector2(-u(0.07), 0), p + Vector2(u(0.07), 0), p + Vector2(0, flame * 1.6)], Color("#FF8A2B"), 0.0)
 		pg([p + Vector2(-u(0.04), 0), p + Vector2(u(0.04), 0), p + Vector2(0, flame)], Color("#FFE27A"), 0.0)
-	if since > 0.0 and who >= 0:
+	if since > 0.0 and kind == "passed":
 		for i in 12:
 			var k := clampf(since / 1.2, 0.0, 1.0)
 			g.draw_circle(at(0.5 + (i - 5.5) * 0.09 * (0.4 + k), 0.9 - 0.02 * (i % 3)), u(0.05 + 0.05 * k * (1 + i % 2)), Color(1, 1, 1, 0.9 - 0.5 * k), true, -1.0, true)
@@ -62,7 +62,7 @@ func _item() -> void:
 	ci(eye, w * 0.98, UiTheme.GOLD, 3.0)
 	ci(eye, w * 0.84, Color("#8FD8FF"), 2.0)
 	if who >= 0:
-		_head_icon(eye + Vector2(0, w * 0.08), w * 0.74, who, boss_mood())
+		_head_icon(eye + Vector2(0, w * 0.08), w * 0.74, who, boss_mood(), _base)
 		un()
 		_tags.append([who, p - Vector2(0, tall * 0.4), u(0.32)])
 		if _vote_up(now, n) > 0.0:

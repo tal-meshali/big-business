@@ -34,11 +34,13 @@ func _item() -> void:
 	if who >= 0:
 		all.append([-1, sh["votes"], who])
 	var many := all.size()
-	var h := minf(hh(0.2), u(0.86 / maxi(many, 1)))
+	var h := minf(hh(0.21), u(1.15 / maxi(many, 1)))
+	var tips := []
+	# All the lines first, so that none crosses a player.
 	for j in many:
 		var i: int = all[j][0]
 		var grow := out(ramp(VOTE_AT, hit - 0.1))
-		var x := col(j, many, 0.5, 0.9)
+		var x := col(j, many, 0.47, 0.86)
 		var y := lerpf(1.0, 0.98 - 0.5 * float(all[j][1]) / maxf(sh["most"], 3.0), grow)
 		if i < 0:
 			y -= 0.14 * back(clampf(since / 0.35, 0.0, 1.0))
@@ -53,10 +55,14 @@ func _item() -> void:
 			pts.append(at(lerpf(x - 0.42, x, f), lerpf(1.02, y, pow(f, 1.5)) + wob))
 		g.draw_polyline(pts, UiTheme.OUTLINE, 11.0 * s, true)
 		g.draw_polyline(pts, c.lightened(0.15), 7.0 * s, true)
+		tips.append(tip)
+	for j in many:
+		var i: int = all[j][0]
+		var tip: Vector2 = tips[j]
 		if i < 0:
-			if since > 0.0:
+			if kind == "passed" and since > 0.0:
 				burst(tip, u(0.42), Color("#6BF08E"))
-				pg([tip + Vector2(u(0.09), hh(0.02)), tip + Vector2(u(0.19), hh(0.02)), tip + Vector2(u(0.14), -hh(0.07))], Color("#2BD98A"))
+				pg([tip + Vector2(u(0.09), hh(0.02)), tip + Vector2(u(0.155), hh(0.02)), tip + Vector2(u(0.122), -hh(0.05))], Color("#2BD98A"))
 			boss(tip, h * 1.1)
 		else:
 			holder(i, tip, h)

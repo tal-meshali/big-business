@@ -18,7 +18,8 @@ func _place() -> void:
 
 
 func _item() -> void:
-	var up := back(clampf((since + 0.15) / 0.45, 0.0, 1.0)) if who >= 0 else 0.0
+	# As a still it is either down or up.
+	var up := back(clampf((since + 0.15) / 0.45, 0.0, 1.0)) if who >= 0 and (since > 0.0 or not still) else 0.0
 	var sea := at(0, 0.5).y
 	# Fins circle before it comes up.
 	if up <= 0.0:
@@ -47,7 +48,8 @@ func _item() -> void:
 		g.draw_circle(p + Vector2(u(0.238), -hh(0.118)), u(0.014), UiTheme.OUTLINE)
 		g.draw_line(p + Vector2(u(0.18), -hh(0.15)), p + Vector2(u(0.27), -hh(0.135)), UiTheme.OUTLINE, 4.0 * s, true)
 		lg(p + Vector2(-u(0.05), -hh(0.08)), u(0.07))
-		_tags.append([who, p - Vector2(u(0.03), hh(0.225)), u(0.35)])
+		if up > 0.8:
+			_tags.append([who, p - Vector2(u(0.03), hh(0.225)), u(0.35)])
 	else:
 		_boss_foot = at(0.5, 0.35)
 	for i in 23:
@@ -56,13 +58,24 @@ func _item() -> void:
 	for i in 12:
 		var q := at(fposmod(i * 0.29 + sin(now + i) * 0.02, 1.0), 0.6 + (i % 5) * 0.09)
 		g.draw_line(q, q + Vector2(u(0.07), 0), Color(1, 1, 1, 0.28), 3.0 * s, true)
-	spray(at(0.5, 0.52), [Color.WHITE, Color("#BFEFFF"), Color("#7FD0EE")], 46, 1.1)
+	if kind == "passed":
+		spray(at(0.5, 0.52), [Color.WHITE, Color("#BFEFFF"), Color("#7FD0EE")], 46, 1.1)
 	# The others on their raft.
+	_raft()
+	team(0.98)
+
+
+func _draw_intro(t: float) -> void:
+	now = t
+	_raft()
+	super(t)
+
+
+func _raft() -> void:
 	var tilt := sin(now * 2.0) * 0.012
 	var raft := at(0.5, 0.98)
 	for i in 9:
 		bx(Rect2(u(0.03 + i * 0.105), raft.y - hh(0.02) + (i - 4) * tilt * u(0.1), u(0.1), hh(0.055)), WOOD_LIGHT if i % 2 else WOOD_DARK, 7.0, 2.0)
-	team(0.98)
 
 
 func _land(k: int, _total: int) -> Vector2:

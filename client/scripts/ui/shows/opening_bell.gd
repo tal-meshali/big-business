@@ -26,7 +26,7 @@ func _item() -> void:
 	var top := at(0.5, 0.43)
 	var foot := at(0.33, 0.45)
 	var h := hh(0.33)
-	var swing := sin(since * 15.0) * 0.55 * exp(-since * 1.3) if since > 0.0 and who >= 0 and not still else 0.0
+	var swing := sin(since * 15.0) * 0.55 * exp(-since * 1.3) if since > 0.0 and kind == "passed" and not still else 0.0
 	var hang := at(0.7, 0.0)
 	var pull := out(ramp(hit - 0.35, hit)) * 14.0 * s
 	boss(foot, h, false, true, {"grip": reach(foot, h, at(0.53, 0.27) + Vector2(0, pull), false)})
@@ -40,15 +40,18 @@ func _item() -> void:
 	un()
 	ln(hang + Vector2(-b * 0.3, b * 0.4), at(0.53, 0.27) + Vector2(0, pull), Color("#D64550"), 3.0)
 	for i in 3:
-		if since > 0.0 and since < 1.2 and who >= 0:
+		if since > 0.0 and since < 1.2 and kind == "passed":
 			var k := fposmod(since * 1.6 + i / 3.0, 1.0)
 			g.draw_arc(hang + Vector2(0, b), b * (1.2 + k * 1.5), -0.5, 0.9, 16, Color(UiTheme.GOLD_PALE, 1.0 - k), 5.0 * s, true)
 			g.draw_arc(hang + Vector2(0, b), b * (1.2 + k * 1.5), PI - 0.9, PI + 0.5, 16, Color(UiTheme.GOLD_PALE, 1.0 - k), 5.0 * s, true)
 	bx(Rect2(u(0.06), top.y, u(0.88), hh(0.17)), Color("#EFE6D2"), 5.0, 3.0)
 	bx(Rect2(u(0.03), top.y - 7.0 * s, u(0.94), 15.0 * s), UiTheme.GOLD, 4.0)
 	bx(Rect2(u(0.13), top.y + hh(0.06), u(0.74), hh(0.085)), Color("#10182E"), 4.0)
-	var up := kind != "tied" or since < 0.0
-	tx("%s  %s" % [Companies.name_of(company), "+%d" % sh["most"] if up else "0"], at(0.5, 0.532), 15, Color("#6BF08E") if up else Color("#FF7A7A"), 0.7)
+	# The board has the outcome only once the bell has rung.
+	var board := Companies.name_of(company)
+	if since >= 0.0:
+		board += "  +%d" % sh["total"] if kind == "passed" else "  0"
+	tx(board, at(0.5, 0.532), 15, UiTheme.CREAM if since < 0.0 else (Color("#6BF08E") if kind == "passed" else Color("#FF7A7A")), 0.7)
 	team()
 	if kind == "passed":
 		spray(at(0.5, 0.35), [UiTheme.CREAM, UiTheme.GOLD, Color("#FF7A9A"), Color("#7AE0FF")], 34, 1.1)

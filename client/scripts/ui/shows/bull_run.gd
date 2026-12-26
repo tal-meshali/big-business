@@ -8,7 +8,7 @@ func _init() -> void:
 	wipe = "slabs"
 	wipe_color = Color("#C2583F")
 	plaque = "TAMED THE MARKET"
-	lift = 0.3
+	lift = 0.12
 
 
 func _place() -> void:
@@ -35,18 +35,19 @@ func _item() -> void:
 	_bull(p, u(0.29), who < 0)
 	if who >= 0:
 		boss(p - Vector2(u(0.05), u(0.34)), hh(0.25), false, false)
-		_tags.append([who, p - Vector2(u(0.05), u(0.33)), u(0.3)])
 		if since < 0.0 and not still:
 			for i in 5:
 				g.draw_circle(at(x - 0.3 - i * 0.05, 0.85) - Vector2(0, fposmod(now * 3.0 + i * 0.3, 1.0) * 30.0 * s), (12.0 - i) * s, Color(1, 1, 1, 0.5))
+	burst(at(0.66, 0.68), u(0.42))
 	# The others are tossed up and come down on their feet.
 	for i in n:
 		var toss := 0.0
-		if since > 0.0 and who >= 0 and not still:
-			toss = maxf(0.0, sin(clampf((since - i * 0.05) / 0.75, 0.0, 1.0) * PI)) * hh(0.3)
+		if since > 0.0 and kind == "passed" and not still:
+			toss = maxf(0.0, sin(clampf((since - i * 0.05) / 0.75, 0.0, 1.0) * PI)) * hh(0.18)
 		var spot := at(col(i, n, 0.48 if who < 0 else 0.58, 0.94 if who < 0 else 0.74), 1.0) - Vector2(0, toss)
 		holder(i, spot, size_for(n, 0.9) * 0.95)
-	burst(at(0.66, 0.68), u(0.42))
+	if who >= 0:
+		_tags.append([who, p - Vector2(u(0.05), u(0.33)), u(0.3)])
 
 
 func _bull(p: Vector2, r: float, asleep: bool) -> void:
@@ -85,9 +86,7 @@ func _land(k: int, _total: int) -> Vector2:
 	return at(0.13 + (k / 5) * 0.07, 0.6) - Vector2(0, (k % 5) * 5.0 * s)
 
 
-func _draw_desk(desk: float, _n: int, t: float) -> void:
-	now = t
-	since = 1.0
+func _draw_desk(desk: float, _n: int, _t: float) -> void:
 	_ellipse(Vector2(size.x / 2.0, desk + 150.0 * s), Vector2(u(0.52), 156.0 * s), UiTheme.OUTLINE)
 	_ellipse(Vector2(size.x / 2.0, desk + 150.0 * s), Vector2(u(0.51), 152.0 * s), Color("#8E4A36"))
 	_draw_plaque(desk + 6.0 * s, plaque)

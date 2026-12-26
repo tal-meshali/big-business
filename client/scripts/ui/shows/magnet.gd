@@ -8,7 +8,6 @@ func _init() -> void:
 	wipe = "shutter"
 	wipe_color = Color("#3B2F73")
 	plaque = "MOST ATTRACTIVE"
-	keep_coins = true
 
 
 func _place() -> void:
@@ -18,11 +17,13 @@ func _place() -> void:
 			g.draw_circle(at(c * 0.2, -0.3 + r * 0.12), 4.0 * s, Color(1, 1, 1, 0.08))
 	for x in [0.04, 0.96]:
 		ln(at(x, -0.6), at(x, 1.3), Color("#8D86C9"), 16.0)
+	# What the magnet hangs from.
+	bx(Rect2(-20, at(0, -0.06).y, size.x + 40, hh(0.035)), Color("#8D86C9"), 0.0, 2.5)
 	ground(at(0, 0.92).y, Color("#2B2358"))
 
 
 func _item() -> void:
-	var on := since > 0.0 and who >= 0
+	var on := since > 0.0 and kind == "passed"
 	bx(Rect2(u(-0.02), at(0, 0.34).y, u(0.46), hh(0.035)), Color("#B9B3E6"), 3.0)
 	var press := at(0.355, 0.235 + 0.012 * ramp(hit - 0.15, hit))
 	boss(at(0.22, 0.34), hh(0.3), true, true, {"grip": reach(at(0.22, 0.34), hh(0.3), press)})
@@ -31,7 +32,7 @@ func _item() -> void:
 		ci(at(0.355, 0.295), 7.0 * s, Color("#6BF08E") if on else Color("#E3263A"))
 	# The magnet on its chain.
 	var m := at(0.68, 0.1) + Vector2(sin(now * 1.8) * 6.0 * s, sin(now * 60.0) * 2.0 * s if on and not still else 0.0)
-	ln(at(0.68, -0.05), m, Color("#8D93A8"), 5.0)
+	ln(at(0.68, -0.03), m, Color("#8D93A8"), 5.0)
 	var r := u(0.19)
 	var arch := []
 	for i in 17:

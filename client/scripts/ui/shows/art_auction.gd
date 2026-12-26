@@ -23,13 +23,13 @@ func _item() -> void:
 	g.draw_colored_polygon(PackedVector2Array([at(0.44, -0.4), at(0.56, -0.4), at(0.92, 0.5), at(0.08, 0.5)]), Color(1, 0.95, 0.7, 0.16))
 	for x in [-1.0, 1.0]:
 		ln(at(0.5, 0.0), at(0.5 + x * 0.26, 0.56), WOOD_EDGE, 7.0)
-	var shake_by := sin(since * 40.0) * ring(0.3) * 6.0 * s if who >= 0 else 0.0
+	var shake_by := sin(since * 40.0) * ring(0.3) * 6.0 * s if kind == "passed" else 0.0
 	var mid := at(0.5, 0.2) + Vector2(shake_by, 0)
 	box_at(mid, 0.62, 0.5, UiTheme.GOLD, 6.0, 3.0)
 	box_at(mid, 0.54, 0.42, Color("#8A5A12"), 3.0)
 	box_at(mid, 0.51, 0.39, Companies.color_of(company).lightened(0.45), 2.0)
 	lg(mid, u(0.15))
-	if since >= 0.0 and who >= 0:
+	if since >= 0.0 and kind == "passed":
 		var k := out(clampf(since / 0.15, 0.0, 1.0))
 		tf(mid + Vector2(u(0.17), u(0.14)), -0.2, Vector2.ONE * lerpf(2.0, 1.0, k))
 		ci(Vector2.ZERO, u(0.1), Color("#E3263A"), 3.0)
@@ -45,5 +45,6 @@ func _item() -> void:
 	lineup()
 
 
+## On the stage, over the majority's head.
 func _land(k: int, _total: int) -> Vector2:
-	return at(0.5 + ((k / 5) - 0.5) * 0.07, 0.6) - Vector2(0, (k % 5) * 5.0 * s)
+	return Vector2(_boss_foot.x + ((k / 5) - 0.5) * u(0.07), at(0, 0.6).y - (k % 5) * 5.0 * s)

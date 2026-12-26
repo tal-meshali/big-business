@@ -11,7 +11,7 @@ var words := {}
 ## Sounds as the wind-up starts and at the hit.
 var sounds := ["", "gavel"]
 ## How one shot gives way to the next, and its colour.
-var wipe := "doors"
+var wipe := "slabs"
 var wipe_color := UiTheme.ROYAL
 var plaque := "WINNER"
 ## How high coins fly, in parts of the scene's height.
@@ -44,6 +44,20 @@ func _place() -> void:
 
 func _item() -> void:
 	pass
+
+
+func play() -> void:
+	# Made now, so that the hit does not have to wait for its sound.
+	for name in sounds:
+		Sfx.prepare(name)
+	super()
+
+
+## The way between two shots stays under the agenda.
+func _place_skip() -> void:
+	super()
+	_doors.clip_contents = true
+	_doors.offset_top = _card_bottom()
 
 
 func _draw_room() -> void:
@@ -83,6 +97,7 @@ func _draw_intro(t: float) -> void:
 		var rise := (1.0 - _back_out(clampf((t - i * 0.05) / 0.3, 0.0, 1.0))) * hh(0.5)
 		stand(i, foot + Vector2(0, rise - absf(sin(t * 7.0 + i * 0.9)) * 6.0 * s), size_for(many), Mood.HAPPY, t + i)
 		_tags.append([i, foot, u(0.94 / many)])
+	_draw_plate("Tap to go faster", clampf((t - 0.2) / 0.2, 0.0, 1.0))
 	for tag in _tags:
 		_name_tag(tag[0], tag[1], tag[2])
 
@@ -208,7 +223,7 @@ func boss_mood() -> Mood:
 ## something; `named` false leaves the name to the scene.
 func holder(i: int, foot: Vector2, h: float, legs := true, named := true, opts := {}) -> void:
 	var p: Dictionary = sh["side"][i]
-	var jump := sin(clampf(since / 0.28, 0.0, 1.0) * PI) * 16.0 * s if who >= 0 and since > 0.0 and not still else 0.0
+	var jump := sin(clampf(since / 0.28, 0.0, 1.0) * PI) * 16.0 * s if kind == "passed" and since > 0.0 and not still else 0.0
 	opts.merge({"votes": p["votes"], "company": company, "up": _vote_up(now, i), "side": 1.0})
 	var spot := foot - Vector2(0, jump)
 	if legs:
@@ -353,10 +368,11 @@ func ln(a: Vector2, b: Vector2, c: Color, wide: float, edge := 1.6) -> void:
 	g.draw_line(a, b, c, wide * s, true)
 
 
+## WHY left to right: a Hebrew name in front would turn the sentence round.
 func tx(text: String, p: Vector2, dp: float, c: Color, room := 2.0) -> void:
 	var font := UiTheme.display_font()
 	var fit := _fit_text(font, text, _px(dp), u(room))
-	g.draw_string(font, p + Vector2(-float(fit[2]) / 2.0, int(fit[1]) * 0.36), fit[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fit[1], c)
+	g.draw_string(font, p + Vector2(-float(fit[2]) / 2.0, int(fit[1]) * 0.36), fit[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fit[1], c, TextServer.JUSTIFICATION_NONE, TextServer.DIRECTION_LTR)
 
 
 func lg(p: Vector2, r: float, which := -1) -> void:
@@ -409,23 +425,6 @@ func stars(count: int, y1: float, rng_seed := 3) -> void:
 	rng.seed = rng_seed
 	for i in count:
 		g.draw_circle(Vector2(rng.randf() * size.x, rng.randf() * y1), rng.randf_range(0.7, 2.0) * s, Color(1, 1, 1, rng.randf_range(0.4, 0.95)))
-
-
-func city(y: float, tall: float, c: Color, lit: Color, rng_seed := 7) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = rng_seed
-	var x := -20.0
-	while x < size.x + 20.0:
-		var w := rng.randf_range(30.0, 60.0) * s
-		var h := tall * rng.randf_range(0.4, 1.0)
-		g.draw_rect(Rect2(x, y - h, w - 2.0 * s, h), c)
-		var wy := y - h + 8.0 * s
-		while wy < y - 8.0 * s:
-			for i in int((w - 10.0 * s) / (10.0 * s)):
-				if rng.randf() < 0.45:
-					g.draw_rect(Rect2(x + (6.0 + i * 10.0) * s, wy, 5.0 * s, 6.0 * s), lit)
-			wy += 12.0 * s
-		x += w
 
 
 ## A star-shaped flash that opens from `p` at the hit.
@@ -483,10 +482,6 @@ func wheel(p: Vector2, r: float, turn: float, c: Color) -> void:
 # The end, and the way from shot to shot
 # ---------------------------------------------------------------------------
 
-func _title(_n: int) -> String:
-	return plaque
-
-
 func _draw_plaque(desk: float, title: String) -> void:
 	super(desk, title if _shots[_shot].get("winners", []).size() < 2 else "JOINT WINNERS")
 
@@ -502,14 +497,12 @@ func _draw_desk(desk: float, _n: int, _t: float) -> void:
 
 
 func _draw_doors() -> void:
-	if wipe == "doors":
-		super()
-		return
 	var k := _shut()
 	if k <= 0.0:
 		return
 	var on := _doors
-	var top := _card_bottom() + 7.0 * s
+	var top := _card_bottom()
+	on.draw_set_transform(Vector2(0, -top))
 	var c := wipe_color
 	match wipe:
 		"shutter":
@@ -529,7 +522,6 @@ func _draw_doors() -> void:
 					if side == 1:
 						x = size.x - x
 					on.draw_style_box(_box(c.darkened(0.12 * (i % 2)), 30.0, 2.0), Rect2(x - w * 0.6, top - 40.0 * s, w * 1.2, size.y - top + 80.0 * s))
-			on.draw_rect(Rect2(-20, top - 44.0 * s, 1, 1), c)
 		"iris":
 			var far := size.length() * 0.62
 			var hole := far * (1.0 - k)

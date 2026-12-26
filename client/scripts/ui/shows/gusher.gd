@@ -60,7 +60,7 @@ func _item() -> void:
 	bx(Rect2(base.x - u(0.2), base.y - 5.0 * s, u(0.4), hh(0.03)), WOOD_DARK, 3.0)
 	if since > 0.0 and kind != "passed":
 		smoke(base, u(0.06), since, Color(0.9, 0.75, 0.5, 0.9))
-	boss(at(0.2, 0.74), hh(0.3))
+	boss(at(0.2, 0.67), hh(0.3))
 	team()
 
 
@@ -69,7 +69,7 @@ func _way(i: int) -> Array:
 
 
 func _land(k: int, _total: int) -> Vector2:
-	return at(0.35 - (k / 5) * 0.06, 0.755) - Vector2(0, (k % 5) * 5.0 * s)
+	return at([0.35, 0.29, 0.41, 0.06][mini(k / 5, 3)], 0.675) - Vector2(0, (k % 5) * 5.0 * s)
 
 
 func _draw_desk(desk: float, _n: int, _t: float) -> void:

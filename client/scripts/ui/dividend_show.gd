@@ -983,14 +983,10 @@ func _draw_plate(text: String, show: float, count := -1, pop := 0.0) -> void:
 # ---------------------------------------------------------------------------
 
 ## The winner behind the big desk, in the tall chair.
-## How dark the room goes behind the winner.
-var _dim := 0.55
-
-
 func _draw_finale(shot: Dictionary, t: float) -> void:
 	var winners: Array = shot["winners"]
 	var n := winners.size()
-	_stage.draw_rect(Rect2(Vector2.ZERO, size).grow(20), Color(UiTheme.NIGHT, _dim * clampf(t / 0.2, 0.0, 1.0)))
+	_stage.draw_rect(Rect2(Vector2.ZERO, size).grow(20), Color(UiTheme.NIGHT, 0.55 * clampf(t / 0.2, 0.0, 1.0)))
 	LobbyBackdrop.draw_rays(_stage, Vector2(size.x / 2.0, size.y * 0.6), size.length() * 0.7, 0.0 if still else t * 0.35, 14, 0.5)
 	# The others cheer from the sides, above the desk.
 	var rest: Array[int] = []
@@ -1146,11 +1142,11 @@ func _suit_color(seat: int) -> Color:
 
 
 ## A player's head alone, `r` px round, as the agenda shows who collected.
-func _head_icon(at: Vector2, r: float, seat: int, mood := Mood.CALM) -> void:
+func _head_icon(at: Vector2, r: float, seat: int, mood := Mood.CALM, base := Transform2D.IDENTITY) -> void:
 	# Wide ears, manes and brims stay beside the text.
 	var look := _looks[seat]
 	var wide: bool = look.get("kind") in ["elephant", "lion"] or look.get("hat") in ["hat_viking", "hat_cowboy"]
-	AvatarArt.head(g, at, r * (0.72 if wide else 1.0), look, mood)
+	AvatarArt.head(g, at, r * (0.72 if wide else 1.0), look, mood, base)
 
 
 static var _parts: Dictionary = {}

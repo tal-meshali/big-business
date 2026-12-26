@@ -25,7 +25,7 @@ func _place() -> void:
 
 
 func _item() -> void:
-	var works := kind != "tied" or since < 0.0
+	var works := kind == "passed" or since < 0.0
 	var roll := now * 3.0 if works else hit * 3.0
 	# Upstairs, the owner.
 	bx(Rect2(u(0.52), at(0, 0.32).y, u(0.48), hh(0.035)), Color("#C98B4B"), 3.0)
@@ -45,9 +45,10 @@ func _item() -> void:
 		g.draw_rect(Rect2(u(x), y - 3.0 * s, u(0.02), 5.0 * s), Color("#55617A"))
 	# The press, with the company on it.
 	var slam := 0.0
-	if who >= 0:
+	if kind == "passed":
 		slam = pow(ramp(hit - 0.1, hit), 2.0) if since < 0.0 else absf(cos(since * 7.5))
-		if since > 1.6:
+		# It stops at the top of its third stroke.
+		if since > PI * 3.5 / 7.5:
 			slam = 0.0
 	var head := at(0.38, 0.33) + Vector2(0, hh(0.17) * slam)
 	bx(Rect2(u(0.2), at(0, 0.2).y, u(0.36), hh(0.1)), Companies.color_of(company), 6.0, 2.5)
@@ -58,7 +59,7 @@ func _item() -> void:
 	lg(at(0.38, 0.25), hh(0.043))
 	for i in 3:
 		ci(at(0.23 + i * 0.022, 0.215), 4.0 * s, [Color("#6BF08E"), UiTheme.GOLD, Color("#FF6B6B")][i] if (i < 2) == works else Color("#3A4658"), 1.0)
-	if since > 0.0 and who >= 0:
+	if since > 0.0 and kind == "passed":
 		burst(at(0.38, 0.6), u(0.3))
 		smoke(at(0.38, 0.6), u(0.07), fposmod(since, 0.42) + 0.1)
 	elif since > 0.0:

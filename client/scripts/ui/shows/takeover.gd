@@ -25,21 +25,21 @@ func _item() -> void:
 	var q := Rect2(-paper.size / 2.0, paper.size)
 	g.draw_rect(Rect2(q.position + Vector2(8, 10) * s, q.size), Color(0, 0, 0, 0.25))
 	bx(q, Color("#FFFDF4"), 3.0)
-	tx("CONTRACT", Vector2(0, q.position.y + hh(0.05)), 19, UiTheme.OUTLINE)
+	tx("CONTRACT", Vector2(-u(0.255), q.position.y + hh(0.05)), 19, UiTheme.OUTLINE, 0.28)
 	for i in 9:
 		g.draw_line(Vector2(-q.size.x * 0.42, q.position.y + hh(0.11 + i * 0.05)), Vector2(q.size.x * (0.42 if i % 4 < 3 else 0.1), q.position.y + hh(0.11 + i * 0.05)), Color("#CFC7E8"), 4.0 * s)
 	un()
 	lg(at(0.79, 0.24), u(0.065))
-	var down := pow(ramp(hit - 0.13, hit), 2.0)
+	var down := pow(ramp(hit - 0.13, hit), 2.0) if kind == "passed" else 0.0
 	var spot := at(0.5, 0.58)
-	if since >= 0.0 and who >= 0:
+	if since >= 0.0 and kind == "passed":
 		burst(spot, u(0.6), Color("#FF5A5A"))
 		tf(at(0.5, 0.66), -0.1)
 		g.draw_rect(Rect2(-u(0.33), -hh(0.055), u(0.66), hh(0.11)), Color("#D6263A"), false, 6.0 * s)
 		tx("ACQUIRED", Vector2.ZERO, 31, Color("#D6263A"), 0.6)
 		un()
 	# Up again a little, so that the print shows.
-	var up := out(clampf((since - 0.12) / 0.35, 0.0, 1.0)) if since > 0.0 else 0.0
+	var up := out(clampf((since - 0.12) / 0.35, 0.0, 1.0)) if since > 0.0 and kind == "passed" else 0.0
 	var y := lerpf(at(0, 0.38).y + sin(now * 3.0) * 6.0 * s, spot.y, down) - up * hh(0.13)
 	if who >= 0:
 		var b := Vector2(size.x * 0.5, y)

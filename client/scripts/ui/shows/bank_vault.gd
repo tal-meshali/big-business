@@ -18,14 +18,22 @@ func _place() -> void:
 			g.draw_rect(p, Color(1, 1, 1, 0.05))
 			for q in [Vector2(0.06, 0.08), Vector2(0.94, 0.08), Vector2(0.06, 0.92), Vector2(0.94, 0.92)]:
 				g.draw_circle(p.position + p.size * q, 3.0 * s, Color(1, 1, 1, 0.14))
-	ground(at(0, 0.72).y, Color("#B9A27E"))
+	ground(at(0, 0.64).y, Color("#B9A27E"))
 	for i in 7:
-		g.draw_line(at(0.5 + (i - 3) * 0.16, 0.72), at(0.5 + (i - 3) * 0.36, 1.3), Color("#9C8562"), 2.5 * s)
+		g.draw_line(at(0.5 + (i - 3) * 0.16, 0.64), at(0.5 + (i - 3) * 0.36, 1.3), Color("#9C8562"), 2.5 * s)
+
+
+func _middle() -> Vector2:
+	return at(0.5, 0.33)
+
+
+func _round() -> float:
+	return minf(u(0.37), hh(0.31))
 
 
 func _item() -> void:
-	var c := at(0.5, 0.35)
-	var r := minf(u(0.37), hh(0.34))
+	var c := _middle()
+	var r := _round()
 	var open := out(clampf(since / 0.4, 0.0, 1.0)) if since > 0.0 and kind == "passed" else 0.0
 	ci(c, r * 1.12, Color("#8D9BB3"), 3.0)
 	for i in 16:
@@ -38,7 +46,6 @@ func _item() -> void:
 		for row in 3:
 			for i in 9 - row:
 				CapitalChip.coin(g, c + Vector2((i - (8 - row) / 2.0) * r * 0.165, r * (0.78 - row * 0.12)), r * 0.09, true)
-		boss(c + Vector2(0, r * 0.82), r * 1.35)
 	# The door swings to the left on its hinge.
 	var flat := maxf(1.0 - open * 1.25, -0.25)
 	var hinge := c - Vector2(r, 0)
@@ -57,15 +64,19 @@ func _item() -> void:
 			ci(d + a * r * 0.6, 9.0 * s, UiTheme.GOLD)
 		lg(d, r * 0.3)
 	un()
-	if who >= 0 and open <= 0.0:
-		boss(at(0.13, 0.76), hh(0.26), true, true, {"side": 1.0})
-	if kind != "passed" and since > 0.0 and fposmod(since, 0.4) < 0.2:
+	if who >= 0:
+		# From beside the door onto the gold in one leap.
+		var leap := smoothstep(0.08, 0.42, since) if kind == "passed" else 0.0
+		boss(at(0.13, 0.67).lerp(c + Vector2(0, r * 0.82), leap) - Vector2(0, sin(leap * PI) * hh(0.1)), lerpf(hh(0.26), r * 1.35, leap), true, true, {"side": 1.0})
+	if kind != "passed" and since > 0.0 and not still and fposmod(since, 0.4) < 0.2:
 		g.draw_rect(Rect2(-40, -40, size.x + 80, size.y + 80), Color(1, 0.1, 0.1, 0.12))
 	team()
 
 
+## On the gold, left and right of the majority.
 func _land(k: int, _total: int) -> Vector2:
-	return at(0.76 + (k / 5) * 0.07, 0.72) - Vector2(0, (k % 5) * 5.0 * s)
+	var side := 1.0 if (k / 5) % 2 == 0 else -1.0
+	return _middle() + Vector2(side * (0.66 - 0.17 * (k / 10)), 0.57) * _round() - Vector2(0, (k % 5) * 5.0 * s)
 
 
 func _draw_desk(desk: float, _n: int, _t: float) -> void:

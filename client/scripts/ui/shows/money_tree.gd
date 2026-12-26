@@ -13,8 +13,8 @@ func _init() -> void:
 func _place() -> void:
 	sky([Color("#7FD1F0"), Color("#E3F7E8")])
 	ci(at(0.12, 0.0), u(0.09), Color("#FFE27A"), 0.0)
-	hills(at(0, 0.62).y, hh(0.05), Color("#A8DDA0"), 1.0)
-	hills(at(0, 0.7).y, hh(0.02), Color("#79C47C"), 2.4)
+	hills(at(0, 0.55).y, hh(0.05), Color("#A8DDA0"), 1.0)
+	hills(at(0, 0.61).y, hh(0.02), Color("#79C47C"), 2.4)
 	for i in 14:
 		var p := at(fposmod(i * 0.37, 1.0), 0.76 + (i % 5) * 0.06)
 		g.draw_circle(p, 4.5 * s, [Color("#FF8FB0"), Color.WHITE, UiTheme.GOLD][i % 3], true, -1.0, true)
@@ -22,7 +22,7 @@ func _place() -> void:
 
 func _item() -> void:
 	var shake_by := sin(since * 38.0) * ring(0.7) * 9.0 * s if kind == "passed" else 0.0
-	var root := at(0.6, 0.72)
+	var root := at(0.6, 0.67)
 	var crown := at(0.6, 0.2) + Vector2(shake_by, 0)
 	pg([root + Vector2(-u(0.1), 0), root + Vector2(-u(0.045), -hh(0.12)), crown + Vector2(-u(0.05), 0), crown + Vector2(u(0.05), 0), root + Vector2(u(0.045), -hh(0.12)), root + Vector2(u(0.1), 0)], Color("#8A5A34"), 3.0)
 	var leaves := [[0.0, -0.09, 0.17], [-0.19, 0.0, 0.14], [0.19, 0.0, 0.14], [-0.09, 0.08, 0.13], [0.1, 0.08, 0.13]]
@@ -37,15 +37,16 @@ func _item() -> void:
 		var p := crown + Vector2(cos(a) * u(0.12 + 0.012 * i), sin(a) * u(0.09 + 0.008 * i))
 		if since > 0.0 and kind == "passed":
 			var f := clampf((since - i * 0.035) / 0.7, 0.0, 1.0)
-			p = p.lerp(Vector2(at(0.24 + 0.03 * (i % 4), 0).x if i % 3 == 0 else p.x, at(0, 0.71).y), f * f)
+			p = p.lerp(Vector2(at(0.24 + 0.03 * (i % 4), 0).x if i % 3 == 0 else p.x, at(0, 0.66).y), f * f)
 			if f >= 1.0:
 				continue
 		CapitalChip.coin(g, p, u(0.024), i % 2 == 0 or since < 0.0)
 	if who >= 0:
-		var foot := at(0.24, 0.74)
+		var foot := at(0.24, 0.67)
 		var h := hh(0.33)
-		boss(foot, h, true, true, {"grip": reach(foot, h, Vector2(root.x - u(0.07) + shake_by * 0.3, at(0, 0.55).y)) if since < 0.7 else reach(foot, h, foot + Vector2(h * 0.4, -h * 0.75))})
-		var b := at(0.42, 0.74)
+		var shaking := reach(foot, h, Vector2(root.x - u(0.07) + shake_by * 0.3, at(0, 0.5).y))
+		boss(foot, h, true, true, {"grip": shaking.lerp(reach(foot, h, foot + Vector2(h * 0.4, -h * 0.75)), smoothstep(0.6, 0.85, since))})
+		var b := at(0.42, 0.67)
 		for i in 5:
 			CapitalChip.coin(g, b + Vector2((i - 2) * u(0.03), -hh(0.075) + absf(i - 2) * 4.0 * s), u(0.026), true)
 		pg([b + Vector2(-u(0.09), -hh(0.07)), b + Vector2(u(0.09), -hh(0.07)), b + Vector2(u(0.065), 0), b + Vector2(-u(0.065), 0)], Color("#D9A066"), 2.5)
@@ -65,7 +66,7 @@ func _way(i: int) -> Array:
 
 
 func _land(k: int, _total: int) -> Vector2:
-	return at(0.42 + ((k % 5) - 2) * 0.03, 0.665 - 0.012 * (k / 5))
+	return at(0.42 + ((k % 5) - 2) * 0.03, 0.595 - 0.012 * (k / 5))
 
 
 func _draw_desk(desk: float, _n: int, _t: float) -> void:

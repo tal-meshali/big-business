@@ -12,6 +12,12 @@ const SETTINGS_PATH := "user://cut_scenes.cfg"
 ## Always this scene (tests and recordings).
 static var only := ""
 
+## The turn, read from the phone once per run of the app and kept here, so it
+## goes on when the phone cannot save it.
+static var _left := []
+static var _last := ""
+static var _read := false
+
 
 ## The scene for the game that just ended.
 static func take_next() -> DividendShow:
@@ -26,18 +32,20 @@ static func open(id: String) -> DividendShow:
 
 static func _draw() -> String:
 	var cfg := ConfigFile.new()
-	cfg.load(SETTINGS_PATH)
-	var last := str(cfg.get_value("scenes", "last", ""))
-	var saved: Variant = cfg.get_value("scenes", "left", [])
-	# A newer version of the app may have dropped a scene.
-	var left: Array = saved.filter(func(id: Variant) -> bool: return id in SCENES) if saved is Array else []
-	if left.is_empty():
-		left = SCENES.duplicate()
-		left.shuffle()
-		if left[-1] == last:
-			left.push_front(left.pop_back())
-	var id: String = left.pop_back()
-	cfg.set_value("scenes", "left", left)
-	cfg.set_value("scenes", "last", id)
+	if not _read:
+		_read = true
+		cfg.load(SETTINGS_PATH)
+		_last = str(cfg.get_value("scenes", "last", ""))
+		var saved: Variant = cfg.get_value("scenes", "left", [])
+		# A newer version of the app may have dropped a scene.
+		_left = saved.filter(func(id: Variant) -> bool: return id in SCENES) if saved is Array else []
+	if _left.is_empty():
+		_left = SCENES.duplicate()
+		_left.shuffle()
+		if _left[-1] == _last:
+			_left.push_front(_left.pop_back())
+	_last = _left.pop_back()
+	cfg.set_value("scenes", "left", _left)
+	cfg.set_value("scenes", "last", _last)
 	cfg.save(SETTINGS_PATH)
-	return id
+	return _last

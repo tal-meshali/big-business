@@ -121,8 +121,12 @@ func _player_pin(i: int, down: bool) -> void:
 		if since < 0.3:
 			_tags.append([p["seat"], fly + Vector2(0, h * 0.1), room])
 		return
-	var tilt := (0.16 if i % 2 == 0 else -0.16) if down else 0.0
+	var tilt := 0.0
 	var by := Vector2.ZERO
+	if down:
+		# A still of a strike has them lying down.
+		tilt = 1.3 if i % 2 == 0 else -1.3
+		by.y = h * 0.3
 	if since < 0.0 and who >= 0 and not still:
 		by.x = sin(now * 60.0 + i * 2.0) * ramp(VOTE_AT + 0.3, hit) * 1.6 * s
 	elif kind == "tied" and since > 0.0 and not still:

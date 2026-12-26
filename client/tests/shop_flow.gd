@@ -60,7 +60,7 @@ func _run() -> void:
 	_net.set_coins(340)
 	_shop.apply_catalog(ScreenshotShop.catalog([], 340))
 	_shop.apply_prices(await Purchases.prices(PackedStringArray(["bb_coins_pocket", "bb_coins_stack", "bb_coins_briefcase", "bb_coins_vault", "bb_founder"])))
-	_check(_shop.packs[1].price == "$2.99" and not _shop.packs[1].disabled, "a known stack shows the store's price")
+	_check(_shop.packs[1].price == "$2.49" and not _shop.packs[1].disabled, "a known stack shows the store's price")
 	_check(_shop.packs[3].disabled and _shop.packs[3].note == "Not available", "an unknown stack is not for sale")
 	_check(_shop._founder_buy.text.contains("$4.99") and not _shop._founder_buy.disabled, "Founder shows the store's price")
 
@@ -70,9 +70,9 @@ func _run() -> void:
 		_store.next = ending[0]
 		await _shop._on_buy_pack(_shop.packs[1])
 		_check(String(_shop._status.text).contains(ending[1]), "%s says '%s', got '%s'" % [ending[0], ending[1], _shop._status.text])
-		_check(Purchases.maybe_paid == (ending[0] != "cancelled"), "%s is%s asked about again" % [ending[0], " not" if ending[0] == "cancelled" else ""])
-		Purchases.maybe_paid = false
-		_check(not Purchases.unconfirmed and not _shop._busy and not _shop.packs[1].waiting, "%s leaves the shop ready" % ending[0])
+		_check((Purchases.awaited > 0) == (ending[0] != "cancelled"), "%s is%s asked about again" % [ending[0], " not" if ending[0] == "cancelled" else ""])
+		Purchases.awaited = 0
+		_check(not _shop._busy and not _shop.packs[1].waiting, "%s leaves the shop ready" % ending[0])
 	_store.next = "bought"
 	_store.asked.clear()
 	_shop._on_buy_pack(_shop.packs[1])
@@ -83,21 +83,38 @@ func _run() -> void:
 	await _until(func(): return not _shop._busy)
 	_check(_store.asked == ["bb_coins_stack"], "one tap, one payment sheet: %s" % [_store.asked])
 	_check(_shop._status.text == StoreWords.PAID_OFFLINE, "paid with the server away: '%s'" % _shop._status.text)
-	_check(Purchases.unconfirmed, "the next connection asks the server again")
-	Purchases.unconfirmed = false
+	_check(Purchases.awaited == 1, "the next connection asks the server again")
+	Purchases.awaited = 0
 
-	# A payment that arrives later, with the shop open and with it shut.
-	_net.purchases_arrived.emit({"owned": [], "credited": [{"coins": 600, "sandbox": false}]})
+	# A payment that arrives later: with the shop open, shut, and under the
+	# Founder page. Whoever the player is looking at says it, once.
+	_arrive({"coins": 600})
+	await process_frame
 	_check(_shop._status.text == "+600 coins. Thank you!", "a late payment is thanked for: '%s'" % _shop._status.text)
 	_shop.visible = false
-	_net.purchases_arrived.emit({"owned": [], "credited": [{"coins": 200, "sandbox": false}]})
+	_arrive({"coins": 200, "test": true})
+	await process_frame
 	_check(not _shop._status.text.contains("200"), "nothing is said to a shut shop")
 	_shop.visible = true
 	_shop._tell_news()
-	_check(_shop._status.text == "+200 coins. Thank you!", "it is said when the shop opens: '%s'" % _shop._status.text)
-	_net.purchases_arrived.emit({"owned": ["founder"], "credited": []})
-	_check(_shop._status.text == _shop.FOUNDER_THANKS and _shop.owned.has("founder"), "a late Founder is welcomed: '%s'" % _shop._status.text)
-	_shop.apply_owned([])
+	_check(_shop._status.text == "+200 coins. A test purchase: no money was charged.", "it is said when the shop opens: '%s'" % _shop._status.text)
+	_shop.founder_panel.visible = true
+	_arrive({"founder": true, "coins": 600})
+	for i in 5:
+		await process_frame
+	_check(_shop.founder_panel._status.text == "Founder is yours. Welcome! +600 coins.", "the Founder page says it when it is on top: '%s'" % _shop.founder_panel._status.text)
+	_shop.founder_panel.visible = false
+	_check(not _shop._tell_news(), "and it is said once")
+
+	# An account switch that answered too late to be waited for: going back
+	# to the first account must sign in again, not assume.
+	_store.silent = true
+	Purchases.configure("user-3")
+	await process_frame
+	_check(Purchases._user.is_empty(), "while a switch is open the store holds nobody we know")
+	_store.silent = false
+	_store.started.emit(JSON.stringify({"for": "user-3", "ok": true}))
+	await _until(func(): return Purchases._user == "user-3")
 
 	# Restore with the server away.
 	await _shop._on_restore()
@@ -105,11 +122,9 @@ func _run() -> void:
 	_check(StoreWords.restored({"configured": true, "restored": false}, false).contains("store did not answer"), "restore says the store failed")
 
 	# The server's answer: coins counted, thanked for, and named as a test.
-	_check(_shop._thank({"credited": [{"coins": 600, "sandbox": true}]}), "credited coins are announced")
-	_check(_shop._status.text == "+600 coins. A test purchase: no money was charged.", "a test purchase says so: '%s'" % _shop._status.text)
-	_shop._thank({"credited": [{"coins": 1500, "sandbox": false}, {"coins": 600, "sandbox": false}]})
-	_check(_shop._status.text == "+2,100 coins. Thank you!", "two purchases add up: '%s'" % _shop._status.text)
-	_check(not _shop._thank({"credited": []}), "nothing credited, nothing said")
+	_check(StoreWords.thanks({}) == "", "nothing arrived, nothing said")
+	_check(StoreWords.thanks({"coins": 2100}) == "+2,100 coins. Thank you!", "two purchases add up")
+	_check(StoreWords.after_paying({"configured": true}, false) == StoreWords.PAID_LATE, "paid but not listed yet says it is on its way")
 	_net.set_coins(940)
 	_check(_shop._balance._target == 940, "the balance follows the server")
 
@@ -138,6 +153,12 @@ func _run() -> void:
 	Purchases.plugin_override = null
 	print("SHOP FLOW OK" if _failures == 0 else "SHOP FLOW FAILED (%d)" % _failures)
 	quit(0 if _failures == 0 else 1)
+
+
+## What Net does when a sync brought something.
+func _arrive(news: Dictionary) -> void:
+	_net._news = news
+	_net.purchases_arrived.emit()
 
 
 func _until(done: Callable) -> void:

@@ -191,10 +191,6 @@ export function canWear(id: string, c: Closet): boolean {
   return c.level >= it.level;
 }
 
-export function wearable(c: Closet): string[] {
-  return AVATAR_ITEMS.filter((it) => canWear(it.id, c)).map((it) => it.id);
-}
-
 /** The first piece of `look` the player may not wear, or ''. */
 export function lockedPiece(look: AvatarLook, c: Closet): string {
   for (const slot of AVATAR_SLOTS) if (!canWear(look[slot], c)) return look[slot];

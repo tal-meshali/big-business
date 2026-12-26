@@ -33,12 +33,10 @@ enum Result {
 
 ## Stand-in for the plugin in tests: an object with its methods and signals.
 static var plugin_override: Object = null
-## Bought on this device and not yet confirmed by the server, so the game
-## asks again until it is.
-static var unconfirmed := false
-## A payment that may still turn out paid: waiting for approval, or failed
-## without saying whether money moved.
-static var maybe_paid := false
+## Payments made here whose goods the server has not named yet: paid,
+## waiting for approval, or failed without saying whether money moved. While
+## there are any, Net asks the server again.
+static var awaited := 0
 ## The player the store has confirmed, and the one it should have.
 static var _user := ""
 static var _wanted := ""
@@ -92,6 +90,9 @@ static func _player_known() -> bool:
 	while _user != _wanted:
 		var player := _wanted
 		var plugin := _plugin()
+		# WHY forgotten first: a sign-in that answers after we gave up on it
+		# still happens, so until one succeeds the store holds nobody we know.
+		_user = ""
 		var data := await _ask(plugin, "started", player, func() -> void: plugin.call("start", _key(), player), ANSWER_SECONDS)
 		if data.get("ok", false):
 			_user = player
@@ -126,11 +127,11 @@ static func purchase(product_id: String) -> Result:
 		var plugin := _plugin()
 		data = await _ask(plugin, "bought", product_id, func() -> void: plugin.call("buy", product_id), SHEET_SECONDS)
 		# No answer at all may also be a payment.
-		maybe_paid = maybe_paid or String(data.get("result", "failed")) in ["pending", "failed"]
+		if data.get("result", "") != "cancelled":
+			awaited += 1
 	_busy = false
 	match String(data.get("result", "failed")):
 		"bought":
-			unconfirmed = true
 			return Result.BOUGHT
 		"cancelled":
 			return Result.CANCELLED

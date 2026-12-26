@@ -1,3 +1,5 @@
+// Mirrored for offline play in client/scripts/game/engine/rules.gd: a rule change
+// goes into both, and client/tests/golden.gd checks they still agree.
 /**
  * Big Business rules engine. Pure functions over plain data; no Nakama
  * imports, no Date, no global randomness. See docs/design/rules-spec.md.

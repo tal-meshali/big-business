@@ -47,7 +47,10 @@ function startGame(s: MatchState, nk: nkruntime.Nakama, logger: nkruntime.Logger
   s.pendingJoins = {};
   for (let i = 0; i < s.game.seats.length; i++) {
     const seat = s.game.seats[i];
-    if (seat && !seat.isBot) s.seatByUser[seat.id] = i;
+    if (!seat || seat.isBot) continue;
+    s.seatByUser[seat.id] = i;
+    // Again, after matchJoin: they may have changed clothes in the lobby.
+    noteOutfit(s, nk, seat.id);
   }
   s.botActAt = firstTurnAt + botThinkMs(s);
   chooseRoomDeck(s, nk, logger);

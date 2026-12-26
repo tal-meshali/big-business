@@ -5,7 +5,8 @@ import { settleGame, type SeatResult } from './awards';
 import { claimDaily, coinsForGame, DEFAULT_XP_RATES, emptyProgress, LEVEL_COINS, normalizeProgress, START_COINS } from './progression';
 import { rpcAvatar } from './rpc_avatar';
 import { rpcGetProfile } from './rpc_profile';
-import { ALICE, call, fakeNk, userCtx } from './test_support';
+import { rpcGrantUnlock } from './rpc_store';
+import { ALICE, call, fakeNk, serverCtx, userCtx } from './test_support';
 import { noteLook } from './views';
 import { changeCoins } from './wallet';
 
@@ -75,6 +76,34 @@ describe('looks', () => {
     const s = {} as Parameters<typeof noteLook>[0];
     noteLook(s, nk, ALICE);
     expect(s.looks![ALICE]).toMatchObject({ kind: 'person', hat: 'hat_cap' });
+  });
+
+  it('takes a revoked piece off the stored look and off the copy friends see', () => {
+    const { nk, metadata } = fakeNk();
+    (nk as unknown as { sqlQuery: unknown }).sqlQuery = () => [];
+    metadata.set(ALICE, { named: true });
+    call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'all' });
+    call(rpcAvatar, userCtx(ALICE), nk, { do: 'wear', look: look({ kind: 'dinosaur', hat: 'hat_cap' }) });
+    expect(metadata.get(ALICE)).toMatchObject({ look: { kind: 'dinosaur' } });
+    call(rpcGrantUnlock, serverCtx, nk, { userId: ALICE, id: 'all', revoke: true });
+    expect(metadata.get(ALICE)).toMatchObject({ named: true, look: { kind: 'person', hat: 'hat_cap' } });
+    expect(call(rpcGetProfile, userCtx(ALICE), nk, {}).progress.look.kind).toBe('person');
+  });
+
+  it('of two saves on the same row the second is told to try again, and nothing is lost', () => {
+    const { nk, rows } = fakeNk();
+    seed(nk, { ...emptyProgress(), coins: 100 });
+    const write = nk.storageWrite;
+    let raced = false;
+    (nk as { storageWrite: typeof nk.storageWrite }).storageWrite = (reqs) => {
+      if (!raced && reqs[0]!.collection === 'profile') {
+        raced = true;
+        changeCoins(nk, ALICE, 500);
+      }
+      return write(reqs);
+    };
+    expect(() => call(rpcAvatar, userCtx(ALICE), nk, { do: 'wear', look: look({ kind: 'fox' }) })).toThrow('try again');
+    expect((profileRow(rows).value as { coins: number }).coins).toBe(600);
   });
 });
 

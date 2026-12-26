@@ -9,6 +9,7 @@ import { availableCosmetics, dropUnavailable } from './cosmetics';
 import { isClientError, isUserId, parseBody, readString, refuse, reject, requireServer, requireUser } from './input';
 import { loadProfile, readProgress, saveProfile } from './profile';
 import { buySkin, readOwned, revenueCatKey, setGranted, syncOwned } from './purchases';
+import { fitLook } from './rpc_avatar';
 import { checkRate } from './ratelimit';
 import { readRemoteConfig } from './rpc_config';
 import { catalog, isKnownProduct, PLUS, unlockCatalog, webhookUserIds } from './store';
@@ -45,11 +46,12 @@ export const rpcStoreCatalog: nkruntime.RpcFunction = (ctx, logger, nk, payload)
   return JSON.stringify({ configured: revenueCatKey(ctx.env) !== '', coins: readProgress(nk, userId).coins, packs: COIN_PACKS, skins: catalog(owned), unlocks, owned });
 };
 
-/** RPC buy_skin {id}: buys a card back or table felt with coins. */
+/** RPC buy_skin {id, price}: buys a card back or table felt with coins, at the price the player was shown. */
 export const rpcBuySkin: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   const userId = requireUser(ctx);
   checkRate(nk, userId, 'buy_skin', Date.now());
-  refuse(buySkin(nk, logger, userId, readString(parseBody(payload), 'id', 64)));
+  const req = parseBody(payload);
+  refuse(buySkin(nk, logger, userId, readString(req, 'id', 64), req['price']));
   const owned = readOwned(nk, userId).owned;
   const p = readProgress(nk, userId);
   return JSON.stringify({ ok: true, coins: p.coins, owned, unlocked: availableCosmetics(p.trackXp, owned) });
@@ -97,7 +99,7 @@ function header(ctx: nkruntime.Context, name: string): string {
  * caller knows REVENUECAT_WEBHOOK_AUTH, but entitlements are still read back
  * from RevenueCat's API, so a replayed or forged event can only trigger a sync.
  * The one thing taken from the body is a coin stack's refund, because the API
- * has no refund mark on consumables; it can only take back coins of a
+ * does not say it of a consumable; it can only take back coins of a
  * purchase we have on record, once.
  */
 export const rpcRevenueCatWebhook: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
@@ -112,10 +114,10 @@ export const rpcRevenueCatWebhook: nkruntime.RpcFunction = (ctx, logger, nk, pay
     reject('bad payload');
   }
   const refund = coinRefund(body);
-  // Synced first, so a refund of a purchase we never paid out finds its row.
+  // Synced first, so a refund that comes soon after its purchase finds the row.
   const named = webhookUserIds(body, isUserId);
   // WHY: an account deleted here still lives in RevenueCat; failing on it
-  // would make RevenueCat send the event again for days.
+  // would only make RevenueCat send the event again.
   const users = named.length > 0 ? (nk.usersGetId(named) || []).map((u) => u.userId) : [];
   let failed = 0;
   for (const userId of users) {
@@ -128,8 +130,8 @@ export const rpcRevenueCatWebhook: nkruntime.RpcFunction = (ctx, logger, nk, pay
       logger.warn('webhook sync failed for %s: %s', userId, String(e));
     }
   }
-  if (refund) refundCoinPurchase(nk, logger, refund, named, Date.now());
-  // An error answer makes RevenueCat send the event again later.
+  if (refund && !refundCoinPurchase(nk, logger, refund, named, Date.now())) failed++;
+  // An error answer makes RevenueCat send the event again, five times in about 80 minutes.
   if (failed > 0) reject('try again');
   return JSON.stringify({ ok: true, synced: users.length });
 };
@@ -164,6 +166,7 @@ export const rpcGrantUnlock: nkruntime.RpcFunction = (ctx, logger, nk, payload) 
   refuse(isUserId(userId) ? '' : 'invalid user');
   const revoke = req['revoke'] === true;
   const owned = setGranted(nk, userId as string, id, revoke, logger);
+  fitLook(nk, logger, userId as string);
   logger.info('grant_unlock %s %s %s', revoke ? 'revoked' : 'granted', id, userId as string);
   const seen = nk.sqlQuery('SELECT username, create_time, update_time FROM users WHERE id = $1::uuid', [userId as string])[0];
   return JSON.stringify({

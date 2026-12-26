@@ -33,7 +33,7 @@ function gameRates(nk: nkruntime.Nakama, logger: nkruntime.Logger): Rates {
 }
 
 /** What a seat a bot finished is paid: the bot earned that capital, not the player. */
-/** Versioned tries at the profile write before the last, unconditional one. */
+/** Tries at the profile write, each on a fresh read of the row. */
 const GUARDED_SAVES = 8;
 
 interface Settled {
@@ -44,8 +44,9 @@ interface Settled {
 /**
  * Reads the profile, settles the game on it and writes it back. WHY the
  * version: a daily or gift claim that lands between the read and the write
- * would otherwise be overwritten, and its XP lost. A conflict reads again;
- * the last try writes regardless, because a finished game must be paid.
+ * would otherwise be overwritten, and its XP lost. The row also holds coins,
+ * which may have been bought with money a moment ago, so there is no blind
+ * write at the end either: the last conflict is thrown.
  */
 function settleAndSave(nk: nkruntime.Nakama, userId: string, settle: (current: Progress) => Settled): Settled {
   for (let attempt = 0; ; attempt++) {
@@ -53,14 +54,11 @@ function settleAndSave(nk: nkruntime.Nakama, userId: string, settle: (current: P
     // pre-seeded profile is never carried into the server-owned one.
     const row = loadProfile(nk, userId);
     const settled = settle(row.progress);
-    if (attempt >= GUARDED_SAVES) {
-      saveProfile(nk, userId, settled.progress);
-      return settled;
-    }
     try {
       saveProfile(nk, userId, settled.progress, row.version);
       return settled;
     } catch (e) {
+      if (attempt >= GUARDED_SAVES) throw e;
       // Changed since the read: settle again on the fresh row.
     }
   }

@@ -22,8 +22,8 @@ func show_coins(coins: int, animate := false) -> void:
 	tooltip_text = "%s coins" % CoinPackTile.grouped(coins)
 	if _tween != null:
 		_tween.kill()
-	_pop = 0.0
 	if not animate or UiTheme.reduce_motion() or not is_visible_in_tree():
+		_pop = 0.0
 		_set_shown(coins)
 		return
 	_tween = create_tween()

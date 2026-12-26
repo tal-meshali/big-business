@@ -54,13 +54,13 @@ func _run() -> void:
 	root.add_child(_shop)
 	_shop.visible = false
 	await _shop.open()
-	_check(_shop.packs.size() == 4 and _shop.packs[1].price == "$2.99" and not _shop.packs[1].disabled, "the four stacks show the store's prices")
+	_check(_shop.packs.size() == 4 and _shop.packs[1].price == "$2.49" and not _shop.packs[1].disabled, "the four stacks show the store's prices")
 	var start: int = _net.coins
 
 	await _shop._on_buy_pack(_shop.packs[1])
 	_check(_net.coins == start + 600, "600 coins arrive (%d to %d)" % [start, _net.coins])
 	_check(_shop._status.text == "+600 coins. A test purchase: no money was charged.", "the shop says it: '%s'" % _shop._status.text)
-	_check(not Purchases.unconfirmed, "nothing left to confirm")
+	_check(Purchases.awaited == 0, "nothing left to wait for")
 
 	_shop._on_action("back_blueprint")
 	await create_timer(_shop.CONFIRM_GUARD_MSEC / 1000.0 + 0.1).timeout
@@ -74,12 +74,22 @@ func _run() -> void:
 	await _shop._on_restore()
 	_check(_shop._status.text == "Your purchases are up to date.", "restore: '%s'" % _shop._status.text)
 
+	# RevenueCat lists a paid stack only a few seconds later.
+	_store.paid = Callable()
+	await _shop._on_buy_pack(_shop.packs[0])
+	_check(_shop._status.text == StoreWords.PAID_LATE, "a slow RevenueCat: '%s'" % _shop._status.text)
+	await create_timer(3.5).timeout
+	await _tell_revenuecat("bb_coins_pocket")
+	await create_timer(6.5).timeout
+	_check(_net.coins == start + 500 and _shop._status.text.begins_with("+200 coins"), "its coins are followed and thanked for: '%s'" % _shop._status.text)
+	_store.paid = _tell_revenuecat
+
 	# A payment approved later arrives with the shop open and nobody asking.
 	_store.next = "pending"
 	await _shop._on_buy_pack(_shop.packs[0])
 	await _tell_revenuecat("bb_coins_pocket")
 	await create_timer(4.5).timeout
-	_check(_net.coins == start + 500 and _shop._status.text.begins_with("+200 coins"), "an approval arrives by itself: '%s'" % _shop._status.text)
+	_check(_net.coins == start + 700 and _shop._status.text.begins_with("+200 coins"), "an approval arrives by itself: '%s'" % _shop._status.text)
 	_store.next = "bought"
 	_store.refuse_restore = true
 	await _shop._on_restore()
@@ -88,7 +98,7 @@ func _run() -> void:
 	# Paid, and the app was shut before the server heard of it.
 	await _tell_revenuecat("bb_coins_pocket")
 	await _shop.open()
-	_check(_net.coins == start + 700, "a payment missed last time lands when the shop opens")
+	_check(_net.coins == start + 900, "a payment missed last time lands when the shop opens")
 
 	Purchases.plugin_override = null
 	print("SHOP E2E OK" if _failures == 0 else "SHOP E2E FAILED (%d)" % _failures)

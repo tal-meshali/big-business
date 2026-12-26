@@ -192,7 +192,8 @@ describe('coin refunds', () => {
     s.hook(refund({ transaction_id: 'T9', purchased_at_ms: Date.parse('2026-12-26T11:00:00Z') + 321 }));
     expect(s.coins()).toBe(700);
     s.hook(refund({ transaction_id: 'T9', purchased_at_ms: Date.parse('2026-12-26T11:00:00Z') }));
-    s.hook(refund({ transaction_id: 'T8', purchased_at_ms: Date.parse('2026-12-01T11:00:00Z') }));
+    // Nothing on record fits: asked for again, in case it overtook its purchase.
+    expect(() => s.hook(refund({ transaction_id: 'T8', purchased_at_ms: Date.parse('2026-12-01T11:00:00Z') }))).toThrow('try again');
     expect(s.coins()).toBe(700);
   });
 
@@ -208,7 +209,7 @@ describe('coin refunds', () => {
     expect(s.coins()).toBe(700);
     s.hook(refund({ transaction_id: 'T2', purchased_at_ms: at }));
     expect(s.coins()).toBe(100);
-    s.hook(refund({ transaction_id: 'T3', purchased_at_ms: at }));
+    expect(() => s.hook(refund({ transaction_id: 'T3', purchased_at_ms: at }))).toThrow('try again');
     expect([s.coins(), s.coins(BOB)]).toEqual([100, 700]);
   });
 
@@ -225,12 +226,25 @@ describe('coin refunds', () => {
     s.store.packs['bb_coins_stack'] = [{ id: 'a', tx: 'T1' }];
     s.sync();
     const undone = { type: 'REFUND_REVERSED', product_id: 'bb_coins_stack', app_user_id: ALICE, transaction_id: 'T1' };
+    // The undo overtook its refund: it must come again.
+    expect(() => s.hook(undone)).toThrow('try again');
+    s.hook(refund({ id: 'e1', transaction_id: 'T1' }));
     s.hook(undone);
+    s.hook(undone);
+    s.hook(refund({ id: 'e1', transaction_id: 'T1' }));
     expect(s.coins()).toBe(700);
-    s.hook(refund({ transaction_id: 'T1' }));
-    s.hook(undone);
-    s.hook(undone);
-    s.hook(refund({ transaction_id: 'T1' }));
+    // Refunded once more, for good.
+    s.hook(refund({ id: 'e2', transaction_id: 'T1' }));
+    s.hook(refund({ id: 'e2', transaction_id: 'T1' }));
+    expect(s.coins()).toBe(100);
+  });
+
+  it('of a deleted account are noted and not sent again', () => {
+    const s = shop();
+    s.store.packs['bb_coins_stack'] = [{ id: 'a', tx: 'T1' }];
+    s.sync();
+    (s.nk as unknown as { usersGetId: () => unknown[] }).usersGetId = () => [];
+    expect(s.hook(refund({ transaction_id: 'T1' }))).toMatchObject({ ok: true });
     expect(s.coins()).toBe(700);
   });
 });
@@ -239,9 +253,10 @@ describe('buying looks with coins', () => {
   it('takes the price and gives the skin, once', () => {
     const s = shop();
     changeCoins(s.nk, ALICE, 500);
-    expect(call(rpcBuySkin, userCtx(ALICE), s.nk, { id: 'back_gilded' })).toMatchObject({ ok: true, coins: 200, owned: ['back_gilded'] });
-    expect(() => call(rpcBuySkin, userCtx(ALICE), s.nk, { id: 'back_gilded' })).toThrow('already yours');
-    expect(() => call(rpcBuySkin, userCtx(ALICE), s.nk, { id: 'back_blueprint' })).toThrow('not enough coins');
+    expect(call(rpcBuySkin, userCtx(ALICE), s.nk, { id: 'back_gilded', price: 400 })).toMatchObject({ ok: true, coins: 200, owned: ['back_gilded'] });
+    expect(() => call(rpcBuySkin, userCtx(ALICE), s.nk, { id: 'back_gilded', price: 400 })).toThrow('already yours');
+    expect(() => call(rpcBuySkin, userCtx(ALICE), s.nk, { id: 'back_blueprint', price: 300 })).toThrow('not enough coins');
+    expect(() => call(rpcBuySkin, userCtx(ALICE), s.nk, { id: 'back_blueprint', price: 1 })).toThrow('price changed');
     expect(() => call(rpcBuySkin, userCtx(ALICE), s.nk, { id: 'founder' })).toThrow('unknown item');
     expect(s.coins()).toBe(200);
     // A store sync knows nothing of it and keeps it.
@@ -252,7 +267,7 @@ describe('buying looks with coins', () => {
   it('a skin bought while a sync is on its way is not lost', () => {
     const s = shop();
     changeCoins(s.nk, ALICE, 500);
-    s.store.during = () => { s.store.during = () => {}; call(rpcBuySkin, userCtx(ALICE), s.nk, { id: 'back_gilded' }); };
+    s.store.during = () => { s.store.during = () => {}; call(rpcBuySkin, userCtx(ALICE), s.nk, { id: 'back_gilded', price: 400 }); };
     expect(s.sync().owned).toEqual(['back_gilded']);
     expect(readOwned(s.nk, ALICE).owned).toEqual(['back_gilded']);
   });

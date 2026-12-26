@@ -35,6 +35,8 @@ func _run() -> void:
 
 	var previous_name: String = net.display_name
 	var previous_named: bool = net.named
+	# A server that happens to run would ask this player for a name.
+	net.port = 1
 	net.display_name = "Tal"
 	net.named = true
 	net.swag = "founder"

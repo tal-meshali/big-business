@@ -26,8 +26,10 @@ interface CoinPurchaseRow {
   creditedAt: number;
   /** When the store refunded it and the coins were taken back; 0 when not, or when the refund was undone. */
   refundedAt: number;
-  /** The store's id in the refund event, so the same event sent twice is known; '' when never refunded. */
+  /** The store's id in the refund event, which later events name too; '' when never refunded. */
   refundTx: string;
+  /** Ids of the refund events already applied, so one that is sent twice counts once. */
+  refundEvents: string[];
   /** Whether the app was told, for its thank-you line. The webhook may pay first, with nobody there to tell. */
   announced: boolean;
 }
@@ -82,7 +84,7 @@ export function creditCoinPurchases(nk: nkruntime.Nakama, logger: nkruntime.Logg
     if (!pack) continue;
     const row: CoinPurchaseRow = {
       userId, productId: p.productId, coins: pack.coins, boughtAt: p.boughtAt, storeTx: p.storeTx, sandbox: p.sandbox,
-      creditedAt: nowMs, refundedAt: 0, refundTx: '', announced: forApp,
+      creditedAt: nowMs, refundedAt: 0, refundTx: '', refundEvents: [], announced: forApp,
     };
     if (!known[p.id] && changeCoins(nk, userId, pack.coins, [rowWrite(p.id, row, '*')])) {
       logger.info('coins: %s bought %s (+%d)%s', userId, p.productId, pack.coins, p.sandbox ? ' as a test' : '');
@@ -106,56 +108,60 @@ export function creditCoinPurchases(nk: nkruntime.Nakama, logger: nkruntime.Logg
 interface Found {
   id: string;
   row: CoinPurchaseRow;
+  version: string;
 }
 
 /**
- * The purchase a refund event means, or null. The store's transaction id
+ * The purchase a first refund means, or null. The store's transaction id
  * settles it. RevenueCat's list does not always carry that id, so otherwise
  * it is a purchase of the same product in the same second by one of `users`
  * (the accounts the event names) that has not been refunded.
  */
 function refundTarget(refund: CoinRefund, users: ReadonlyArray<string>, found: ReadonlyArray<Found>): Found | null {
-  // The row keeps the id of the refund that took its coins, so undoing one needs no guess.
-  if (refund.reversed) return found.filter((f) => f.row.refundedAt > 0 && refund.storeTx !== '' && f.row.refundTx === refund.storeTx)[0] || null;
-  const open = found.filter((f) => f.row.refundedAt === 0);
+  const open = found.filter((f) => !f.row.refundTx && !f.row.refundedAt);
   const exact = open.filter((f) => refund.storeTx !== '' && f.row.storeTx === refund.storeTx);
-  if (exact.length > 0) return exact[0]!;
   const near = open.filter((f) => refund.boughtAt > 0 && f.row.boughtAt === refund.boughtAt && users.indexOf(f.row.userId) >= 0);
   // Two alike bought in one second: either will do, the coins are the same.
-  return near.filter((f) => f.row.storeTx === '')[0] || near[0] || null;
+  return exact[0] || near.filter((f) => f.row.storeTx === '')[0] || near[0] || null;
 }
 
 /**
  * Takes the coins of a refunded purchase back, once, or returns them when
  * the store undid the refund. The balance may go below zero when they were
  * already spent: pieces stay, and coins earned later fill the gap first.
- * Returns true when the balance changed.
+ * Returns false when no purchase on record fits, or the change could not be
+ * stored: the event must come again. WHY also for no fit: events can
+ * overtake each other, a refund its own purchase or an undo its refund.
  */
 export function refundCoinPurchase(nk: nkruntime.Nakama, logger: nkruntime.Logger, refund: CoinRefund, users: ReadonlyArray<string>, nowMs: number): boolean {
-  const found = nk.sqlQuery(
+  const keys = nk.sqlQuery(
     "SELECT key FROM storage WHERE collection = $1 AND value->>'productId' = $2 AND ((value->>'storeTx' <> '' AND value->>'storeTx' = $3) OR (value->>'refundTx' <> '' AND value->>'refundTx' = $3) OR value->>'boughtAt' = $4) LIMIT 50",
     [COIN_PURCHASE_COLLECTION, refund.productId, refund.storeTx, String(refund.boughtAt)]
   );
-  const rows: Found[] = [];
-  const versions: { [id: string]: string } = {};
-  if (found.length > 0) {
-    for (const o of nk.storageRead(found.map((f) => ({ collection: COIN_PURCHASE_COLLECTION, key: String(f['key']), userId: SYSTEM_USER })))) {
-      rows.push({ id: o.key, row: o.value as CoinPurchaseRow });
-      versions[o.key] = o.version;
-    }
-  }
-  // An event sent twice: its id is already on the row, whether or not the refund was undone since.
-  if (!refund.reversed && refund.storeTx && rows.some((f) => f.row.refundTx === refund.storeTx)) return false;
-  const hit = refundTarget(refund, users, rows);
+  const found: Found[] = keys.length === 0 ? [] : nk
+    .storageRead(keys.map((k) => ({ collection: COIN_PURCHASE_COLLECTION, key: String(k['key']), userId: SYSTEM_USER })))
+    .map((o) => ({ id: o.key, row: o.value as CoinPurchaseRow, version: o.version }));
+  if (refund.eventId && found.some((f) => f.row.refundEvents.indexOf(refund.eventId) >= 0)) return true;
+  // Refunded before: the row keeps the refund's id, so nothing is guessed.
+  const known = found.filter((f) => refund.storeTx !== '' && f.row.refundTx === refund.storeTx)[0];
+  if (known && known.row.refundedAt > 0 !== refund.reversed) return true;
+  const hit = known || (refund.reversed ? null : refundTarget(refund, users, found));
   if (!hit) {
-    logger.warn('coin refund of %s (%s): no open purchase matches, nothing changed', refund.productId, refund.storeTx);
+    logger.warn('coin refund of %s (%s): no purchase on record fits', refund.productId, refund.storeTx);
     return false;
   }
   const { id, row } = hit;
-  const next: CoinPurchaseRow = refund.reversed ? { ...row, refundedAt: 0 } : { ...row, refundedAt: nowMs, refundTx: refund.storeTx };
-  if (!changeCoins(nk, row.userId, refund.reversed ? row.coins : -row.coins, [rowWrite(id, next, versions[id]!)])) {
-    // Thrown so the webhook answers with an error and RevenueCat sends it again.
-    throw new Error('refund of ' + id + ' could not be stored');
+  const write = rowWrite(id, {
+    ...row,
+    refundedAt: refund.reversed ? 0 : nowMs,
+    refundTx: row.refundTx || refund.storeTx,
+    refundEvents: row.refundEvents.concat(refund.eventId || []).slice(-10),
+  }, hit.version);
+  if (nk.usersGetId([row.userId]).length === 0) {
+    nk.storageWrite([write]); // The account is gone, and its coins with it.
+  } else if (!changeCoins(nk, row.userId, refund.reversed ? row.coins : -row.coins, [write])) {
+    logger.warn('coin refund of purchase %s could not be stored', id);
+    return false;
   }
   logger.info('coins: refund of %s for %s %s (%d)', row.productId, row.userId, refund.reversed ? 'undone' : 'taken', row.coins);
   return true;

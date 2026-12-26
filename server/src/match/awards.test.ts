@@ -256,6 +256,25 @@ describe('awardProgress', () => {
     expect(loadProfile(nk, ALICE).progress.xp).toBe(115 + e.xp);
   });
 
+  it('never writes over a row that keeps changing: it also holds bought coins', () => {
+    const { nk } = awardsNk();
+    const s = endedMatch();
+    saveProfile(nk, ALICE, { ...loadProfile(nk, ALICE).progress, coins: 0 });
+    const write = nk.storageWrite;
+    let bought = 0;
+    (nk as { storageWrite: typeof nk.storageWrite }).storageWrite = (reqs) => {
+      const first = reqs[0] as nkruntime.StorageWriteRequest;
+      if (first.collection === 'profile' && first.userId === ALICE) {
+        bought += 200;
+        write([{ ...first, value: { ...loadProfile(nk, ALICE).progress, coins: bought }, version: undefined as unknown as string }]);
+      }
+      return write(reqs);
+    };
+    awardProgress(s, nk, logger);
+    expect(loadProfile(nk, ALICE).progress.coins).toBe(bought);
+    expect(s.earnings[ALICE]).toBeUndefined();
+  });
+
   it('sends no receipt when the profile cannot be written', () => {
     const { nk } = awardsNk();
     const s = endedMatch();

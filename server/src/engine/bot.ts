@@ -1,3 +1,5 @@
+// Mirrored for offline play in client/scripts/game/engine/rules_bot.gd: a rule change
+// goes into both, and client/tests/golden.gd checks they still agree.
 /**
  * Heuristic bot for real games (rules-spec section 8). Timeouts and the
  * tutorial keep using the simple `autoAction` in auto.ts.

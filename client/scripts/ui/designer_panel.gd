@@ -337,6 +337,9 @@ func _on_restore() -> void:
 	await refresh()
 	if not state.get("owned", false):
 		_status.text = StoreWords.restored(res, false)
+	var news := StoreWords.thanks(Net.take_purchase_news())
+	if not news.is_empty():
+		_status.text = news
 
 
 func _on_clear(part: String) -> void:

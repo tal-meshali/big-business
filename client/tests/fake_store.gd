@@ -9,7 +9,7 @@ signal bought(json: String)
 signal restored(json: String)
 
 const PRICES := {
-	"bb_coins_pocket": "$0.99", "bb_coins_stack": "$2.99", "bb_coins_briefcase": "$6.99",
+	"bb_coins_pocket": "$0.99", "bb_coins_stack": "$2.49", "bb_coins_briefcase": "$5.99",
 	"bb_coins_vault": "$14.99", "bb_founder": "$4.99", "bb_plus_monthly": "$1.99",
 }
 
@@ -20,6 +20,8 @@ var missing: Array = []
 var user := ""
 ## Signing the player in fails, as without a network.
 var refuse_player := false
+## Signing in never answers.
+var silent := false
 ## Restoring fails.
 var refuse_restore := false
 ## Every purchase asked for, in order.
@@ -32,6 +34,8 @@ var delay := 3
 
 
 func start(_key: String, user_id: String) -> void:
+	if silent:
+		return
 	await _wait()
 	if not refuse_player:
 		user = user_id

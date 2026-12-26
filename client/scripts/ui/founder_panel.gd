@@ -41,6 +41,8 @@ var _age_box: VBoxContainer
 var _status: Label
 var _locked_box: VBoxContainer
 var _buy_button: Button
+## A payment or a restore started here is still open.
+var _paying := false
 var _studio_box: VBoxContainer
 var _use_toggle: CheckButton
 var _minis: Array[CardView] = []
@@ -94,6 +96,10 @@ func _init() -> void:
 	close.pressed.connect(_close)
 	column.add_child(close)
 	apply_state({})
+
+
+func _ready() -> void:
+	Net.purchases_arrived.connect(_on_purchases_arrived)
 
 
 # ---- Building -----------------------------------------------------------------
@@ -609,26 +615,48 @@ func _on_use_toggled(on: bool) -> void:
 
 
 func _on_buy() -> void:
+	_paying = true
 	_buy_button.disabled = true
 	_status.text = StoreWords.OPENING
 	var result := await Net.buy(String(state.get("productId", "bb_founder")))
-	var words := StoreWords.ending(result) if result != Purchases.Result.BOUGHT else ""
+	var words := StoreWords.ending(result)
 	if result == Purchases.Result.BOUGHT:
 		_status.text = StoreWords.PAID
-		if (await Net.sync_purchases()).is_empty():
-			words = StoreWords.PAID_OFFLINE
-	await refresh()
-	# After the refresh, which writes its own line.
-	if not words.is_empty() and not state.get("owned", false):
-		_status.text = words
+		words = StoreWords.after_paying(await Net.sync_purchases(), false)
+	await _finish_paying(words)
 
 
 func _on_restore() -> void:
+	_paying = true
 	_status.text = StoreWords.RESTORING
 	var res := await Net.restore_purchases()
+	await _finish_paying(StoreWords.restored(res, false))
+
+
+func _finish_paying(words: String) -> void:
 	await refresh()
+	_paying = false
+	# After the refresh, which writes its own line.
 	if not state.get("owned", false):
-		_status.text = StoreWords.restored(res, false)
+		_status.text = words
+	_tell_news()
+
+
+## Something paid for landed while this page may be open.
+func _on_purchases_arrived() -> void:
+	if not is_visible_in_tree() or _paying:
+		return
+	if not state.get("owned", false):
+		await refresh()
+	_tell_news()
+
+
+func _tell_news() -> void:
+	if not is_visible_in_tree():
+		return
+	var words := StoreWords.thanks(Net.take_purchase_news())
+	if not words.is_empty():
+		_status.text = words
 
 
 ## Own pictures still under review are served to their owner for the preview.

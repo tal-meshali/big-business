@@ -88,6 +88,8 @@ export function coinPurchases(body: unknown, testStore = false): CoinPurchase[] 
 
 /** What a refund webhook says about a coin pack. */
 export interface CoinRefund {
+  /** RevenueCat's id of the event, the same each time it is sent; '' when missing. */
+  eventId: string;
   /** The store took the refund back (Apple does this after a dispute): the coins return. */
   reversed: boolean;
   productId: string;
@@ -107,5 +109,5 @@ export function coinRefund(body: unknown): CoinRefund | null {
   const productId = idText(ev['product_id']);
   if (!packByProduct(productId)) return null;
   const at = ev['purchased_at_ms'];
-  return { reversed, productId, storeTx: idText(ev['transaction_id']), boughtAt: typeof at === 'number' && isFinite(at) ? Math.floor(at / 1000) : 0 };
+  return { eventId: idText(ev['id']), reversed, productId, storeTx: idText(ev['transaction_id']), boughtAt: typeof at === 'number' && isFinite(at) ? Math.floor(at / 1000) : 0 };
 }

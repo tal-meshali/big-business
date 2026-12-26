@@ -26,7 +26,6 @@ const CONFIRM_SECONDS := 3.0
 const CONFIRM_GUARD_MSEC := 400
 ## Room before a price for the coin drawn there.
 const COIN_GAP := "      "
-const FOUNDER_THANKS := "Founder is yours. Welcome!"
 
 ## One entry per skin: {id, slot, coins, button, label, row}.
 var rows: Array[Dictionary] = []
@@ -64,9 +63,6 @@ var _confirming := ""
 var _asked_at := 0
 ## Counts first taps, so an older question's timer cannot close a newer one.
 var _ask_no := 0
-## Purchases that arrived while the shop was shut, to thank for on opening.
-var _news: Array = []
-var _news_founder := false
 var _configured := false
 ## A payment sheet or a restore is open; nothing else may start.
 var _busy := false
@@ -101,15 +97,15 @@ func _init() -> void:
 	_scroll.add_child(frame)
 
 	page.add_child(_section("Coins"))
+	_debt = UiTheme.body("A refund took back coins that were already spent. Coins you earn fill the gap first.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.RED_INK)
+	_debt.visible = false
+	page.add_child(_debt)
 	_grid = GridContainer.new()
 	_grid.columns = 2
 	_grid.add_theme_constant_override("h_separation", UiTheme.dp(10))
 	_grid.add_theme_constant_override("v_separation", UiTheme.dp(8))
 	page.add_child(_grid)
 	page.add_child(_soft("You also earn coins in every game. They never expire."))
-	_debt = UiTheme.body("A refund took back coins that were already spent. Coins you earn fill the gap first.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.RED_INK)
-	_debt.visible = false
-	page.add_child(_debt)
 
 	_build_founder(page)
 	_build_plus(page)
@@ -139,7 +135,8 @@ func _init() -> void:
 	founder_panel.visible = false
 	_stack(founder_panel, founder_panel.is_cropping, founder_panel.close_crop)
 	# Bought or restored in there: this page must not go on offering it.
-	founder_panel.closed.connect(refresh)
+	founder_panel.closed.connect(_on_page_closed)
+	designer_panel.closed.connect(_on_page_closed)
 	stats_panel = StatsPanel.new()
 	stats_panel.visible = false
 	_stack(stats_panel)
@@ -155,7 +152,7 @@ func _ready() -> void:
 	# Opened with no connection: fills in once there is one.
 	Net.connected.connect(func() -> void:
 		if visible and not _busy:
-			refresh())
+			_load())
 	Net.purchases_arrived.connect(_on_purchases_arrived)
 
 
@@ -186,6 +183,11 @@ func _build_founder(page: Control) -> void:
 		_founder_perks.add_child(PerkLine.new(perk))
 	_founder_buy = _button("Get Founder", "primary")
 	_founder_buy.pressed.connect(_on_buy_founder)
+	# Lies down pale when off, like the stacks beside it.
+	var off := GlossBox.make(UiTheme.PLATE, UiTheme.dp(12), UiTheme.dp(5), 2)
+	off.sunk = true
+	_founder_buy.add_theme_stylebox_override("disabled", off)
+	_founder_buy.add_theme_color_override("font_disabled_color", UiTheme.INK_SOFT)
 	stack.add_child(_founder_buy)
 	var doors := HBoxContainer.new()
 	doors.add_theme_constant_override("separation", UiTheme.dp(8))
@@ -249,40 +251,46 @@ func open() -> void:
 	SheetMotion.open(self)
 	_scroll.scroll_vertical = 0
 	_refresh_founder()
+	await _load()
+
+
+## Catalog, prices, and what was paid for since the last look.
+func _load() -> void:
 	await refresh()
 	# WHY every visit: a payment that finished while the app was shut (or a
 	# parent said yes to hours later) shows up here at the latest.
 	if _can_sell() and not _busy:
 		var res: Dictionary = await Net.sync_purchases()
 		if not res.is_empty():
-			_note_news(res)
+			apply_owned(res.get("owned", []))
 	_tell_news()
 
 
-## A payment landed with nobody waiting for it (Net.purchases_arrived).
-func _on_purchases_arrived(res: Dictionary) -> void:
-	_note_news(res)
-	if not visible:
-		return
-	if not _busy:
+## Thanks for what arrived, when the player is looking at this page: not
+## under another one, and not while a payment is still being worked on.
+## True when there was something. What nobody could read yet stays in Net.
+func _tell_news() -> bool:
+	if not visible or _busy or founder_panel.visible or designer_panel.visible or stats_panel.visible:
+		return false
+	var news: Dictionary = Net.take_purchase_news()
+	if news.is_empty():
+		return false
+	sfx.play("gold" if news.has("coins") else "fanfare")
+	_status.text = StoreWords.thanks(news)
+	return true
+
+
+## Something paid for landed with this page perhaps open.
+func _on_purchases_arrived() -> void:
+	if visible and not _busy:
+		await refresh()
 		_tell_news()
-	if founder_panel.visible and not founder_panel.state.get("owned", false):
-		await founder_panel.refresh()
 
 
-## Takes over what a sync brought; the thanks wait until the player looks.
-func _note_news(res: Dictionary) -> void:
-	_news.append_array(res.get("credited", []))
-	_news_founder = _news_founder or (res.get("owned", []).has("founder") and not owned.has("founder") and not founder.is_empty())
-	apply_owned(res.get("owned", owned))
-
-
-func _tell_news() -> void:
-	if not _thank({"credited": _news}) and _news_founder:
-		sfx.play("fanfare")
-		_status.text = FOUNDER_THANKS
-	_news.clear()
-	_news_founder = false
+## Back from a page over this one: what was bought there shows here.
+func _on_page_closed() -> void:
+	await refresh()
+	_tell_news()
 
 
 func _on_open_designer() -> void:
@@ -534,7 +542,7 @@ func _buy_skin(r: Dictionary) -> void:
 	var id: String = r["id"]
 	_confirming = ""
 	_set_busy(true)
-	var res: Dictionary = await Net.buy_skin(id)
+	var res: Dictionary = await Net.buy_skin(id, int(r["coins"]))
 	_set_busy(false)
 	if not res.get("ok", false):
 		# WHY look first: an answer that got lost may still have been a sale.
@@ -572,39 +580,50 @@ func _use(r: Dictionary) -> void:
 func _set_busy(on: bool) -> void:
 	_busy = on
 	_refresh_all()
-	if not on:
-		_tell_news()
 
 
 func _on_buy_pack(tile: CoinPackTile) -> void:
 	tile.waiting = true
-	await _pay(tile.product_id, "")
+	await _pay(tile.product_id)
 	if is_instance_valid(tile):
 		tile.waiting = false
 
 
 func _on_buy_founder() -> void:
-	await _pay(String(founder.get("productId", "bb_founder")), FOUNDER_THANKS)
+	await _pay(String(founder.get("productId", "bb_founder")))
 
 
 func _on_plus() -> void:
-	await _pay(String(plus.get("productId", "bb_plus_monthly")), "Welcome to Plus!")
+	await _pay(String(plus.get("productId", "bb_plus_monthly")))
 
 
-## Opens the payment sheet for one product and says how it ended. Coins
-## thank for themselves (`_thank`); `thanks` is for the rest.
-func _pay(product_id: String, thanks: String) -> void:
+## Opens the payment sheet for one product and says how it ended.
+func _pay(product_id: String) -> void:
 	if _busy:
 		return
 	_set_busy(true)
 	_status.text = StoreWords.OPENING
 	var result: Purchases.Result = await Net.buy(product_id)
+	var words := StoreWords.ending(result)
 	if result == Purchases.Result.BOUGHT:
 		_status.text = StoreWords.PAID
-		await _sync(thanks)
-	else:
-		_status.text = StoreWords.ending(result)
+		var before: int = Net.coins
+		var stack := _coins_of(product_id)
+		var res: Dictionary = await Net.sync_purchases()
+		words = StoreWords.after_paying(res, stack > 0 and Net.coins >= before + stack)
+		if not res.is_empty():
+			apply_owned(res.get("owned", []))
+	_status.text = words
 	_set_busy(false)
+	_tell_news()
+
+
+## How many coins a stack brings; 0 for what is not a stack.
+func _coins_of(product_id: String) -> int:
+	for tile in packs:
+		if tile.product_id == product_id:
+			return tile.coins
+	return 0
 
 
 func _on_restore() -> void:
@@ -617,42 +636,10 @@ func _on_restore() -> void:
 	var res: Dictionary = await Net.restore_purchases()
 	if not res.is_empty():
 		apply_owned(res.get("owned", []))
-	if not _thank(res):
-		_status.text = StoreWords.restored(res, owned.any(func(id: Variant) -> bool: return not before.has(id)))
+	_status.text = StoreWords.restored(res, owned.any(func(id: Variant) -> bool: return not before.has(id)))
 	_restore_button.disabled = false
 	_set_busy(false)
-
-
-## Fetches what was just paid for. `thanks` is for what is not coins.
-func _sync(thanks: String) -> void:
-	var before := owned.duplicate()
-	var res: Dictionary = await Net.sync_purchases()
-	if res.is_empty():
-		_status.text = StoreWords.PAID_OFFLINE
-		return
-	apply_owned(res.get("owned", []))
-	if _thank(res):
-		return
-	if thanks.is_empty() or owned == before:
-		# RevenueCat or our server is still behind; Net keeps asking.
-		_status.text = StoreWords.PAID_LATE
-		return
-	sfx.play("fanfare")
-	_status.text = thanks
-
-
-## Says which coins a sync brought. True when there were any.
-func _thank(res: Dictionary) -> bool:
-	var coins := 0
-	var test := false
-	for c in res.get("credited", []):
-		coins += int(c.get("coins", 0))
-		test = test or bool(c.get("sandbox", false))
-	if coins == 0:
-		return false
-	sfx.play("gold")
-	_status.text = "+%s coins. %s" % [CoinPackTile.grouped(coins), "A test purchase: no money was charged." if test else "Thank you!"]
-	return true
+	_tell_news()
 
 
 ## Updates ownership from a server answer (a refund removes a skin here too).

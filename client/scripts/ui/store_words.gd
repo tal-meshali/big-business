@@ -22,6 +22,15 @@ static func ending(result: Purchases.Result) -> String:
 	return "The store couldn't finish this. If you were charged, Restore purchases brings it in."
 
 
+## After a payment, once the server was asked (`res`), when nothing has
+## arrived. `coins_up` when the balance grew anyway: the server had said so
+## in an answer that got lost.
+static func after_paying(res: Dictionary, coins_up: bool) -> String:
+	if coins_up:
+		return "Paid, and your coins are here. Thank you!"
+	return PAID_OFFLINE if res.is_empty() else PAID_LATE
+
+
 ## After Net.restore_purchases. `found` when something came back.
 static func restored(res: Dictionary, found: bool) -> String:
 	if res.is_empty():
@@ -33,6 +42,22 @@ static func restored(res: Dictionary, found: bool) -> String:
 	if not res.get("restored", true):
 		return "The store did not answer. Try again in a moment."
 	return "Your purchases are up to date."
+
+
+## The thanks for Net.take_purchase_news(); "" for no news.
+static func thanks(news: Dictionary) -> String:
+	var words := PackedStringArray()
+	if news.get("founder", false):
+		words.append("Founder is yours. Welcome!")
+	if news.get("plus", false):
+		words.append("Welcome to Plus!")
+	if int(news.get("coins", 0)) > 0:
+		words.append("+%s coins." % CoinPackTile.grouped(int(news["coins"])))
+	if news.get("test", false):
+		words.append("A test purchase: no money was charged.")
+	elif words.size() == 1 and news.has("coins"):
+		words.append("Thank you!")
+	return " ".join(words)
 
 
 ## Why nothing can be bought in this build.

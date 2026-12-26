@@ -193,7 +193,7 @@ func _build_record() -> Control:
 	box.add_child(_rule())
 	_add_row(box, "season", "Season", "season").tooltip_text = "Season standings"
 	_add_row(box, "club", "Club", "clubs").tooltip_text = "Clubs"
-	_add_row(box, "look", "Look", "look").tooltip_text = "Card backs and table felts"
+	_add_row(box, "look", "Cards and table", "look").tooltip_text = "Card backs and table felts"
 	return panel
 
 

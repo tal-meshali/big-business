@@ -81,19 +81,19 @@ func _draw() -> void:
 	draw_set_transform_matrix(bend)
 	AvatarArt.figure(self, Vector2(0, -AvatarArt.LEGS * h), h, look, mood, t, {"legs": AvatarArt.LEGS}, bend, 2.0 * s)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
-	var r := 30.0 * s
-	var c := Vector2(size.x - r - 8.0 * s, size.y - r - 30.0 * s)
-	AvatarView.portrait(self, c, r, 1.6 * s, look, AvatarView.BACKS[0], tier)
 	var font := UiTheme.ui_font()
 	var px := int(UiTheme.TYPE_CAPTION * s)
 	var text := "At the table"
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var r := 30.0 * s
+	var c := Vector2(size.x - maxf(r, w / 2.0) - 16.0 * s, size.y - r - 30.0 * s)
+	AvatarView.portrait(self, c, r, 1.6 * s, look, AvatarView.BACKS[0], tier)
 	draw_string(font, Vector2(c.x - w / 2.0, c.y + r + 15.0 * s), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.TEXT)
 
 
 ## A felt podium with a gold rim, as the table in the lobby.
 func _podium(at: Vector2) -> void:
-	var wide := minf(size.x * 0.3, 120.0 * s)
+	var wide := minf(size.x * 0.26, 110.0 * s)
 	for part: Array in [[10.0, 3.0, UiTheme.OUTLINE], [8.0, 0.0, UiTheme.GOLD_DEEP], [0.0, 3.0, UiTheme.OUTLINE], [0.0, 0.0, UiTheme.GOLD], [0.0, -5.0, UiTheme.GOLD_PALE]]:
 		var grow: float = part[1] * s
 		_ellipse(at + Vector2(0, part[0] * s), Vector2(wide + grow, wide * 0.17 + grow), part[2])

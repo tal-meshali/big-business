@@ -39,7 +39,12 @@ const HAT_TOP := {"hat_none": 0.0, "hat_cap": 0.96, "hat_beanie": 1.03, "hat_par
 const KIND_TOP := {"fox": 1.02, "cat": 1.0, "rabbit": 1.15, "owl": 0.98, "bull": 1.0, "frog": 0.95, "bear": 0.94, "giraffe": 1.0, "lion": 0.97, "dinosaur": 0.99}
 const LEGS := 0.27
 
+## Most shapes kept as a mesh; past it they are drawn without one.
+const MESHES := 4000
+
+## Shape to its mesh, and the shapes drawn once so far (_fill).
 static var _meshes: Dictionary = {}
+static var _seen: Dictionary = {}
 static var _body := PackedVector2Array()
 static var _pen: AvatarArt
 
@@ -540,6 +545,11 @@ func _arm(look: Dictionary, x: float, mood: Mood, t: float, opts: Dictionary) ->
 func _head(look: Dictionary, mood: Mood, t: float) -> void:
 	var kind := String(look["kind"])
 	var skin := skin_of(look)
+	# A frog's eyes sit on top of its head: any hat goes on behind them.
+	if kind == "frog":
+		_up -= 0.07
+		_hat(String(look["hat"]))
+		_up += 0.07
 	_ears(kind, skin)
 	_dot(Vector2(0, -0.7), 0.2 + _l * 0.6, INK)
 	_dot(Vector2(0, -0.7), 0.2 - _l * 0.4, skin)
@@ -549,11 +559,8 @@ func _head(look: Dictionary, mood: Mood, t: float) -> void:
 	if kind == "person":
 		_hair_front(look)
 	_glasses(String(look["glasses"]), -0.87 if kind == "frog" else -0.735, 0.105 if kind == "frog" else 0.078)
-	var up := _up
-	if kind == "frog":
-		_up -= 0.09
-	_hat(String(look["hat"]))
-	_up = up
+	if kind != "frog":
+		_hat(String(look["hat"]))
 
 
 func _ears(kind: String, fur: Color) -> void:
@@ -578,6 +585,7 @@ func _ears(kind: String, fur: Color) -> void:
 			"bull":
 				var horn := PackedVector2Array([Vector2(x * 0.15, -0.8), Vector2(x * 0.27, -0.84), Vector2(x * 0.3, -0.99)])
 				_line(horn, INK, 0.062 + _l * 1.6)
+				_dot(horn[2], 0.031 + _l * 0.8, INK)
 				_line(horn, CREAM, 0.062)
 				_dot(horn[2], 0.031, CREAM)
 			"giraffe":
@@ -811,6 +819,8 @@ func _cap_of_hair(c: Color, edge: Array) -> void:
 func _glasses(style: String, y: float, x_eye: float) -> void:
 	var r := 0.062 if x_eye < 0.1 else 0.07
 	var gap := x_eye - r
+	# At a seat's size the ink line would fill the lenses.
+	var rim := minf(_l * 1.3, r * 0.42)
 	match style:
 		"glasses_round", "glasses_square", "glasses_3d", "glasses_shades":
 			var bridge := maxf(gap, 0.012)
@@ -820,14 +830,14 @@ func _glasses(style: String, y: float, x_eye: float) -> void:
 				_line(PackedVector2Array([c + Vector2(x * r, -0.01), Vector2(x * 0.195, y - 0.025)]), INK, _l * 1.2)
 				match style:
 					"glasses_round":
-						_dot(c, r, Color(1, 1, 1, 0.35))
-						_bow(c, r, 0.0, TAU, INK, _l * 1.3)
+						_dot(c, r, Color(1, 1, 1, 0.2))
+						_bow(c, r, 0.0, TAU, INK, rim)
 						_bow(c, r * 0.62, PI * 1.1, PI * 1.45, Color.WHITE, _l * 0.8)
 					"glasses_square":
-						var box := _rect(c.x - r, c.y - r * 0.78, r * 2.0, r * 1.6)
-						_poly(box, Color(1, 1, 1, 0.35))
-						box.append(box[0])
-						_line(box, Color("#7A2A3A"), _l * 1.9)
+						var box := _round_rect(c.x - r, c.y - r * 0.8, r * 2.0, r * 1.6, r * 0.3)
+						_poly(box, Color(1, 1, 1, 0.2))
+						box.append_array(box.slice(0, 2))
+						_line(box, Color("#B3304A"), rim)
 					"glasses_3d":
 						_poly(_rect(c.x - r * 1.05, c.y - r * 0.85, r * 2.1, r * 1.7), Color.WHITE)
 						_poly(_rect(c.x - r * 0.72, c.y - r * 0.52, r * 1.44, r * 1.04), Color("#FF4B5E") if x < 0 else Color("#3CC6F4"))
@@ -1174,22 +1184,29 @@ func _region() -> PackedVector2Array:
 
 
 ## WHY a mesh kept by shape: up to seven figures a frame, and drawing a
-## polygon cuts it into triangles anew each time.
+## polygon cuts it into triangles anew each time. Only a shape that comes back
+## is kept: one that moves is new in every frame. A kept mesh is never freed,
+## as a canvas item that is not redrawn goes on pointing at it.
 func _fill(pts: PackedVector2Array, col: Color) -> void:
-	var key := hash(pts)
-	if not _meshes.has(key):
-		if _meshes.size() > 4000:
-			_meshes.clear()
-		var tris := Geometry2D.triangulate_polygon(pts)
-		if tris.is_empty():
-			_meshes[key] = null
-		else:
-			var arrays := []
-			arrays.resize(Mesh.ARRAY_MAX)
-			arrays[Mesh.ARRAY_VERTEX] = pts
-			arrays[Mesh.ARRAY_INDEX] = tris
-			var mesh := ArrayMesh.new()
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-			_meshes[key] = mesh
-	if _meshes[key] != null:
-		_g.draw_mesh(_meshes[key], null, Transform2D(0.0, Vector2(_k, _k), 0.0, Vector2.ZERO), col)
+	var to := Transform2D(0.0, Vector2(_k, _k), 0.0, Vector2.ZERO)
+	if _meshes.has(pts):
+		_g.draw_mesh(_meshes[pts], null, to, col)
+		return
+	var tris := Geometry2D.triangulate_polygon(pts)
+	if tris.is_empty():
+		return
+	if not _seen.has(pts) or _meshes.size() >= MESHES:
+		if _seen.size() >= MESHES:
+			_seen.clear()
+		_seen[pts] = true
+		RenderingServer.canvas_item_add_triangle_array(_g.get_canvas_item(), tris, to * pts, PackedColorArray([col]))
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = pts
+	arrays[Mesh.ARRAY_INDEX] = tris
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_meshes[pts] = mesh
+	_seen.erase(pts)
+	_g.draw_mesh(mesh, null, to, col)

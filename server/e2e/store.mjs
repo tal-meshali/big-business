@@ -87,13 +87,13 @@ same(again.coins, start + 1200, 'coins after the second');
 log('bought again, paid again');
 
 // 3. Coins buy looks.
-const skin = await a.call('buy_skin', { id: 'back_gilded' });
+const skin = await a.call('buy_skin', { id: 'back_gilded', price: 400 });
 same([skin.coins, skin.owned], [start + 800, ['back_gilded']], 'buy_skin');
-same(await refused(a, 'buy_skin', { id: 'back_gilded' }, 'a second gilded back'), 'already yours', 'bought twice');
+same(await refused(a, 'buy_skin', { id: 'back_gilded', price: 400 }, 'a second gilded back'), 'already yours', 'bought twice');
 same((await a.call('equip_cosmetic', { slot: 'cardBack', id: 'back_gilded' })).ok, true, 'equip');
 same((await a.call('sync_purchases')).owned, ['back_gilded'], 'a sync keeps what coins bought');
 const poor = await player('Poor');
-same(await refused(poor, 'buy_skin', { id: 'back_gilded' }, 'a skin without coins'), 'not enough coins', 'too few coins');
+same(await refused(poor, 'buy_skin', { id: 'back_gilded', price: 400 }, 'a skin without coins'), 'not enough coins', 'too few coins');
 log('coins buy a skin once, and only with enough');
 
 // 4. Founder.
@@ -104,8 +104,8 @@ for (const id of ['founder', 'designer', 'back_gilded', 'back_blueprint', 'table
 log('Founder brings Designer and every skin');
 
 // 5. Refunds, on real Postgres. Spend first, so the balance goes below zero.
-await a.call('buy_skin', { id: 'back_blueprint' });
-await a.call('buy_skin', { id: 'table_walnut' });
+await a.call('buy_skin', { id: 'back_blueprint', price: 300 });
+await a.call('buy_skin', { id: 'table_walnut', price: 350 });
 const before = await coins(a);
 same(await refund(a, 'bb_coins_stack', first), 200, 'refund webhook');
 same(await coins(a), before - 600, 'a refund takes the coins');

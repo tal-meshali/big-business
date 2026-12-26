@@ -13,8 +13,8 @@ The same product ids in both stores. An id can never be used again once deleted,
 | Product id | Type | What the player gets | Suggested price |
 |---|---|---|---|
 | `bb_coins_pocket` | Consumable | 200 coins | $0.99 |
-| `bb_coins_stack` | Consumable | 600 coins | $2.99 |
-| `bb_coins_briefcase` | Consumable | 1,500 coins | $6.99 |
+| `bb_coins_stack` | Consumable | 600 coins | $2.49 |
+| `bb_coins_briefcase` | Consumable | 1,500 coins | $5.99 |
 | `bb_coins_vault` | Consumable | 4,000 coins | $14.99 |
 | `bb_founder` | Non-consumable | Founder, with Designer and every card back and table sold in the shop | $4.99 |
 
@@ -87,7 +87,7 @@ RevenueCat's **Test Store** sells pretend products in a debug build, which is en
 
 ## How it works
 
-`client/scripts/net/purchases.gd` talks to our own small plugin, BBStore (`ios/store`, `android/store`), which wraps RevenueCat's SDK. After a payment the app calls `sync_purchases`; the server asks RevenueCat what this player bought, and pays each coin purchase once: its RevenueCat id becomes a row in `coin_purchases` in the same database step that raises the balance. The app, a retry and the webhook can all ask at the same moment and the coins still arrive once. When a payment is waiting for approval, or the answer got lost, the app keeps asking for a few minutes and again whenever it comes back to the front. A refund takes the coins back; if they were spent the balance goes below zero and earned coins fill it first.
+`client/scripts/net/purchases.gd` talks to our own small plugin, BBStore (`ios/store`, `android/store`), which wraps RevenueCat's SDK. After a payment the app calls `sync_purchases`; the server asks RevenueCat what this player bought, and pays each coin purchase once: its RevenueCat id becomes a row in `coin_purchases` in the same database step that raises the balance. The app, a retry and the webhook can all ask at the same moment and the coins still arrive once. When a payment is waiting for approval, or the answer got lost, the app keeps asking for a few minutes and again whenever it comes back to the front. A refund takes the coins back; if they were spent the balance goes below zero and earned coins fill it first. RevenueCat tells us of a refund five times in about 80 minutes; if our server was down for all of that, send the event again from the customer's page in RevenueCat.
 
 When you delete an account by hand, its purchase rows stay under the system user in `coin_purchases` (find them by `userId`): keep them for as long as a refund can still come, then delete them, and delete the customer in RevenueCat.
 

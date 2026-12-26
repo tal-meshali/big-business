@@ -142,13 +142,14 @@ export function setGranted(nk: nkruntime.Nakama, userId: string, id: string, rev
 
 /**
  * Buys the skin `id` with coins: the coins leave and the skin arrives in one
- * storage batch. Returns '' or why not, in words for the player.
+ * storage batch, if the price is still the one the player saw. Returns '' or why not, in words for the player.
  */
-export function buySkin(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, id: string): string {
+export function buySkin(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, id: string, seen: unknown): string {
   const skin = skinById(id);
   if (!skin || skin.coins <= 0) return 'unknown item';
   const { row, version } = loadPurchases(nk, userId);
   if (activeOwned(row, Date.now()).indexOf(id) >= 0) return 'already yours';
+  if (seen !== skin.coins) return 'price changed';
   const next: OwnedRow = { ...row, coinBought: row.coinBought.concat(id) };
   if (changeCoins(nk, userId, -skin.coins, [purchaseWrite(userId, next, version)], true)) {
     logger.info('coins: %s bought %s (-%d)', userId, id, skin.coins);

@@ -93,7 +93,7 @@ func _run() -> void:
 	_shop.packs[1].waiting = false
 	_shop._set_busy(false)
 	net.set_coins(940)
-	_shop._thank({"credited": [{"productId": "bb_coins_stack", "coins": 600, "sandbox": true}]})
+	_shop._status.text = StoreWords.thanks({"coins": 600, "test": true})
 	await create_timer(1.2).timeout
 	await _shot("shop_bought")
 	_shop.apply_owned(["founder", "designer", "back_gilded", "back_blueprint", "table_walnut"])

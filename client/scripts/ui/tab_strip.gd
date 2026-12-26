@@ -1,9 +1,9 @@
 class_name TabStrip
 extends Control
-## A row of tabs on a sunken night track, for screens split into pages
+## A row of tabs on a lavender track, for screens split into pages
 ## instead of one long scroll (the rules, the quests). The picked tab sits
-## on a gold glossy pill that slides to the next pick; the others are
-## lilac and their icons dimmed. Each tab has a caption and, optionally, a
+## on a gold pill that slides to the next pick; the others are
+## quieter and their icons dimmed. Each tab has a caption and, optionally, a
 ## GameIcons icon above it. Tap a tab, or use left / right when the strip
 ## has keyboard focus.
 
@@ -13,7 +13,7 @@ signal tab_selected(index: int)
 ## Pill slide, seconds. Short, ease-out: it answers a tap.
 const SLIDE := 0.22
 ## Inactive icons fade back so the picked tab leads.
-const IDLE_ICON_ALPHA := 0.6
+const IDLE_ICON_ALPHA := 0.82
 
 ## [{"label": String, "icon": String (GameIcons kind, or "")}]
 var tabs: Array = []
@@ -33,6 +33,9 @@ var _track: StyleBoxFlat
 var _ring: StyleBoxFlat
 var _press: StyleBoxFlat
 var _pressed_tab := -1
+## The picked pill, held and sliding under the finger.
+var _sliding := false
+var _press_x := 0.0
 ## One child per icon, so each can fade on its own.
 var _icons: Array[Control] = []
 
@@ -51,18 +54,18 @@ func setup(p_tabs: Array, p_s: float) -> void:
 	_pill_down = GlossBox.make(pill_color, 11 * s, 3 * s, 2 * s, true)
 	_track = StyleBoxFlat.new()
 	# Opaque, so the strip reads the same on any surface behind it.
-	_track.bg_color = UiTheme.NIGHT
-	_track.border_color = UiTheme.OUTLINE
+	_track.bg_color = UiTheme.PLATE
+	_track.border_color = UiTheme.PLATE_EDGE
 	_track.set_border_width_all(maxi(2, int(2 * s)))
 	_track.set_corner_radius_all(int(14 * s))
 	_track.anti_aliasing = true
 	_ring = StyleBoxFlat.new()
 	_ring.draw_center = false
-	_ring.border_color = Color.WHITE
+	_ring.border_color = UiTheme.VIOLET
 	_ring.set_border_width_all(maxi(2, int(2 * s)))
 	_ring.set_corner_radius_all(int(12 * s))
 	_press = StyleBoxFlat.new()
-	_press.bg_color = Color(UiTheme.ROYAL_GLOW, 0.45)
+	_press.bg_color = UiTheme.PLATE_EDGE
 	_press.set_corner_radius_all(int(11 * s))
 	_press.anti_aliasing = true
 	for c in _icons:
@@ -156,6 +159,11 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			_pressed_tab = _tab_at(event.position.x)
+			_press_x = event.position.x
+		elif _sliding:
+			if event.canceled:
+				_set_pill(float(current))
+			_drop()
 		else:
 			# Like a button: letting go off the strip cancels the pick.
 			var inside := Rect2(Vector2.ZERO, size).has_point(event.position)
@@ -166,12 +174,47 @@ func _gui_input(event: InputEvent) -> void:
 		_layout_icons()
 		queue_redraw()
 		accept_event()
+	elif event is InputEventMouseMotion and _pressed_tab >= 0:
+		_slide(event.position.x)
+		accept_event()
 	elif event.is_action_pressed("ui_right") or event.is_action_pressed("ui_left"):
 		var step := 1 if event.is_action_pressed("ui_right") else -1
 		if is_layout_rtl():
 			step = -step
 		_pick(clampi(current + step, 0, tabs.size() - 1))
 		accept_event()
+
+
+## The pill follows a finger that started on it, as in the system's own
+## segmented controls; the page changes when the finger lifts.
+func _slide(x: float) -> void:
+	if not _sliding:
+		if _pressed_tab != current or absf(x - _press_x) < UiTheme.dp(6):
+			return
+		_sliding = true
+		if _tween != null:
+			_tween.kill()
+	var pad := 4.0 * s
+	var w := (size.x - pad * 2.0) / tabs.size()
+	var at := (x - pad) / w - 0.5
+	if is_layout_rtl():
+		at = tabs.size() - 1 - at
+	var before := roundi(_pill_at)
+	_set_pill(clampf(at, 0.0, tabs.size() - 1.0))
+	_pressed_tab = current
+	if roundi(_pill_at) != before:
+		Sfx.tick()
+
+
+## The finger let go of a sliding pill: it settles on the nearest tab.
+func _drop() -> void:
+	_sliding = false
+	_pressed_tab = -1
+	var to := roundi(_pill_at)
+	if to == current:
+		select(to)
+	else:
+		_pick(to)
 
 
 func _draw() -> void:
@@ -184,7 +227,7 @@ func _draw() -> void:
 		draw_style_box(_press, tab_rect(_pressed_tab))
 	var pill_held := _pressed_tab == current and absf(_pill_at - current) < 0.01
 	draw_style_box(_pill_down if pill_held else _pill, tab_rect(_pill_at))
-	var font := UiTheme.display_font()
+	var font := UiTheme.ui_font()
 	var icons := _has_icons()
 	for i in tabs.size():
 		var r := tab_rect(i)
@@ -203,7 +246,7 @@ func _draw() -> void:
 		var text_y := r.get_center().y - lip * 0.5 + px * 0.36 + sink
 		if icons:
 			text_y = r.end.y - lip - 8.0 * s + sink
-		var color := UiTheme.LILAC.lerp(UiTheme.OUTLINE, on)
+		var color := UiTheme.INK_SOFT.lerp(UiTheme.OUTLINE, on)
 		draw_string(font, Vector2(r.get_center().x - w / 2.0, text_y), label, HORIZONTAL_ALIGNMENT_LEFT, -1, px, color)
 	# WHY has_focus(true): a tap also focuses the strip, and the ring is
 	# only for keyboard and controller users, like Button's focus style.
@@ -213,6 +256,13 @@ func _draw() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED or what == NOTIFICATION_LAYOUT_DIRECTION_CHANGED:
+		_layout_icons()
+		queue_redraw()
+	elif what == NOTIFICATION_SCROLL_BEGIN:
+		# The sheet or a list took the finger over: no tab was tapped.
+		if _sliding:
+			_drop()
+		_pressed_tab = -1
 		_layout_icons()
 		queue_redraw()
 	elif what == NOTIFICATION_FOCUS_ENTER or what == NOTIFICATION_FOCUS_EXIT or what == NOTIFICATION_MOUSE_EXIT:

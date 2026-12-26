@@ -21,6 +21,7 @@ func _init() -> void:
 
 
 func _run() -> void:
+	SheetMotion.instant = true
 	var args := OS.get_cmdline_user_args()
 	var out_dir := args[0] if args.size() > 0 else "screenshots"
 	var height := int(args[1]) if args.size() > 1 else 1280

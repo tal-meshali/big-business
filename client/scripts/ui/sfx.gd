@@ -103,6 +103,21 @@ static func buzz(ms: int = 30) -> void:
 		Input.vibrate_handheld(ms)
 
 
+## The phone's own light tick, for a selection moving under the finger. It
+## follows the system's touch feedback setting as well as the game's.
+static func tick() -> void:
+	if not vibration_on:
+		return
+	if Engine.has_singleton("AndroidRuntime"):
+		var runtime := Engine.get_singleton("AndroidRuntime")
+		var activity = runtime.getActivity()
+		# 4 is HapticFeedbackConstants.CLOCK_TICK. Views belong to the UI thread.
+		activity.runOnUiThread(runtime.createRunnableFromGodotCallable(func() -> void:
+			activity.getWindow().getDecorView().performHapticFeedback(4)))
+	elif Engine.has_singleton("BBHaptics"):
+		Engine.get_singleton("BBHaptics").call("tick")
+
+
 static func load_settings() -> void:
 	if _loaded:
 		return

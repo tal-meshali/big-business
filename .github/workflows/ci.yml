@@ -62,6 +62,34 @@ jobs:
             echo "::error::The coin test hit a script error (see the log above)."
             exit 1
           fi
+      - name: Cards drag from the hand to the Portfolio and the Market
+        timeout-minutes: 3
+        run: |
+          set -o pipefail
+          ./godot --headless --path client --fixed-fps 60 --script res://tests/hand_drag.gd 2>&1 | tee drag.log
+          if grep -q "SCRIPT ERROR" drag.log; then
+            echo "::error::The card drag test hit a script error (see the log above)."
+            exit 1
+          fi
+      - name: Pop-ups slide and follow the finger, bottom tabs slide, buttons press
+        timeout-minutes: 3
+        run: |
+          set -o pipefail
+          ./godot --headless --path client --script res://tests/sheet_motion.gd 2>&1 | tee motion.log
+          ./godot --headless --path client --script res://tests/button_press.gd 2>&1 | tee press.log
+          ./godot --headless --path client --script res://tests/fields.gd 2>&1 | tee fields.log
+          if grep -q "SCRIPT ERROR" motion.log press.log fields.log; then
+            echo "::error::The sheet, button or field test hit a script error (see the log above)."
+            exit 1
+          fi
+      - name: Founder and Designer sheets scroll by touch, names empty, pictures load
+        run: |
+          set -o pipefail
+          ./godot --headless --path client --script res://tests/picture_sheets.gd 2>&1 | tee sheets.log
+          if grep -q "SCRIPT ERROR" sheets.log; then
+            echo "::error::The picture sheets test hit a script error (see the log above)."
+            exit 1
+          fi
 
   e2e:
     name: End-to-end (Nakama + Node client + Godot client)
@@ -117,6 +145,7 @@ jobs:
           ./godot --headless --path client --script res://tests/e2e_designer.gd
           ./godot --headless --path client --script res://tests/e2e_founder.gd
           ./godot --headless --path client --script res://tests/reconnect.gd
+          ./godot --headless --path client --script res://tests/play_again.gd
       - name: Nakama log on failure
         if: failure()
         run: tail -n 200 nakama.log
@@ -148,16 +177,25 @@ jobs:
       - name: Start with generated secrets
         run: |
           tools/make-prod-env.sh localhost > .env
-          docker compose -f docker-compose.prod.yml up -d --build
-          for i in $(seq 1 60); do curl -skf https://localhost/ >/dev/null && break; sleep 2; done
+          # WHY other host ports: something on GitHub's runners sometimes
+          # holds 443, and Caddy then cannot start. Only the host side moves.
+          cat > ci-ports.yml <<'YAML'
+          services:
+            caddy:
+              ports: !override
+                - "8080:80"
+                - "8443:443"
+          YAML
+          docker compose -f docker-compose.prod.yml -f ci-ports.yml up -d --build
+          for i in $(seq 1 60); do curl -skf https://localhost:8443/ >/dev/null && break; sleep 2; done
       - name: Every key from .env reaches Nakama
         run: |
           set -a; . ./.env; set +a
           docker compose -f docker-compose.prod.yml logs nakama > nakama.log
           grep -q "Big Business runtime loaded" nakama.log
           ! grep "insecure default" nakama.log
-          test "$(curl -sk -o /dev/null -w '%{http_code}' -u defaultkey: -X POST 'https://localhost/v2/account/authenticate/device?create=true' -d '{"id":"ci-device-000001"}')" = 401
-          curl -skf -u "$NAKAMA_SERVER_KEY:" -X POST 'https://localhost/v2/account/authenticate/device?create=true' -d '{"id":"ci-device-000001"}' > /dev/null
-          curl -skf -X POST "https://localhost/v2/rpc/analytics_report?http_key=$NAKAMA_HTTP_KEY&unwrap" -d '{"days":1}' > /dev/null
+          test "$(curl -sk -o /dev/null -w '%{http_code}' -u defaultkey: -X POST 'https://localhost:8443/v2/account/authenticate/device?create=true' -d '{"id":"ci-device-000001"}')" = 401
+          curl -skf -u "$NAKAMA_SERVER_KEY:" -X POST 'https://localhost:8443/v2/account/authenticate/device?create=true' -d '{"id":"ci-device-000001"}' > /dev/null
+          curl -skf -X POST "https://localhost:8443/v2/rpc/analytics_report?http_key=$NAKAMA_HTTP_KEY&unwrap" -d '{"days":1}' > /dev/null
       - if: failure()
         run: docker compose -f docker-compose.prod.yml logs

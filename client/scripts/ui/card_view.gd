@@ -8,10 +8,18 @@ extends Button
 ## custom deck (CardArt), its pictures fill the art window and the back.
 ## Press and hold for HOLD_SECONDS to look at a card closely: that emits
 ## card_held (and card_released on letting go) instead of card_pressed.
+## A `draggable` card follows the finger once it travels past HOLD_SLOP; the
+## table moves it (HandDrag), this only reports the finger.
 
 signal card_pressed(card_id: int)
 signal card_held(card: CardView)
 signal card_released(card: CardView)
+## The finger that came down at `from` picks this card up, moves it, and lets
+## go, at `at` on screen (canvas coordinates). `dropped` is false when the
+## drag was cut off (a call, another app) rather than let go.
+signal drag_started(card: CardView, from: Vector2, at: Vector2)
+signal drag_moved(card: CardView, at: Vector2)
+signal drag_ended(card: CardView, at: Vector2, dropped: bool)
 
 const W := 120.0
 const H := 168.0
@@ -63,6 +71,9 @@ var selected: bool = false:
 		if _lift_tween != null:
 			_lift_tween.kill()
 			_lift_tween = null
+		# A card still gliding back into the hand is put there first.
+		if _slide_tween != null and _slide_tween.is_running():
+			_slide_tween.custom_step(1.0)
 		# A card on its way out of the hand keeps where it is.
 		if not _leaving:
 			_lift_tween = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
@@ -72,6 +83,12 @@ var selected: bool = false:
 		queue_redraw()
 ## True from the moment a press becomes a hold until it is let go.
 var held: bool = false
+## May be picked up and dragged (hand cards you can play now).
+var draggable: bool = false
+## True while the finger carries the card.
+var dragging: bool = false
+## The drag began from a close-up, so its press was not a tap.
+var drag_from_hold: bool = false
 var _rest_y: float = 0.0
 var _lift_tween: Tween
 ## Set once the card has been played and is flying off the hand.
@@ -79,7 +96,9 @@ var _leaving: bool = false
 ## Moves the card to a new resting place in the hand (see slide_to).
 var _slide_tween: Tween
 var _press_down: bool = false
-var _press_pos := Vector2.ZERO
+## Where the finger came down, in canvas coordinates. WHY not on the card:
+## a card can glide home under a still finger, which must not count as a drag.
+var _press_at := Vector2.ZERO
 ## Bumped on every press and release so a stale hold timer does nothing.
 var _press_serial: int = 0
 var _swallow_press: bool = false
@@ -125,7 +144,7 @@ func _gui_input(event: InputEvent) -> void:
 		_press_serial += 1
 		if event.pressed:
 			_press_down = true
-			_press_pos = event.position
+			_press_at = get_global_transform() * event.position
 			_swallow_press = false
 			var serial := _press_serial
 			get_tree().create_timer(HOLD_SECONDS).timeout.connect(func() -> void:
@@ -136,9 +155,49 @@ func _gui_input(event: InputEvent) -> void:
 			if held:
 				held = false
 				card_released.emit(self)
-	elif event is InputEventMouseMotion and _press_down and not held:
-		if event.position.distance_to(_press_pos) > HOLD_SLOP:
+			if dragging:
+				_end_drag(get_global_transform() * event.position, not event.canceled)
+	elif event is InputEventMouseMotion and _press_down:
+		var at: Vector2 = get_global_transform() * event.position
+		if dragging:
+			drag_moved.emit(self, at)
+		elif at.distance_to(_press_at) > HOLD_SLOP * get_global_transform().get_scale().x:
 			_press_serial += 1
+			if draggable:
+				_begin_drag(at)
+
+
+func _notification(what: int) -> void:
+	# The phone may not tell of the lift once another app is in front.
+	if dragging and what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		_press_down = false
+		_end_drag(Vector2.ZERO, false)
+
+
+func _begin_drag(at: Vector2) -> void:
+	_stop_tweens()
+	drag_from_hold = held
+	# A close-up gives way to the drag.
+	if held:
+		held = false
+		card_released.emit(self)
+	# The lift that ends a drag must not also tap the card.
+	_swallow_press = true
+	dragging = true
+	drag_started.emit(self, _press_at, at)
+
+
+func _end_drag(at: Vector2, dropped: bool) -> void:
+	dragging = false
+	drag_ended.emit(self, at, dropped)
+
+
+func _stop_tweens() -> void:
+	for tw in [_lift_tween, _slide_tween]:
+		if tw != null:
+			tw.kill()
+	_lift_tween = null
+	_slide_tween = null
 
 
 func _begin_hold() -> void:
@@ -162,9 +221,9 @@ func set_rest_position(pos: Vector2) -> void:
 	_rest_y = pos.y
 
 
-## Glides the card to a new resting place and tilt in the hand, as when the
-## hand closes up after a card is played. It can no longer be tapped.
-func slide_to(pos: Vector2, rot: float, seconds: float) -> void:
+## Glides the card to a new resting place, tilt and scale, as when the hand
+## closes up after a card is played. It can no longer be tapped.
+func slide_to(pos: Vector2, rot: float, p_scale: float, seconds: float) -> void:
 	_rest_y = pos.y
 	selected = false
 	# WHY: the setter starts a lift tween on position:y; the slide owns
@@ -173,24 +232,40 @@ func slide_to(pos: Vector2, rot: float, seconds: float) -> void:
 		_lift_tween.kill()
 		_lift_tween = null
 	selectable = false
+	draggable = false
 	highlight = false
 	if _slide_tween != null:
 		_slide_tween.kill()
 	_slide_tween = create_tween().set_parallel().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	_slide_tween.tween_property(self, "position", pos, seconds)
 	_slide_tween.tween_property(self, "rotation", rot, seconds)
+	_slide_tween.tween_property(self, "scale", Vector2.ONE * p_scale, seconds)
+
+
+## Glides a card that was carried or dropped back to its place in the hand.
+## It can be tapped or picked up again on the way. A selected card stops
+## at its lifted place.
+func return_to(pos: Vector2, rot: float, p_scale: float, seconds: float) -> void:
+	_stop_tweens()
+	_rest_y = pos.y
+	# WHY a slight overshoot: the card was let go, so it lands with a little
+	# weight; nothing else about the hand moves.
+	_slide_tween = create_tween().set_parallel().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	var lift := Vector2(0, LIFT) if selected else Vector2.ZERO
+	_slide_tween.tween_property(self, "position", pos - lift, seconds).set_trans(Tween.TRANS_BACK)
+	_slide_tween.tween_property(self, "rotation", rot, seconds)
+	_slide_tween.tween_property(self, "scale", Vector2.ONE * p_scale, seconds)
+	# Over its neighbours until it is back among them.
+	_slide_tween.chain().tween_callback(func() -> void: z_index = 1 if selected else 0)
 
 
 ## Turns a hand card into a card in flight: no lift, no rings, no taps.
 ## The table then moves it to where it was played.
 func leave_hand() -> void:
 	_leaving = true
-	if _lift_tween != null:
-		_lift_tween.kill()
-		_lift_tween = null
-	if _slide_tween != null:
-		_slide_tween.kill()
-		_slide_tween = null
+	_stop_tweens()
+	draggable = false
+	dragging = false
 	selected = false
 	highlight = false
 	selectable = false
@@ -234,61 +309,62 @@ func _draw() -> void:
 	var display := UiTheme.display_font()
 	var text := UiTheme.ui_font()
 
-	# Colour band: share count on the left (the part still visible in a
-	# fanned hand), then "SHARE OF" over the short name.
+	# The left index stays legible when another share covers most of the card.
 	var band := Rect2(INSET, INSET, size.x - INSET * 2, BAND_H)
 	var band_box := StyleBoxFlat.new()
-	band_box.bg_color = color
-	band_box.border_color = Companies.INK
-	band_box.set_border_width_all(2)
-	band_box.set_corner_radius_all(5)
+	band_box.bg_color = color if text_on_band != Color.WHITE else color.darkened(0.16)
+	band_box.set_corner_radius_all(6)
 	draw_style_box(band_box, band)
 	var count := str(comp["shares"])
-	draw_string(display, Vector2(INSET + 6, INSET + BAND_H / 2.0 + 9), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 25, text_on_band)
-	var count_w := display.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, 25).x
-	var mid := (INSET + 6 + count_w + size.x - INSET) / 2.0
-	_draw_centered_text("SHARE OF", Vector2(mid, INSET + 13), 8, text_on_band, text)
+	var split := band.position.x + (43.0 if count.length() > 1 else 32.0)
+	var mid_y := band.get_center().y
+	_draw_centered_text(count, Vector2((INSET + split) / 2, mid_y), 23 if count.length() > 1 else 26, text_on_band, display)
+	draw_line(Vector2(split, mid_y - 12), Vector2(split, mid_y + 12), Color(text_on_band, 0.45), 1.0)
 	var short := String(look["short"]).to_upper()
-	# The short name shrinks to fit beside a two-digit count.
-	var room := size.x - INSET - 4 - (INSET + 6 + count_w + 4)
-	var short_px := 15
-	while short_px > 9 and display.get_string_size(short, HORIZONTAL_ALIGNMENT_LEFT, -1, short_px).x > room:
-		short_px -= 1
-	_draw_fit_text(short, Vector2(mid, INSET + 30), short_px, room, text_on_band, display)
+	var mid := Vector2((split + band.end.x) / 2, mid_y)
+	_draw_fit_text(short, mid, 14, band.end.x - split - 7, text_on_band, display)
 
-	# Full name over a rule, the art window, and the share count in words.
-	var name_y := INSET + BAND_H + 4
-	# A typed company name may be long: it shrinks to the card's width.
-	var full := String(look["name"])
-	var name_px := 11
-	while name_px > 8 and text.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1, name_px).x > size.x - INSET * 2 - 4:
-		name_px -= 1
-	_draw_fit_text(full, Vector2(size.x / 2.0, name_y + 7), name_px, size.x - INSET * 2 - 4, Companies.INK, text)
-	draw_line(Vector2(INSET, name_y + 16), Vector2(size.x - INSET, name_y + 16), Companies.INK, 1.2)
-	# Art window: the only area a custom design may replace.
 	var art := _art_rect()
-	var art_box := StyleBoxFlat.new()
-	art_box.bg_color = color.lerp(Color.WHITE, 0.78)
-	art_box.border_color = Companies.INK
-	art_box.set_border_width_all(1)
-	art_box.set_corner_radius_all(4)
-	draw_style_box(art_box, art)
+	var full := String(look["name"])
+	_draw_fit_text(full, Vector2(size.x / 2, band.end.y + 12), 12, band.size.x - 2, Companies.INK, text)
 	var custom := preview_art if preview_art != null else CardArt.company_texture(company)
 	if custom != null:
 		draw_texture_rect(custom, art.grow(-1), false)
 		draw_rect(art, Companies.INK, false, 1.0)
-	elif coins == 0:
-		_draw_logo(look, art.get_center(), minf(art.size.x, art.size.y) * 0.8, color)
-	var foot_y := size.y - INSET - FOOT_H
-	draw_line(Vector2(INSET, foot_y + 3), Vector2(size.x - INSET, foot_y + 3), Companies.INK, 1.2)
-	_draw_centered_text("%d shares issued" % int(comp["shares"]), Vector2(size.x / 2.0, foot_y + 12), 10, Companies.INK, text)
-
+	else:
+		_draw_seal(art, look, color)
+	var foot := Vector2(size.x / 2, size.y - INSET - FOOT_H / 2)
+	_draw_centered_text("%d shares issued" % int(comp["shares"]), foot, 10, Companies.INK, text)
+	for side in [-1.0, 1.0]:
+		draw_line(foot + Vector2(side * 43, 0), foot + Vector2(side * 53, 0), color, 2.0)
 	if coins > 0:
-		if custom == null:
-			_draw_logo(look, art.get_center() - Vector2(0, art.size.y * 0.12), minf(art.size.x, art.size.y) * 0.55, color)
 		_draw_coin_badge(coins, _coin_spot_local())
 	if blocked:
 		_draw_blocked_stripes(rect)
+
+
+## Engraved lines around the company seal echo a printed share certificate.
+## Keep the original art bounds for uploaded designs and coin animations.
+func _draw_seal(art: Rect2, look: Dictionary, color: Color) -> void:
+	var field := StyleBoxFlat.new()
+	field.bg_color = color.lerp(Companies.CARD_FACE, 0.85)
+	field.set_corner_radius_all(6)
+	draw_style_box(field, art)
+	var center := art.get_center()
+	var radius := art.size.y * 0.43
+	if coins > 0:
+		center.y -= art.size.y * 0.12
+		radius *= 0.76
+	for i in 48:
+		var ray := Vector2.from_angle(i * TAU / 48.0)
+		var limit := (art.size.x * 0.5 - 5) / maxf(absf(ray.x), 0.01)
+		var vertical := art.end.y - center.y if ray.y > 0 else center.y - art.position.y
+		limit = minf(limit, (vertical - 5) / maxf(absf(ray.y), 0.01))
+		draw_line(center + ray * radius, center + ray * limit, Color(color, 0.2), 0.8, true)
+	draw_circle(center, radius, Companies.CARD_FACE, true, -1, true)
+	draw_circle(center, radius, color, false, 1.6, true)
+	draw_circle(center, radius - 3, Color(color, 0.45), false, 0.9, true)
+	_draw_logo(look, center, radius * 1.66, color)
 
 
 func _draw_back() -> void:

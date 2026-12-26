@@ -9,7 +9,8 @@ extends Control
 ##   plates       opponents around the far side of the felt
 ##   felt         tilted table (TableBoard): Supply, the Market, your Portfolio,
 ##                and each opponent's hand and kept shares
-##   hand         your 3-4 cards standing at the near edge of the felt
+##   hand         your 3-4 cards standing at the near edge of the felt; tap
+##                one and choose, or drag it to where it goes (HandDrag)
 ##   bottom bar   you (capital, holdings), emotes, rules, prompt and buttons
 ##
 ## Where the words go: the top bar holds no words (whose turn it is shows on
@@ -20,7 +21,7 @@ extends Control
 ## mute, a forfeit).
 ##
 ## Overlays: the get-ready countdown before the first turn, a forfeit
-## confirmation, dividend day, reconnecting, and the close-up of a held card.
+## confirmation, dividend day, the wait for the next game, reconnecting, and the close-up of a held card.
 
 const FLY_TIME := 0.35
 const COIN_TIME := 0.3
@@ -85,6 +86,28 @@ var view: Dictionary = {}
 var _my_seat: int = -1
 ## Set by Play again: the next view starts a game, not a capital change.
 var _reset_capital_on_view := false
+## Play again, step by step: NONE while a game (or its result) is up,
+## JOINING while the next game is asked for, LOBBY once seated in it and
+## waiting for its first view.
+enum NextGame { NONE, JOINING, LOBBY }
+var _next_game := NextGame.NONE
+## The wait's panel holds back this long for a bot game, which is usually up
+## sooner, so the panel does not flash by.
+const BOTS_WAIT_PAUSE := 0.9
+## With no next game after this long, the wait offers Leave.
+const WAIT_LEAVE_AFTER := 3.0
+## The next game is against bots: it starts at once, with nobody to wait for.
+var _next_is_bots := false
+var _wait_overlay: ColorRect
+var _wait_panel: Control
+var _wait_title: Label
+var _wait_label: Label
+var _wait_buttons: Control
+var _wait_start: Button
+var _wait_leave: Button
+## The latest lobby message of the next game; it can come before the join's answer.
+var _next_lobby: Dictionary = {}
+var _wait_tween: Tween
 var _step_seconds: float = 30.0
 ## Design points to px for this screen.
 var _s: float = 1.85
@@ -112,6 +135,7 @@ var _supply_pile: CardView
 var _supply_tag: Control
 var _hand_layer: Control
 var _hand_cards: Array[CardView] = []
+var _drag: HandDrag
 var _bar: PanelContainer
 var _draw_button: Button
 var _prompt: Label
@@ -204,6 +228,7 @@ func _ready() -> void:
 	if Net.tutorial_mode:
 		enable_coach()
 	Net.view_updated.connect(_on_view)
+	Net.lobby_updated.connect(_on_next_lobby)
 	Net.events_received.connect(_on_events)
 	Net.server_error.connect(_on_error)
 	Net.connection_failed.connect(_on_connection_failed)
@@ -291,6 +316,9 @@ func _build_layout() -> void:
 	_hand_layer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_hand_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hand_layer)
+
+	_drag = HandDrag.new(self)
+	add_child(_drag)
 
 	# Urgency glow: a pulsing red rim while your own step runs out.
 	_glow = Panel.new()
@@ -479,10 +507,10 @@ func _build_top_bar() -> void:
 	brand.tilt = 0.0
 	brand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_top_left.add_child(brand)
-	# The step timer in a dark pill, like the streak in the lobby's HUD; it
+	# The step timer in a cream pill, like the plates round the table; it
 	# turns red and ticks while your own step runs out.
 	_timer_pill = PanelContainer.new()
-	var pill := UiTheme.ink_box(UiTheme.NIGHT, _px(15), maxi(2, _px(1.5)))
+	var pill := UiTheme.ink_box(UiTheme.CREAM, _px(15), maxi(2, _px(1.5)))
 	pill.content_margin_left = _px(9)
 	pill.content_margin_right = _px(9)
 	pill.content_margin_top = _px(3)
@@ -492,7 +520,7 @@ func _build_top_bar() -> void:
 	_timer_pill.visible = false
 	_timer_pill.resized.connect(func() -> void: _timer_pill.pivot_offset = _timer_pill.size / 2.0)
 	top.add_child(_timer_pill)
-	_timer_label = UiTheme.title("", _px(15), UiTheme.GOLD)
+	_timer_label = UiTheme.label("", _px(15), UiTheme.OUTLINE, true)
 	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_timer_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	# WHY: wide enough for two digits, so the pill does not twitch at 9s.
@@ -609,10 +637,10 @@ func _build_result_panel() -> void:
 	_result_rows.add_theme_constant_override("separation", _px(6))
 	result_box.add_child(_result_rows)
 	# Who collected what, company by company, in the quieter second voice.
-	_result_label = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT_SOFT)
+	_result_label = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	result_box.add_child(_result_label)
 	# Why there is no earnings report: said once, plainly (see _render_result).
-	_result_away = UiTheme.body("You were away, so a bot finished this game for you. It paid no XP.", _px(UiTheme.TYPE_LABEL), UiTheme.TEXT)
+	_result_away = UiTheme.body("You were away, so a bot finished this game for you. It paid no XP.", _px(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
 	_result_away.visible = false
 	result_box.add_child(_result_away)
 	var result_buttons := HBoxContainer.new()
@@ -636,6 +664,129 @@ func _build_result_panel() -> void:
 	_earnings_report.play_again.connect(_on_play_again)
 	_earnings_report.leave.connect(_on_leave)
 	center.add_child(_earnings_report)
+	_build_wait_panel()
+
+
+## What stands on the table between Play again and the next game's first view.
+## WHY: a quick play waits up to 20 seconds for players, and the finished
+## game's table alone looked frozen.
+func _build_wait_panel() -> void:
+	_wait_overlay = ColorRect.new()
+	# The result's own shade, so the swap from it does not flicker.
+	_wait_overlay.color = _result_backdrop.color
+	_wait_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_wait_overlay.visible = false
+	add_child(_wait_overlay)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_wait_overlay.add_child(center)
+	var deed := UiTheme.panel(UiTheme.VIOLET, "Next game")
+	_wait_panel = deed["panel"]
+	_wait_panel.custom_minimum_size = Vector2(minf(get_viewport_rect().size.x - _px(48), _px(300)), 0)
+	_wait_title = deed["title"]
+	center.add_child(_wait_panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", _px(14))
+	deed["body"].add_child(box)
+	_wait_label = UiTheme.body("", _px(UiTheme.TYPE_BODY))
+	_wait_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_wait_label)
+	_wait_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_wait_buttons = HBoxContainer.new()
+	_wait_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	_wait_buttons.add_theme_constant_override("separation", _px(8))
+	box.add_child(_wait_buttons)
+	_wait_start = _make_button(_wait_buttons, "Start with bots", _on_wait_start, "primary")
+	_wait_leave = _make_button(_wait_buttons, "Leave", _on_wait_leave, "ghost")
+	_wait_leave.visible = true
+	_wait_leave.size_flags_horizontal = Control.SIZE_FILL
+
+
+func _show_wait() -> void:
+	_next_game = NextGame.JOINING
+	_next_lobby = {}
+	_wait_title.text = "Next game" if _next_is_bots else "Finding players"
+	_wait_label.text = "Starting a game against %d bots…" % Net.bot_count if _next_is_bots else "Finding a game…"
+	# The wait for players has its full size from the start, so the buttons
+	# do not move once they answer (_on_seated).
+	_wait_label.custom_minimum_size.y = 0.0 if _next_is_bots else _prompt_height(3)
+	_wait_buttons.visible = not _next_is_bots
+	_wait_start.visible = not _next_is_bots
+	_wait_start.disabled = true
+	_wait_leave.disabled = true
+	if _wait_tween != null:
+		_wait_tween.kill()
+	_wait_panel.visible = true
+	_wait_overlay.visible = true
+	_wait_overlay.modulate.a = 1.0
+	_wait_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	var pause := BOTS_WAIT_PAUSE if _next_is_bots else 0.0
+	_wait_panel.modulate.a = 0.0
+	_wait_tween = create_tween()
+	_wait_tween.tween_interval(pause)
+	_wait_tween.tween_property(_wait_panel, "modulate:a", 1.0, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_wait_tween.tween_interval(WAIT_LEAVE_AFTER - pause)
+	_wait_tween.tween_callback(func() -> void:
+		_wait_buttons.visible = true
+		_wait_leave.disabled = false)
+
+
+## Seated in the next game's lobby: a wait for players can now be cut short.
+func _on_seated() -> void:
+	_next_game = NextGame.LOBBY
+	if _next_is_bots:
+		return
+	_wait_start.disabled = false
+	_wait_leave.disabled = false
+	if not _next_lobby.is_empty():
+		_on_next_lobby(_next_lobby)
+
+
+## The next game is here: its get-ready shade fades in as this one goes.
+func _end_wait() -> void:
+	if _next_game == NextGame.NONE:
+		return
+	_next_game = NextGame.NONE
+	_wait_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wait_start.disabled = true
+	_wait_leave.disabled = true
+	_wait_tween.kill()
+	_wait_tween = create_tween()
+	_wait_tween.tween_property(_wait_overlay, "modulate:a", 0.0, 0.18)
+	_wait_tween.tween_callback(func() -> void: _wait_overlay.visible = false)
+
+
+## The lobby of the next game counts down here as it does on the home screen.
+func _on_next_lobby(lobby: Dictionary) -> void:
+	_next_lobby = lobby
+	if _next_game != NextGame.LOBBY or _next_is_bots:
+		return
+	var text := "%d of %d players" % [lobby.get("seats", []).size(), int(lobby.get("maxSeats", 0))]
+	var starts := float(lobby.get("startsAt", 0))
+	if starts > 0:
+		var secs := maxi(0, int((starts - Time.get_unix_time_from_system() * 1000.0) / 1000.0))
+		text += "\nStarting in %ds.\nEmpty seats become bots." % secs
+	_wait_label.text = text
+
+
+func _on_wait_start() -> void:
+	_wait_start.disabled = true
+	Net.send_start_now()
+
+
+func _on_wait_leave() -> void:
+	_wait_leave.disabled = true
+	_wait_start.disabled = true
+	if _next_game == NextGame.LOBBY:
+		# On a connection that went silent the leave would wait half a
+		# minute for its answer; this ping drops it after 3 seconds.
+		Net._beat(3.0)
+		_on_leave()
+	elif _next_game == NextGame.JOINING:
+		# WHY not awaited: the connection may be the very thing that hangs.
+		# Net drops the join on its way (play_again).
+		Net.leave_match()
+		get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 
 ## True when the server sent a receipt for the game that just ended.
@@ -739,7 +890,7 @@ func _layout() -> void:
 
 
 ## The countdown before the first turn: a gold 3-2-1 over rays, who starts,
-## then the seat order on a royal card. The shade covers the whole screen,
+## then the seat order on a cream card. The shade covers the whole screen,
 ## home indicator included; the top bar is lifted above it while it
 ## shows so Forfeit stays in reach.
 func _build_get_ready() -> void:
@@ -773,7 +924,7 @@ func _build_get_ready() -> void:
 	var card := PanelContainer.new()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
-	style.bg_color = UiTheme.ROYAL
+	style.bg_color = UiTheme.CREAM
 	style.border_color = UiTheme.OUTLINE
 	style.set_border_width_all(_px(2))
 	style.border_width_bottom = _px(5)
@@ -791,12 +942,12 @@ func _build_get_ready() -> void:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation", _px(6))
 	card.add_child(box)
-	var order_title := UiTheme.label("TURN ORDER", _px(11), UiTheme.LILAC, true)
+	var order_title := UiTheme.label("TURN ORDER", _px(11), UiTheme.INK_SOFT, true)
 	box.add_child(order_title)
-	_ready_seats = UiTheme.label("", _px(16), UiTheme.CREAM)
+	_ready_seats = UiTheme.label("", _px(16), UiTheme.OUTLINE)
 	_ready_seats.add_theme_constant_override("line_spacing", _px(2))
 	box.add_child(_ready_seats)
-	var tip := UiTheme.label("Collect shares, hold the most of a company, and cash in on dividend day.", _px(12), UiTheme.LILAC)
+	var tip := UiTheme.label("Collect shares, hold the most of a company, and cash in on dividend day.", _px(12), UiTheme.INK_SOFT)
 	tip.add_theme_font_override("font", UiTheme.body_font())
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.custom_minimum_size = Vector2(_px(244), 0)
@@ -816,6 +967,8 @@ func _build_forfeit_confirm() -> void:
 	var deed := UiTheme.panel(UiTheme.BADGE, "Forfeit this game?")
 	deed["panel"].custom_minimum_size = Vector2(minf(get_viewport_rect().size.x - _px(48), _px(300)), 0)
 	center.add_child(deed["panel"])
+	SheetMotion.attach(_forfeit_overlay, center, Callable(), null, deed["panel"])
+	UiTheme.add_grabber(deed["band"])
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", _px(14))
 	deed["body"].add_child(box)
@@ -825,7 +978,7 @@ func _build_forfeit_confirm() -> void:
 	buttons.add_theme_constant_override("separation", _px(8))
 	box.add_child(buttons)
 	_make_button(buttons, "Forfeit", _on_forfeit_confirmed, "danger").visible = true
-	_make_button(buttons, "Keep playing", func() -> void: _forfeit_overlay.visible = false, "primary").visible = true
+	_make_button(buttons, "Keep playing", func() -> void: SheetMotion.close(_forfeit_overlay), "primary").visible = true
 
 
 ## The pill for one-off messages, centred in the gap between the top bar
@@ -839,8 +992,8 @@ func _build_notice() -> void:
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(holder)
 	_notice = PanelContainer.new()
-	_notice.theme = UiTheme.night_theme()
-	var toast := UiTheme.ink_box(Color(UiTheme.OUTLINE, 0.94), _px(14), maxi(2, _px(1.5)))
+	_notice.theme = UiTheme.paper_theme()
+	var toast := UiTheme.ink_box(UiTheme.CREAM, _px(14), maxi(2, _px(1.5)))
 	toast.content_margin_left = _px(14)
 	toast.content_margin_right = _px(14)
 	toast.content_margin_top = _px(3)
@@ -902,7 +1055,7 @@ func _build_social_layer() -> void:
 	_emote_bar.offset_left = _px(10)
 	_emote_bar.offset_right = -_px(10)
 	_emote_bar.visible = false
-	var bar_style := UiTheme.ink_box(UiTheme.ROYAL, _px(14), maxi(2, _px(1.5)))
+	var bar_style := UiTheme.ink_box(UiTheme.CREAM, _px(14), maxi(2, _px(1.5)))
 	bar_style.border_width_bottom = maxi(2, _px(1.5)) + _px(3)
 	bar_style.set_content_margin_all(_px(8))
 	bar_style.content_margin_bottom = _px(11)
@@ -940,6 +1093,15 @@ func _build_social_layer() -> void:
 	# Its look and touch-sized rows come from the theme (PopupMenu).
 	_seat_menu = PopupMenu.new()
 	_seat_menu.transparent_bg = true
+	# Seat plates abbreviate names at crowded tables. Read-only headings
+	# show the full identity and balance without adding a tappable action.
+	_seat_menu.theme = Theme.new()
+	_seat_menu.theme.set_color("font_disabled_color", "PopupMenu", UiTheme.INK_SOFT)
+	_seat_menu.add_item("", 3)
+	_seat_menu.set_item_disabled(0, true)
+	_seat_menu.set_item_auto_translate_mode(0, Node.AUTO_TRANSLATE_MODE_DISABLED)
+	_seat_menu.add_item("", 4)
+	_seat_menu.set_item_disabled(1, true)
 	_seat_menu.add_item("Mute", 0)
 	_seat_menu.add_item("Report", 1)
 	_seat_menu.add_item("Block", 2)
@@ -1034,15 +1196,22 @@ func _on_seat_pressed(seat_idx: int, at: Vector2) -> void:
 	_seat_menu_target = seat_idx
 	var uid := String(seats[seat_idx].get("id", ""))
 	var blocked: bool = Net.is_blocked(uid)
-	_seat_menu.set_item_text(0, "Unmute" if Net.muted.has(uid) else "Mute")
-	_seat_menu.set_item_disabled(0, blocked)
-	_seat_menu.set_item_text(2, "Blocked" if blocked else "Block")
-	_seat_menu.set_item_disabled(2, blocked)
+	var bronze := int(seats[seat_idx].get("bronze", 0))
+	var gold := int(seats[seat_idx].get("gold", 0))
+	_seat_menu.set_item_text(0, _seat_name(seat_idx))
+	_seat_menu.set_item_text(1, "%d capital" % (bronze + 3 * gold))
+	var mute_idx := _seat_menu.get_item_index(0)
+	var block_idx := _seat_menu.get_item_index(2)
+	_seat_menu.set_item_text(mute_idx, "Unmute" if Net.muted.has(uid) else "Mute")
+	_seat_menu.set_item_disabled(mute_idx, blocked)
+	_seat_menu.set_item_text(block_idx, "Blocked" if blocked else "Block")
+	_seat_menu.set_item_disabled(block_idx, blocked)
 	_seat_menu.reset_size()
-	# Keep the whole menu on screen for the seats on the right edge.
+	# Popup adds the shadow to the window size. Clamp the final bounds
+	# before the first frame, including for seats near the right edge.
+	_seat_menu.popup()
 	var room := get_viewport_rect().size - Vector2(_seat_menu.size) - Vector2.ONE * _px(8)
 	_seat_menu.position = Vector2i(at.clamp(Vector2.ONE * _px(8), room.max(Vector2.ONE * _px(8))))
-	_seat_menu.popup()
 
 
 func _on_seat_menu(id: int) -> void:
@@ -1071,24 +1240,36 @@ func _on_seat_menu(id: int) -> void:
 ## a game it tries until the network is back (Net._try_reconnect).
 ## On the results the standings stay in view: there is no game to rejoin.
 func _on_reconnecting(_attempt: int) -> void:
+	# A play sent into the dropped connection may never have arrived.
+	_drag.give_up()
 	# WHY the match check: a reconnect with no match to rejoin is the
 	# lobby's quiet one (tests open a table on views made up offline).
-	if view.get("phase") == "ended" or Net.match_id.is_empty():
+	if _is_over() or Net.match_id.is_empty():
 		return
 	_show_reconnect("Connection lost. Reconnecting", false)
 
 
+## The game is over and the player is not seated in the next one yet, so a
+## dropped connection has nothing to rejoin.
+func _is_over() -> bool:
+	return view.get("phase") == "ended" and _next_game != NextGame.LOBBY
+
+
 func _on_reconnected() -> void:
-	if Net.match_id.is_empty() and view.get("phase") != "ended":
+	# A "Start with bots" sent into the dropped connection never arrived.
+	if _next_game == NextGame.LOBBY:
+		_wait_start.disabled = false
+	if Net.match_id.is_empty() and not _is_over():
 		_show_reconnect("Could not rejoin this game.", true)
 	else:
 		_reconnect_overlay.visible = false
+		_wait_panel.visible = true
 
 
 func _on_connection_failed(_reason: String) -> void:
 	# WHY: a failure while a reconnect runs is that reconnect's business;
 	# in a game it keeps trying until the network is back.
-	if Net.is_reconnecting() or view.get("phase") == "ended":
+	if Net.is_reconnecting() or _is_over():
 		return
 	_show_reconnect("Could not reach the server.", true)
 
@@ -1099,6 +1280,8 @@ func _show_reconnect(text: String, dead: bool) -> void:
 	# Above the get-ready shade and any panel that opened after it.
 	move_child(_reconnect_overlay, -1)
 	_reconnect_overlay.visible = true
+	# Not two panels on top of each other while waiting for the next game.
+	_wait_panel.visible = false
 	_reconnect_text = text
 	_reconnect_dead = dead
 	_reconnect_label.text = text if dead else text + "..."
@@ -1108,7 +1291,6 @@ func _show_reconnect(text: String, dead: bool) -> void:
 	# goes through the forfeit question, as from the top bar.
 	_reconnect_leave.text = "Leave game" if _can_forfeit() and not dead else "Back to lobby"
 	_reconnect_leave.theme_type_variation = "PrimaryButton" if dead else "GhostButton"
-	_reconnect_leave.add_theme_constant_override("outline_size", maxi(4, int(round(_px(15) * 0.3))) if dead else 0)
 	_reconnect_leave.size_flags_horizontal = Control.SIZE_FILL if dead else Control.SIZE_SHRINK_CENTER
 	_reconnect_leave.add_theme_font_size_override("font_size", _px(15) if dead else _px(13))
 
@@ -1127,7 +1309,7 @@ func _step_reconnect_dots() -> void:
 func _on_reconnect_leave() -> void:
 	if _can_forfeit() and not _reconnect_dead:
 		move_child(_forfeit_overlay, -1)
-		_forfeit_overlay.visible = true
+		SheetMotion.open(_forfeit_overlay)
 	else:
 		_on_leave()
 
@@ -1201,6 +1383,9 @@ func _on_market_card_pressed(card_id: int) -> void:
 func _on_hand_card_pressed(card_id: int) -> void:
 	if not _is_my_turn() or view.get("phase") != "play" or not _card_playable(card_id):
 		return
+	# A card already dropped on the table waits for the server.
+	if _drag.dropped != null:
+		return
 	_selected_card = -1 if _selected_card == card_id else card_id
 	for cv in _hand_cards:
 		cv.selected = cv.card_id == _selected_card
@@ -1209,14 +1394,17 @@ func _on_hand_card_pressed(card_id: int) -> void:
 
 func _on_keep_pressed() -> void:
 	if _selected_card >= 0 and _allowed("play_portfolio", _selected_card):
-		Net.send_action(Protocol.play_portfolio(_selected_card))
-		_set_buttons_enabled(false)
+		_play_card(_selected_card, false)
 
 
 func _on_sell_pressed() -> void:
 	if _selected_card >= 0 and _allowed("play_market", _selected_card):
-		Net.send_action(Protocol.play_market(_selected_card))
-		_set_buttons_enabled(false)
+		_play_card(_selected_card, true)
+
+
+func _play_card(card_id: int, to_market: bool) -> void:
+	Net.send_action(Protocol.play_market(card_id) if to_market else Protocol.play_portfolio(card_id))
+	_set_buttons_enabled(false)
 
 
 func _on_cancel_pressed() -> void:
@@ -1241,7 +1429,7 @@ func _can_forfeit() -> bool:
 
 func _on_leave_pressed() -> void:
 	if _can_forfeit():
-		_forfeit_overlay.visible = true
+		SheetMotion.open(_forfeit_overlay)
 	else:
 		_on_leave()
 
@@ -1267,8 +1455,9 @@ func _on_play_again() -> void:
 	if _leaving:
 		return
 	_leaving = true
-	await Net.leave_match()
-	_leaving = false
+	_next_is_bots = Net.again_is_bots()
+	_result_backdrop.visible = false
+	_show_wait()
 	# WHY: the next game reuses this scene; a tutorial coach left attached
 	# would keep restricting moves and showing cards in a timed real game.
 	if coach != null:
@@ -1278,7 +1467,6 @@ func _on_play_again() -> void:
 	_turns_announced = 0
 	# A new game starts with the usual two-line prompt again.
 	_prompt.custom_minimum_size.y = maxf(_px(38), _prompt_height(2))
-	_result_backdrop.visible = false
 	_close_report()
 	# The new game's capital is not a change to pop. WHY on the next view
 	# too: a re-render of the old view meanwhile (a resize) would remember
@@ -1286,14 +1474,22 @@ func _on_play_again() -> void:
 	_reset_capital_on_view = true
 	for sv in _seat_views:
 		sv.reset_capital()
-	var ok: bool = await Net.quick_play()
+	var ok: bool = await Net.play_again()
+	_leaving = false
 	if not ok:
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
+		return
+	# Its first view may be here already.
+	if _next_game == NextGame.JOINING:
+		_on_seated()
 
 
 func _set_buttons_enabled(enabled: bool) -> void:
 	for b in [_draw_button, _keep_button, _sell_button, _cancel_button]:
 		b.disabled = not enabled
+	# One move at a time: no card can be picked up once a move is sent.
+	for cv in _hand_cards:
+		cv.draggable = enabled and cv.selectable
 
 
 # ---------------------------------------------------------------------------
@@ -1303,6 +1499,10 @@ func _set_buttons_enabled(enabled: bool) -> void:
 func _on_error(message: String) -> void:
 	_show_notice(message)
 	_set_buttons_enabled(true)
+	# The move was refused: the card you dropped goes back to your hand.
+	if _drag.dropped != null:
+		_drag.give_up()
+		_render()
 
 
 func _on_events(_seq: int, events: Array) -> void:
@@ -1312,6 +1512,9 @@ func _on_events(_seq: int, events: Array) -> void:
 
 
 func _on_view(v: Dictionary) -> void:
+	# A last view of the finished game does not start the next one.
+	if v.get("phase") != "ended":
+		_end_wait()
 	if _reset_capital_on_view:
 		_reset_capital_on_view = false
 		for sv in _seat_views:
@@ -1456,8 +1659,8 @@ func _update_urgency(remaining: int) -> void:
 	if urgent != _was_urgent:
 		_was_urgent = urgent
 		var pill: StyleBoxFlat = _timer_pill.get_theme_stylebox("panel")
-		pill.bg_color = UiTheme.BADGE if urgent else UiTheme.NIGHT
-		_timer_label.add_theme_color_override("font_color", Color.WHITE if urgent else UiTheme.GOLD)
+		pill.bg_color = UiTheme.BADGE if urgent else UiTheme.CREAM
+		_timer_label.add_theme_color_override("font_color", Color.WHITE if urgent else UiTheme.OUTLINE)
 	# On your own turn the pill wears a gold rim: with no turn words in the
 	# top bar, this is its sign that the move is yours.
 	var mine := _is_my_turn()
@@ -1546,7 +1749,6 @@ func _render() -> void:
 	_leave_button.text = "Forfeit" if _can_forfeit() else "Leave"
 	# Red only while the button costs you the game; a plain Leave is quiet.
 	_leave_button.theme_type_variation = "DangerButton" if _can_forfeit() else "GhostButton"
-	_leave_button.add_theme_constant_override("outline_size", maxi(4, int(round(_px(13) * 0.3))) if _can_forfeit() else 0)
 	if not _can_forfeit():
 		_forfeit_overlay.visible = false
 
@@ -1725,28 +1927,45 @@ static func _portfolio_pos(gi: int, count: int, j: int) -> Vector2:
 ## Glides the shares on the Market to their slots for the row as it now
 ## stands (`_market_ids`, in order), as when a share joins or leaves it, so
 ## the render after the flight draws them where they already are.
-func _slide_market() -> void:
+func _slide_market(ids: Array = _market_ids, seconds := FLY_TIME) -> void:
 	for cv in _market_row.get_children():
 		if not cv is CardView:
 			continue
-		var k := _market_ids.find(cv.card_id)
+		var k := ids.find(cv.card_id)
 		if k < 0:
 			continue
-		var p := _market_pos(k, _market_ids.size())
-		var kk := _felt_scale(p, MARKET_CARD)
-		var tw := cv.create_tween().set_parallel().set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
-		tw.tween_property(cv, "position", _board.project(p) - cv.pivot_offset, FLY_TIME)
-		tw.tween_property(cv, "scale", Vector2(kk, kk), FLY_TIME)
+		var p := _market_pos(k, ids.size())
+		_glide(cv, _board.project(p) - cv.pivot_offset, _felt_scale(p, MARKET_CARD), seconds)
+
+
+## Moves a thing lying on the felt to `pos` at scale `k`, in place of any
+## move it is still making.
+func _glide(node: Control, pos: Vector2, k: float, seconds: float) -> void:
+	var before = node.get_meta("glide") if node.has_meta("glide") else null
+	if before is Tween:
+		before.kill()
+	if seconds <= 0.0:
+		node.position = pos
+		node.scale = Vector2(k, k)
+		return
+	var tw := node.create_tween().set_parallel().set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(node, "position", pos, seconds)
+	tw.tween_property(node, "scale", Vector2(k, k), seconds)
+	node.set_meta("glide", tw)
 
 
 ## Glides the shares (and token chips) already in your Portfolio to where
 ## the current view puts them, as when a new stack makes room in the row,
 ## so the render after the flight draws them where they already are.
-func _slide_portfolio() -> void:
+func _slide_portfolio(seconds := FLY_TIME) -> void:
 	var seats: Array = view.get("seats", [])
 	if _my_seat < 0 or _my_seat >= seats.size():
 		return
-	var groups := _portfolio_groups(seats[_my_seat])
+	_slide_stacks(_portfolio_groups(seats[_my_seat]), seconds)
+
+
+## Glides your Portfolio to where `groups` (see _portfolio_groups) puts it.
+func _slide_stacks(groups: Array, seconds: float) -> void:
 	for child in _portfolio_layer.get_children():
 		var p := Vector2.INF
 		if child is CardView:
@@ -1761,13 +1980,10 @@ func _slide_portfolio() -> void:
 		if p == Vector2.INF:
 			continue
 		var to_pos: Vector2 = _board.project(p)
-		var tw := child.create_tween().set_parallel().set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 		if child is CardView:
-			var k := _felt_scale(p, PORTFOLIO_CARD)
-			tw.tween_property(child, "position", to_pos - child.pivot_offset, FLY_TIME)
-			tw.tween_property(child, "scale", Vector2(k, k), FLY_TIME)
+			_glide(child, to_pos - child.pivot_offset, _felt_scale(p, PORTFOLIO_CARD), seconds)
 		else:
-			tw.tween_property(child, "position", to_pos, FLY_TIME)
+			_glide(child, to_pos, 1.0, seconds)
 
 
 ## Where share `card_id` sits in your Portfolio in the current view
@@ -1875,10 +2091,27 @@ func _render_portfolio(seats: Array) -> void:
 
 
 func _render_hand(seats: Array, phase: String) -> void:
+	# WHY: a view can arrive while you carry a card (a player drops out, the
+	# screen turns); the card stays under your finger as long as you may
+	# still play it.
+	var carried := _drag.card
+	if carried != null and not (_is_my_turn() and phase == "play" and _card_playable(carried.card_id)):
+		carried = null
+	# A dropped card waits on the table for the server's answer, whatever
+	# else is drawn meanwhile; if it was not played it goes back to the hand.
+	var waiting := _drag.dropped if _drag.is_waiting() else null
+	var refused := -1
+	var refused_at := Transform2D()
+	if _drag.dropped != null and waiting == null:
+		refused = _drag.dropped.card_id
+		refused_at = Transform2D(_drag.dropped.rotation, _drag.dropped.scale, 0.0, _drag.dropped.position)
 	for cv in _hand_cards:
+		if cv == carried or cv == waiting:
+			continue
 		_hand_layer.remove_child(cv)
 		cv.queue_free()
 	_hand_cards.clear()
+	_drag.reset(carried, waiting)
 	if _my_seat < 0 or _my_seat >= seats.size():
 		return
 	var me: Dictionary = seats[_my_seat]
@@ -1888,6 +2121,11 @@ func _render_hand(seats: Array, phase: String) -> void:
 		return
 	for i in count:
 		var card: Dictionary = hand[i]
+		var kept := carried if carried != null else waiting
+		if kept != null and int(card.get("id", -1)) == kept.card_id:
+			_hand_layer.move_child(kept, i)
+			_hand_cards.append(kept)
+			continue
 		var cv := CardView.new()
 		cv.setup(int(card.get("id", -1)), int(card.get("company", 0)))
 		cv.scale = Vector2(_hand_scale, _hand_scale)
@@ -1900,8 +2138,14 @@ func _render_hand(seats: Array, phase: String) -> void:
 		cv.card_pressed.connect(_on_hand_card_pressed)
 		cv.card_held.connect(_on_card_held)
 		cv.card_released.connect(_on_card_released)
+		_drag.watch(cv)
 		_hand_layer.add_child(cv)
 		_hand_cards.append(cv)
+		if cv.card_id == refused:
+			cv.rotation = refused_at.get_rotation()
+			cv.scale = refused_at.get_scale()
+			cv.position = refused_at.origin
+			_drag.send_back(cv, i, count)
 
 
 ## Resting place of hand card i of count: "pos" is its top-left in the hand
@@ -1966,12 +2210,18 @@ func _hide_peek() -> void:
 func _update_prompt() -> void:
 	var phase := String(view.get("phase", ""))
 	var mine := _is_my_turn()
-	_draw_button.visible = false
-	_keep_button.visible = false
-	_sell_button.visible = false
-	_cancel_button.visible = false
+	# WHY set once, not hidden and shown again: hiding a button drops the
+	# finger on it, so a view arriving during a press would lose the tap.
+	var choosing := mine and phase != "take" and phase != "ended" and _selected_card >= 0
+	_draw_button.visible = mine and phase == "take"
+	_keep_button.visible = choosing
+	_sell_button.visible = choosing
+	_cancel_button.visible = choosing
 	_set_buttons_enabled(true)
 	_board.glow = {}
+	if _drag.card != null or _drag.dropped != null:
+		_drag.refresh()
+		return
 	if phase == "ended":
 		_prompt.text = "The supply is empty. Dividends are paid."
 		return
@@ -1990,30 +2240,37 @@ func _update_prompt() -> void:
 	if phase == "take":
 		var cost = view.get("drawCost")
 		var market_empty: bool = view.get("market", []).is_empty()
-		if market_empty:
-			_prompt.text = _hinted("Tap the supply to draw a share. The Market is empty, so it costs nothing.")
-		elif cost == null:
-			_prompt.text = _hinted("Not enough capital to draw. Take a share from the Market.")
+		var free := cost != null and int(cost) == 0
+		_draw_button.text = "Draw for free" if free else ("Draw for %d capital" % int(cost) if cost != null else "Draw from supply")
+		if _restriction.get("take", "") == "market_coins":
+			_prompt.text = _restriction["hint"]
+		elif not _legal("take_supply"):
+			_prompt.text = "Not enough capital to draw. Tap a Market share to take it and its coins."
+		elif market_empty:
+			_prompt.text = _hinted("The Market is empty. Tap the supply to draw for free.")
+		elif free:
+			_prompt.text = "Draw for free or tap a Market share to take it and its coins."
 		else:
-			var cost_text := "free" if int(cost) == 0 else "%d capital onto the Market" % int(cost)
-			_prompt.text = _hinted("Draw from the supply (%s), or tap a Market share to take it with its coins." % cost_text)
-		_draw_button.visible = true
+			_prompt.text = "Pay the Market to draw, or tap a Market share to take it and its coins."
 		_draw_button.disabled = not _allowed("take_supply")
 		if not _draw_button.disabled:
 			_board.glow = {"supply": true}
 		return
 	# Play step.
 	if _selected_card < 0:
-		_prompt.text = _hinted("Tap a share in your hand to play it.")
+		var coached := String(_restriction.get("hint", ""))
+		_prompt.text = coached if coached != "" else "Drag a share to your Portfolio or the Market, or tap it."
 		return
 	var company := -1
 	for cv in _hand_cards:
 		if cv.card_id == _selected_card:
 			company = cv.company
-	_prompt.text = _hinted("%s: keep it in your Portfolio or sell it to the Market?" % Companies.name_of(company))
-	_keep_button.visible = true
-	_sell_button.visible = true
-	_cancel_button.visible = true
+	if _restriction.get("play", "") != "":
+		_prompt.text = _restriction["hint"]
+	elif not _legal("play_market", _selected_card):
+		_prompt.text = "You took %s from the Market. Keep it or pick another share." % Companies.name_of(company)
+	else:
+		_prompt.text = "Keep %s in your Portfolio or sell it to the Market?" % Companies.name_of(company)
 	_keep_button.disabled = not _allowed("play_portfolio", _selected_card)
 	_sell_button.disabled = not _allowed("play_market", _selected_card)
 	var glow := {}
@@ -2031,7 +2288,8 @@ func _hinted(text: String) -> String:
 
 func _render_result(seats: Array) -> void:
 	var result = view.get("result")
-	_result_backdrop.visible = result != null
+	# Not over the wait for the next game (a resize renders the old view).
+	_result_backdrop.visible = result != null and _next_game == NextGame.NONE
 	if result == null:
 		if _report_open:
 			_close_report()
@@ -2248,6 +2506,9 @@ func _play_events_then_render() -> void:
 				var from_k := _hand_scale if mine else small_k
 				var to := _seat_anchor(seat)
 				var to_k := small_k
+				# A card you dropped already lies where it goes: it only settles.
+				var settled: bool = mine and _drag.settled(int(card.get("id", -1)), to_market)
+				var slide_time := HandDrag.SETTLE_TIME if settled else FLY_TIME
 				if to_market:
 					# WHY its own slot in the view: the card lands where the
 					# render draws it, and the shares already there make room.
@@ -2256,14 +2517,14 @@ func _play_events_then_render() -> void:
 					var p := _market_pos(_market_ids.size() - 1, _market_ids.size())
 					to = _board.get_global_transform() * _board.project(p)
 					to_k = _felt_scale(p, MARKET_CARD)
-					_slide_market()
+					_slide_market(_market_ids, slide_time)
 				elif mine:
 					# WHY its own spot, not the zone's centre: the card then
 					# lands where the next render draws it, with no jump.
 					var p := _portfolio_spot(int(card.get("id", -1)))
 					to = _board.get_global_transform() * _board.project(p)
 					to_k = _felt_scale(p, PORTFOLIO_CARD)
-					_slide_portfolio()
+					_slide_portfolio(slide_time)
 				elif _portfolio_spots.has(seat):
 					var p: Vector2 = _portfolio_spots[seat]
 					to = _board.get_global_transform() * _board.project(p)
@@ -2273,14 +2534,16 @@ func _play_events_then_render() -> void:
 					await _fly_card(from, to, company, true, from_k, to_k)
 				else:
 					_end_play_choice("You %s %s%s." % ["sell" if to_market else "keep", Companies.name_of(company), " to the Market" if to_market else ""])
-					var played := _take_from_hand(int(card.get("id", -1)))
+					var played := _take_from_hand(int(card.get("id", -1)), settled)
 					if played != null:
-						await _fly_view(played, to, to_k)
+						await _fly_view(played, to, to_k, slide_time, 0.0 if settled else 40.0 * _s)
 					else:
 						await _fly_card(from, to, company, true, from_k, to_k)
-				sfx.play("place")
-				if mine:
-					Sfx.buzz(25)
+				# A dropped card was heard and felt as it left the finger.
+				if not settled:
+					sfx.play("place")
+					if mine:
+						Sfx.buzz(25)
 			"token_moved":
 				var moved := int(e.get("company", 0))
 				if moved >= 0 and moved < _shown_tokens.size():
@@ -2397,19 +2660,18 @@ func _fly_card(from: Vector2, to: Vector2, company: int, face_up: bool, from_k: 
 
 ## Hops `card` (already in the effects layer, pivot at its centre) to
 ## centre `to` on screen, scaling to `to_k` and levelling out, then frees it.
-func _fly_view(card: CardView, to: Vector2, to_k: float) -> void:
+func _fly_view(card: CardView, to: Vector2, to_k: float, seconds := FLY_TIME, hop := 40.0 * _s) -> void:
 	# WHY position, not global_position: on a scaled or tilted Control the
 	# global_position getter is the transformed corner, not what the setter
 	# takes, so mixing them makes the card jump. With the pivot at the
 	# centre, position + pivot is the centre whatever the scale and tilt.
 	var a := card.position
 	var b := _fx_point(to) - card.pivot_offset
-	var hop := 40.0 * _s
 	var tw := create_tween().set_parallel().set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 	tw.tween_method(func(t: float) -> void:
-		card.position = a.lerp(b, t) + Vector2(0, -sin(t * PI) * hop), 0.0, 1.0, FLY_TIME)
-	tw.tween_property(card, "scale", Vector2(to_k, to_k), FLY_TIME)
-	tw.tween_property(card, "rotation", 0.0, FLY_TIME)
+		card.position = a.lerp(b, t) + Vector2(0, -sin(t * PI) * hop), 0.0, 1.0, seconds)
+	tw.tween_property(card, "scale", Vector2(to_k, to_k), seconds)
+	tw.tween_property(card, "rotation", 0.0, seconds)
 	await tw.finished
 	card.queue_free()
 
@@ -2417,8 +2679,9 @@ func _fly_view(card: CardView, to: Vector2, to_k: float) -> void:
 ## Lifts the card you just played out of your hand so it can fly to the
 ## table as itself, and closes the hand up behind it. Returns the card,
 ## now in the effects layer with its pivot at its centre (null if it is
-## not in the hand on screen).
-func _take_from_hand(card_id: int) -> CardView:
+## not in the hand on screen). `settled`: you dropped it, and it already
+## lies where it was played.
+func _take_from_hand(card_id: int, settled := false) -> CardView:
 	var played: CardView = null
 	for cv in _hand_cards:
 		if cv.card_id == card_id:
@@ -2426,6 +2689,8 @@ func _take_from_hand(card_id: int) -> CardView:
 	if played == null:
 		return null
 	_hand_cards.erase(played)
+	# The turn can run out while you carry a card, this one or another.
+	_drag.stop(settled)
 	played.leave_hand()
 	# WHY: re-pivot about the centre without moving it on screen, so the
 	# flight can level it out and shrink it into place like a ghost card.
@@ -2436,7 +2701,7 @@ func _take_from_hand(card_id: int) -> CardView:
 	var count := _hand_cards.size()
 	for i in count:
 		var slot := _hand_slot(i, count)
-		_hand_cards[i].slide_to(slot["pos"], slot["rot"], CLOSE_UP_TIME)
+		_hand_cards[i].slide_to(slot["pos"], slot["rot"], _hand_scale, CLOSE_UP_TIME)
 	return played
 
 

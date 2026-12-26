@@ -2,12 +2,12 @@ class_name SwagAvatar
 extends Control
 ## A small player avatar for lists (the friends rows): the disc with the
 ## player's initial, their swag ring and medal (Swag.gd), and a presence
-## dot on the lower left.
+## dot on the lower left (full when online, hollow when not).
 
 ## Diameter in dp.
 const SIZE := 34.0
-const ONLINE := UiTheme.MINT
-const OFFLINE := Color("#8F88C0")
+const ONLINE := UiTheme.GREEN_INK
+const OFFLINE := UiTheme.INK_SOFT
 
 var initial := "?":
 	set(v):
@@ -53,5 +53,8 @@ func _draw() -> void:
 	# Presence: lower left, away from the medal.
 	var dot := c + Vector2.from_angle(PI * 0.75) * r * 0.82
 	var dr := maxf(4.0 * u, r * 0.26)
+	# Full when online, hollow when not, so it does not hang on colour alone.
 	draw_circle(dot, dr, UiTheme.OUTLINE, true, -1.0, true)
 	draw_circle(dot, dr - 1.2 * u, ONLINE if online else OFFLINE, true, -1.0, true)
+	if not online:
+		draw_circle(dot, maxf(1.0, dr - 2.6 * u), UiTheme.CREAM, true, -1.0, true)

@@ -62,6 +62,15 @@ jobs:
             echo "::error::The coin test hit a script error (see the log above)."
             exit 1
           fi
+      - name: Cards drag from the hand to the Portfolio and the Market
+        timeout-minutes: 3
+        run: |
+          set -o pipefail
+          ./godot --headless --path client --fixed-fps 60 --script res://tests/hand_drag.gd 2>&1 | tee drag.log
+          if grep -q "SCRIPT ERROR" drag.log; then
+            echo "::error::The card drag test hit a script error (see the log above)."
+            exit 1
+          fi
       - name: Pop-ups slide and follow the finger, bottom tabs slide, buttons press
         timeout-minutes: 3
         run: |

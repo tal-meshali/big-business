@@ -19,7 +19,11 @@ func _run() -> void:
 	SheetMotion.instant = true
 	var net: Node = root.get_node("Net")
 	net.host = "127.0.0.1"
-	if not await net.connect_to_server():
+	# An account of its own: other tests have played, and earned, on this
+	# machine's.
+	net._make_client()
+	net.session = await net.client.authenticate_device_async("avatar-%s" % Crypto.new().generate_random_bytes(8).hex_encode(), null, true)
+	if net.session.is_exception() or not await net._open_socket():
 		return _fail("could not connect")
 	# WHY by path: these name the Net autoload, which is not there yet when
 	# this script is compiled.

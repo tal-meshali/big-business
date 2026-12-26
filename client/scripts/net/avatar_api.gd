@@ -22,7 +22,12 @@ static func _call(body: Dictionary) -> Dictionary:
 	if not Net.is_connected_to_server():
 		return {"error": "offline"}
 	var who := Net.user_id
+	var writes: bool = body["do"] != "state"
+	if writes:
+		Net.avatar_writes += 1
 	var rpc: NakamaAPI.ApiRpc = await Net.client.rpc_async(Net.session, "avatar", JSON.stringify(body))
+	if writes:
+		Net.avatar_writes += 1
 	if rpc.is_exception():
 		return {"error": DesignerApi.clean_error(rpc.get_exception().message)}
 	var data = JSON.parse_string(rpc.payload)

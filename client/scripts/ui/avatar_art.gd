@@ -1198,7 +1198,8 @@ func _fill(pts: PackedVector2Array, col: Color) -> void:
 	if not _seen.has(pts) or _meshes.size() >= MESHES:
 		if _seen.size() >= MESHES:
 			_seen.clear()
-		_seen[pts] = true
+		# A copy: the caller may go on to change its own.
+		_seen[pts.duplicate()] = true
 		RenderingServer.canvas_item_add_triangle_array(_g.get_canvas_item(), tris, to * pts, PackedColorArray([col]))
 		return
 	var arrays := []
@@ -1207,6 +1208,6 @@ func _fill(pts: PackedVector2Array, col: Color) -> void:
 	arrays[Mesh.ARRAY_INDEX] = tris
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_meshes[pts] = mesh
+	_meshes[pts.duplicate()] = mesh
 	_seen.erase(pts)
 	_g.draw_mesh(mesh, null, to, col)

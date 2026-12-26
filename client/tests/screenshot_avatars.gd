@@ -25,6 +25,7 @@ func _run() -> void:
 	panel.theme = UiTheme.get_theme()
 	root.add_child(panel)
 	panel.open()
+	panel._notice = ""
 	panel.apply({"level": 5, "items": wardrobe()})
 	await create_timer(0.8).timeout
 	for slot in ["kind", "hair", "top", "pants", "shoes", "hat", "glasses", "item", "frame"]:

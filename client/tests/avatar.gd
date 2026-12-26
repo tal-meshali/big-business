@@ -31,6 +31,7 @@ func _run() -> void:
 	# In place at once: the page is measured, not its slide.
 	SheetMotion.instant = true
 	await _wardrobe_checks()
+	await _slow_line_checks()
 	await _still_drawn_checks()
 	print("AVATAR OK" if _failures == 0 else "AVATAR FAILED: %d" % _failures)
 	quit(0 if _failures == 0 else 1)
@@ -190,6 +191,245 @@ func _locked(panel: Control) -> String:
 		if not t.owned() and not t.piece["id"] in ["top_robe"]:
 			return t.piece["id"]
 	return ""
+
+
+## The wardrobe on a connection where answers are slow, lost or refused.
+func _slow_line_checks() -> void:
+	var net: Node = root.get_node("Net")
+	var kept := [net.client, net.socket, net.session, net.user_id]
+	var server = load("res://tests/fake_wardrobe.gd").new()
+	server.catalog = Shots.wardrobe()
+	var line = server.Line.new()
+	root.add_child(line)
+	net.client = server
+	net.socket = NakamaSocket.new(line, "nowhere", 1, "ws")
+	net.session = NakamaSession.new()
+	net.user_id = "u-1"
+	var panel: Control
+	var fresh := func() -> Control:
+		if panel != null:
+			panel.queue_free()
+		line.up = true
+		server.plan.clear()
+		server.calls.clear()
+		server.row = {"look": AvatarLook.normalize({"kind": "person"}), "coins": 500, "owned": []}
+		net.look = server.row["look"]
+		net.coins = 500
+		var p: Control = load("res://scripts/ui/avatar_panel.gd").new()
+		root.add_child(p)
+		p.open()
+		await _settled(p)
+		return p
+
+	panel = await fresh.call()
+	_check(panel.tiles.size() == 13, "the wardrobe opens")
+	line.up = false
+	_tile(panel, "fox").pressed.emit()
+	panel.close()
+	await _settled(panel)
+	_check(panel._note.text.contains("saved when you are back"), "offline: the change waits, got %s" % panel._note.text)
+	line.up = true
+	server.plan.assign([{"delay": 0.3}, {"delay": 0.05}])
+	panel.open()
+	await _settled(panel)
+	_check(server.row["look"]["kind"] == "fox" and panel._look["kind"] == "fox" and net.look["kind"] == "fox", "a change made offline survives opening the page again")
+
+	panel = await fresh.call()
+	line.up = false
+	_tile(panel, "fox").pressed.emit()
+	await _settled(panel)
+	line.up = true
+	server.plan.assign([{"delay": 0.3}, {"delay": 0.05}])
+	net.reconnected.emit()
+	await _settled(panel)
+	_check(server.row["look"]["kind"] == "fox" and panel._look["kind"] == "fox" and panel._note.text == "", "and is sent when the connection is back")
+
+	panel = await fresh.call()
+	server.plan.assign([{"delay": 0.3}])
+	net.reconnected.emit()
+	_try_hat(panel)
+	panel._action.pressed.emit()
+	_check(panel._action.disabled and panel._action.text == "Buying…", "a purchase waits its turn")
+	_tile(panel, "hat_bowler").pressed.emit()
+	_check(panel._action.disabled, "and no second one starts beside it")
+	await _settled(panel)
+	_check(server.calls.count("buy") == 1 and net.coins == 360 and panel._look["hat"] == "hat_top" and _tile(panel, "hat_top").owned(), "a purchase during a slow load stays bought and on, got %d coins" % net.coins)
+
+	panel = await fresh.call()
+	_try_hat(panel)
+	server.plan.assign([{"lost": true}, {"delay": 0.2}])
+	panel._action.pressed.emit()
+	await create_timer(0.1).timeout
+	panel.close()
+	panel.open()
+	await _settled(panel)
+	_check(panel._look["hat"] == "hat_top" and server.row["look"]["hat"] == "hat_top" and net.coins == 360, "a lost answer, closed and opened meanwhile: bought and on, got %s" % panel._note.text)
+
+	panel = await fresh.call()
+	_try_hat(panel)
+	server.plan.assign([{"lost": true}, {"fail": "timeout"}])
+	panel._action.pressed.emit()
+	await _settled(panel)
+	_check(panel._note.text.contains("is yours") and panel._retry.visible and not panel._action.visible, "nothing known: says so and offers to look again, got %s" % panel._note.text)
+	panel._retry.pressed.emit()
+	await _settled(panel)
+	_check(_tile_owned(panel, "hat_top"), "which shows it")
+
+	panel = await fresh.call()
+	_try_hat(panel)
+	line.up = false
+	panel._action.pressed.emit()
+	await _settled(panel)
+	_check(panel._note.text.contains("offline") and server.calls.count("buy") == 0, "buying offline says offline, got %s" % panel._note.text)
+	line.up = true
+	server.plan.assign([{"fail": "price changed"}, {"fail": "timeout"}])
+	panel._action.pressed.emit()
+	await _settled(panel)
+	_check(panel._note.text.contains("price"), "a refusal is told as it is, got %s" % panel._note.text)
+
+	panel = await fresh.call()
+	server.plan.assign([{"fail": "try again"}])
+	_tile(panel, "fox").pressed.emit()
+	panel.close()
+	await _settled(panel)
+	_check(panel._note.text.contains("Trying again") and not panel._save_timer.is_stopped(), "a failed save is tried again by itself")
+	panel._save_timer.timeout.emit()
+	await _settled(panel)
+	_check(server.row["look"]["kind"] == "fox", "and then gets there")
+
+	panel = await fresh.call()
+	server.plan.assign([{"fail": "locked piece"}])
+	_tile(panel, "fox").pressed.emit()
+	panel._save()
+	await _settled(panel)
+	_check(panel._look["kind"] == "person" and panel._note.text.contains("not yours") and server.calls[-1] == "state", "a piece taken back: said, and the wardrobe is read again, got %s" % panel._note.text)
+
+	_check(panel.stage.look["kind"] == "person" and _tile(panel, "person").worn, "and is off the page too")
+
+	panel = await fresh.call()
+	server.plan.assign([{"fail": "locked piece", "delay": 0.1}, {"fail": "timeout"}])
+	_tile(panel, "fox").pressed.emit()
+	panel._save()
+	panel.show_slot("hat")
+	_tile(panel, "hat_cap").pressed.emit()
+	await _settled(panel)
+	panel._save()
+	await _settled(panel)
+	_check(panel.stage.look["kind"] == "person" and server.row["look"]["hat"] == "hat_cap", "what was put on meanwhile is kept, and saved")
+
+	# The save arrived, its answer did not.
+	panel = await fresh.call()
+	server.plan.assign([{"lost": true}])
+	_tile(panel, "fox").pressed.emit()
+	panel._save()
+	await _settled(panel)
+	_tile(panel, "person").pressed.emit()
+	panel._save()
+	await _settled(panel)
+	_check(server.row["look"]["kind"] == "person", "going back after a lost answer is sent")
+	server.plan.assign([{"lost": true}])
+	_tile(panel, "fox").pressed.emit()
+	panel.close()
+	panel.open()
+	await _settled(panel)
+	_check(panel._note.text == "" and panel._fails == 0, "a look that turns out saved says nothing, got %s" % panel._note.text)
+
+	# Each message under its own piece.
+	panel = await fresh.call()
+	server.plan.assign([{"fail": "timeout"}, {"fail": "not enough coins", "delay": 0.1}])
+	_tile(panel, "fox").pressed.emit()
+	panel._save()
+	_try_hat(panel)
+	await _settled(panel)
+	_check(panel._note.text.contains("140 of your"), "a failed save leaves the price in sight, got %s" % panel._note.text)
+	panel._action.pressed.emit()
+	_tile(panel, "hat_viking").pressed.emit()
+	await _settled(panel)
+	_check(panel._note.text.contains("level 8"), "a refusal does not stand under another piece, got %s" % panel._note.text)
+	panel._drop_trial()
+	_check(panel._note.text.begins_with("Top hat: "), "without one it names its own, got %s" % panel._note.text)
+	panel._save()
+	await _settled(panel)
+	_check(panel._note.text.begins_with("Top hat: "), "a save that gets through leaves it")
+
+	panel = await fresh.call()
+	panel.show_slot("top")
+	_tile(panel, "top_hoodie").pressed.emit()
+	panel._on_swatch(3)
+	server.plan.assign([{"delay": 0.1}])
+	panel._action.pressed.emit()
+	panel._on_swatch(7)
+	await _settled(panel)
+	_check(panel._look["top"] == "top_hoodie" and panel._look["topColor"] == 7, "the colour picked last goes on with a purchase")
+
+	panel = await fresh.call()
+	_try_hat(panel)
+	server.plan.assign([{"lost": true, "delay": 0.1}, {"fail": "timeout"}])
+	panel._action.pressed.emit()
+	await process_frame
+	panel.close()
+	panel.open()
+	await _settled(panel)
+	panel._load()
+	await _settled(panel)
+	_check(panel._look["hat"] == "hat_top" and panel._note.text == "", "an unclear purchase is settled by the next look, got %s" % panel._note.text)
+
+	panel = await fresh.call()
+	panel.show_slot("hair")
+	panel._trying = panel._piece("frog")
+	panel._show_foot()
+	panel._action.pressed.emit()
+	await _settled(panel)
+	_check(panel._look["kind"] == "frog" and panel._slot == "kind", "turning into an animal leaves the hair tab")
+
+	panel = await fresh.call()
+	server.plan.assign([{"delay": 0.3}])
+	_tile(panel, "fox").pressed.emit()
+	panel.close()
+	await process_frame
+	net.user_id = "u-2"
+	net.look = {}
+	server.row = {"look": null, "coins": 7, "owned": []}
+	panel.open()
+	_check(panel._look == AvatarLook.starter("u-2"), "another account opens on its own look")
+	await _settled(panel)
+	_check(panel._look == AvatarLook.starter("u-2") and server.row["look"] == null and net.coins == 7, "and gets nothing of the one before")
+
+	# Opened before anyone is signed in.
+	net.user_id = ""
+	line.up = false
+	panel.open()
+	await _settled(panel)
+	line.up = true
+	net.user_id = "u-3"
+	net.connected.emit()
+	await _settled(panel)
+	_check(panel.tiles.size() == 13 and panel._owner == "u-3", "opened before the first connection, it fills by itself")
+	panel.queue_free()
+	line.queue_free()
+	net.client = kept[0]
+	net.socket = kept[1]
+	net.session = kept[2]
+	net.user_id = kept[3]
+
+
+func _try_hat(panel: Control) -> void:
+	panel.show_slot("hat")
+	_tile(panel, "hat_top").pressed.emit()
+
+
+func _tile_owned(panel: Control, id: String) -> bool:
+	return bool(panel._piece(id).get("owned", false))
+
+
+## Until the page wants nothing more from the server.
+func _settled(panel: Control) -> void:
+	await process_frame
+	for i in 300:
+		if not panel._busy:
+			return
+		await create_timer(0.02).timeout
+	_check(false, "the wardrobe never came to rest")
 
 
 ## Moving figures make new shapes all the time; what was drawn once and never

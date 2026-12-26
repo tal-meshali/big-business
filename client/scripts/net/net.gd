@@ -624,7 +624,10 @@ func _join_match(id: String, code: String = "", watch: bool = false, leaves: int
 	# WHY before the join: the game's first view can come before its answer,
 	# and clearing it then left the table empty until somebody moved.
 	last_view = {}
-	last_earnings = {}
+	# WHY not on a rejoin: a connection lost while dividend day plays would take
+	# the receipt with it, and a finished match may be gone and never resend it.
+	if id != match_id:
+		last_earnings = {}
 	var metadata = {"code": code} if not code.is_empty() else null
 	if watch:
 		metadata = {"watch": "1"}

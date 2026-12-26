@@ -26,6 +26,13 @@ const FLY_TIME := 0.35
 const COIN_TIME := 0.3
 ## Height of the bottom bar's buttons (before _px).
 const BUTTON_H := 50
+## The last shares lie open this long before the dividend cut scene.
+const REVEAL_TIME := 1.1
+## The standings' way up from the bottom edge after the cut scene.
+const RISE_TIME := 0.42
+## Their buttons take no press this long, so a tap meant for the cut scene
+## does not leave the standings unread.
+const RESULT_ARM_MS := 450
 ## How long your hand takes to close up after you play a card.
 const CLOSE_UP_TIME := 0.22
 ## Tilt of the hand cards per step from the middle, in degrees.
@@ -149,6 +156,13 @@ var _result_away: Label
 var _result_again: Button
 var _result_leave: Button
 var _result_continue: Button
+## Dividend day's cut scene while it plays.
+var _show: DividendShow
+## What each company paid in the game that ended (DividendShow.settled): the
+## server's own list holds the whole debts, and it may send it again.
+var _paid_companies: Array = []
+## Time.get_ticks_msec() from which the standings' buttons answer.
+var _result_armed_at := 0
 ## What the game paid you, shown after the standings (see EarningsReport).
 var _earnings_report: EarningsReport
 var _report_open := false
@@ -645,10 +659,10 @@ func _build_result_panel() -> void:
 	# report, which has its own Play again; otherwise (the tutorial, a
 	# watcher, a seat a bot finished) Play again is here. Leave is always
 	# one tap away.
-	_result_continue = _make_button(result_buttons, "Continue", _on_result_continue, "primary")
-	_result_again = _make_button(result_buttons, "Play again", _on_play_again, "primary")
+	_result_continue = _make_button(result_buttons, "Continue", _when_armed(_on_result_continue), "primary")
+	_result_again = _make_button(result_buttons, "Play again", _when_armed(_on_play_again), "primary")
 	_result_again.visible = true
-	_result_leave = _make_button(result_buttons, "Leave", _on_leave, "ghost")
+	_result_leave = _make_button(result_buttons, "Leave", _when_armed(_on_leave), "ghost")
 	_result_leave.visible = true
 	_result_leave.size_flags_horizontal = Control.SIZE_FILL
 	# The same width as the standings, so the sheet's edge holds at the swap.
@@ -795,6 +809,12 @@ func _sync_result_buttons() -> void:
 	var onward := _has_earnings()
 	_result_continue.visible = onward
 	_result_again.visible = not onward
+
+
+func _when_armed(action: Callable) -> Callable:
+	return func() -> void:
+		if Time.get_ticks_msec() >= _result_armed_at:
+			action.call()
 
 
 ## Standings to earnings report: the sheet swaps in over a night shade.
@@ -1481,6 +1501,9 @@ func _set_buttons_enabled(enabled: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_error(message: String) -> void:
+	# Nothing to act on while dividend day plays, and it would cover the scene.
+	if _animating and view.get("phase") == "ended":
+		return
 	_show_notice(message)
 	_set_buttons_enabled(true)
 
@@ -1495,11 +1518,15 @@ func _on_view(v: Dictionary) -> void:
 	# A last view of the finished game does not start the next one.
 	if v.get("phase") != "ended":
 		_end_wait()
+		_paid_companies = []
 	if _reset_capital_on_view:
 		_reset_capital_on_view = false
 		for sv in _seat_views:
 			sv.reset_capital()
-	_last_view = view
+	# WHY not on a second last view (somebody left, or a reconnect): the one
+	# before the end still has the capital the dividends are paid from.
+	if v.get("phase") != "ended" or view.get("phase") != "ended":
+		_last_view = view
 	view = v
 	_my_seat = int(v.get("you", -1)) if v.get("you") != null else -1
 	_update_get_ready(int(v.get("startsInMs", 0)))
@@ -2245,7 +2272,7 @@ func _render_result(seats: Array) -> void:
 		var rank := int(sc.get("rank", 1))
 		_result_rows.add_child(UiTheme.standing_row(rank, who, "%d bronze + %d gold" % [int(sc.get("bronze", 0)), int(sc.get("gold", 0))], str(int(sc.get("score", 0))), seat_idx == _my_seat))
 	var lines := PackedStringArray()
-	for div in result.get("companies", []):
+	for div in (_paid_companies if not _paid_companies.is_empty() else result.get("companies", [])):
 		var company := int(div.get("company", 0))
 		var majority = div.get("majority")
 		if majority == null:
@@ -2272,10 +2299,10 @@ func _seat_anchor(seat_idx: int) -> Vector2:
 
 
 ## The coin on a seat's capital chip, where coins leave and land.
-func _capital_anchor(seat_idx: int, gold := false) -> Vector2:
+func _capital_anchor(seat_idx: int) -> Vector2:
 	for sv in _seat_views:
 		if sv.visible and sv.seat_index == seat_idx:
-			return sv.capital_center("gold" if gold else "bronze")
+			return sv.capital_center()
 	return get_viewport_rect().size / 2.0
 
 
@@ -2481,9 +2508,10 @@ func _play_events_then_render() -> void:
 				# instead of holding up the next view.
 				_stamp_token(int(e.get("to", 0)), int(e.get("company", 0)))
 			"game_ended":
-				await _animate_dividends(e.get("result", {}))
+				await _play_dividends(e.get("result", {}))
 	_animating = false
 	_render()
+	_raise_result()
 	if not _pending_events.is_empty():
 		_play_events_then_render()
 
@@ -2672,27 +2700,6 @@ func _end_play_choice(note: String) -> void:
 	_action_note = note
 
 
-## A bronze (or gold) coin hops from one point to another after `delay`.
-func _fly_coin(from: Vector2, to: Vector2, gold: bool = false, delay: float = 0.0) -> void:
-	var coin := Control.new()
-	var r := 9.0 * _s
-	coin.draw.connect(func() -> void: CapitalChip.coin(coin, Vector2(r, r), r, gold))
-	coin.size = Vector2(r, r) * 2.0
-	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	coin.visible = delay <= 0.0
-	_fx_layer.add_child(coin)
-	coin.global_position = from - Vector2(r, r)
-	var a := from - Vector2(r, r)
-	var b := to - Vector2(r, r)
-	var tw := create_tween()
-	if delay > 0.0:
-		tw.tween_interval(delay)
-		tw.tween_callback(func() -> void: coin.visible = true)
-	tw.tween_method(func(t: float) -> void:
-		coin.global_position = a.lerp(b, t) + Vector2(0, -sin(t * PI) * 50.0 * _s), 0.0, 1.0, COIN_TIME).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_QUAD)
-	tw.tween_callback(coin.queue_free)
-
-
 ## A coin paid onto a Market share lands on its coin badge, and the share
 ## counts it the moment it lands.
 func _throw_coin_onto(from: Vector2, share: CardView, delay: float = 0.0) -> void:
@@ -2741,26 +2748,97 @@ func _coin_flight(from: Vector2, to: Vector2, delay: float = 0.0, land_r: float 
 		coin.queue_free())
 
 
-## Dividend day: for each company, coins fly from every payer to the
-## majority holder, flipping to gold on arrival.
-func _animate_dividends(result: Dictionary) -> void:
+## Dividend day: everyone's last shares are laid out on the table, then the
+## bowling cut scene (DividendShow) pays each company out. The standings come
+## up over its last picture (_raise_result).
+func _play_dividends(result: Dictionary) -> void:
 	var seats: Array = view.get("seats", [])
-	for div in result.get("companies", []):
-		var majority = div.get("majority")
-		if majority == null:
-			continue
-		var company := int(div.get("company", 0))
-		# The payout, told where there is room for a sentence.
-		_prompt.text = "%s pays out to %s." % [Companies.name_of(company), seats[int(majority)].get("name", "?")]
-		var to := _capital_anchor(int(majority), true)
-		var any := false
-		if not div.get("payments", []).is_empty():
-			sfx.play("gold")
-		for p in div.get("payments", []):
-			for i in mini(int(p.get("coins", 0)), 8):
-				_fly_coin(_capital_anchor(int(p.get("from", 0))), to, true)
-				any = true
-				await get_tree().create_timer(0.05).timeout
-		if any:
-			await get_tree().create_timer(0.45).timeout
-	sfx.play("fanfare")
+	# The game is over: no question about forfeiting it, and the button leaves.
+	_forfeit_overlay.visible = false
+	_leave_button.text = "Leave"
+	_leave_button.theme_type_variation = "GhostButton"
+	_emote_bar.visible = false
+	_notice.visible = false
+	var before: Array = _last_view.get("seats", []).map(func(seat: Dictionary) -> int: return int(seat.get("bronze", 0)))
+	_paid_companies = DividendShow.settled(result, before)
+	result = result.duplicate()
+	result["companies"] = _paid_companies
+	_reveal_shares(seats)
+	await get_tree().create_timer(REVEAL_TIME).timeout
+	# Somebody reading the rules sees the show when they are done.
+	while get_children().any(func(c: Node) -> bool: return c is HelpScreen and c.visible):
+		await get_tree().process_frame
+	var colors := {}
+	for sv in _seat_views:
+		if sv.visible:
+			colors[sv.seat_index] = sv.avatar_color
+	_show = DividendShow.new()
+	_show.s = _s
+	_show.inset_top = _insets.x
+	_show.inset_bottom = _insets.y
+	_show.sfx = sfx
+	_show.still = UiTheme.reduce_motion()
+	_show.setup(result, seats, _my_seat, colors)
+	add_child(_show)
+	# Over the table, under the result and everything that may open over it.
+	move_child(_show, _result_backdrop.get_index())
+	_show.modulate.a = 0.0
+	# The show covers the whole table, so the table need not be drawn under it.
+	var under: Array[Control] = [_room, _board, _seats_layer, _hand_layer, _bar, _top_bar]
+	var fade := create_tween()
+	fade.tween_property(_show, "modulate:a", 1.0, 0.18)
+	fade.tween_callback(func() -> void:
+		for part in under:
+			part.visible = false)
+	# WHY deferred: with nothing to show it finishes at once, before the await.
+	_show.play.call_deferred()
+	await _show.finished
+	fade.kill()
+	for part in under:
+		part.visible = true
+
+
+## The hands go down beside the kept shares. WHY not _render: the capital must
+## still read as before the dividends, and the standings wait for the show.
+func _reveal_shares(seats: Array) -> void:
+	var before: Array = _last_view.get("seats", [])
+	var shown := seats.duplicate(true)
+	for i in mini(shown.size(), before.size()):
+		for kind in ["bronze", "gold"]:
+			shown[i][kind] = before[i].get(kind, 0)
+	_render_seats(shown, -1, "ended")
+	_render_portfolio(shown)
+	_render_hand(shown, "ended")
+	_prompt.text = "The last shares are out. Time to pay the dividends."
+	sfx.play("place")
+
+
+## The standings slide up from the bottom edge as the cut scene fades.
+func _raise_result() -> void:
+	var show := _show
+	_show = null
+	if show == null:
+		return
+	if not _result_backdrop.visible:
+		show.queue_free()
+		return
+	_result_armed_at = Time.get_ticks_msec() + RESULT_ARM_MS
+	var center: Control = _result_panel.get_parent()
+	var shade := _result_backdrop.color
+	_result_backdrop.color = Color(shade, 0.0)
+	var tw := create_tween().set_parallel()
+	tw.tween_property(_result_backdrop, "color", shade, RISE_TIME)
+	tw.tween_property(show, "modulate:a", 0.0, RISE_TIME).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	if UiTheme.reduce_motion():
+		center.modulate.a = 0.0
+		tw.tween_property(center, "modulate:a", 1.0, 0.18)
+	else:
+		var down := get_viewport_rect().size.y
+		var place := func(y: float) -> void:
+			center.offset_top = y
+			center.offset_bottom = y
+		# WHY now: a tween's first step comes a frame later, and the standings
+		# would flash in their place until then.
+		place.call(down)
+		tw.tween_method(place, down, 0.0, RISE_TIME).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.chain().tween_callback(show.queue_free)

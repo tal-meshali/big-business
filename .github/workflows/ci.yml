@@ -62,6 +62,15 @@ jobs:
             echo "::error::The coin test hit a script error (see the log above)."
             exit 1
           fi
+      - name: Dividend day's cut scene, and the standings after it
+        timeout-minutes: 3
+        run: |
+          set -o pipefail
+          ./godot --headless --path client --script res://tests/dividend_show.gd 2>&1 | tee dividends.log
+          if grep -q "SCRIPT ERROR" dividends.log; then
+            echo "::error::The dividend cut scene test hit a script error (see the log above)."
+            exit 1
+          fi
       - name: Pop-ups slide and follow the finger, bottom tabs slide, buttons press
         timeout-minutes: 3
         run: |

@@ -63,6 +63,7 @@ func _run() -> void:
 	_check(not Purchases.unconfirmed, "nothing left to confirm")
 
 	_shop._on_action("back_blueprint")
+	await create_timer(_shop.CONFIRM_GUARD_MSEC / 1000.0 + 0.1).timeout
 	await _shop._on_action("back_blueprint")
 	_check(_net.coins == start + 300 and _shop.owned.has("back_blueprint"), "300 coins buy the blueprint back")
 	_check(_shop._row_by_id("back_blueprint")["button"].text == "In use" and Cosmetics.card_back == "back_blueprint", "and it is put on")
@@ -73,10 +74,21 @@ func _run() -> void:
 	await _shop._on_restore()
 	_check(_shop._status.text == "Your purchases are up to date.", "restore: '%s'" % _shop._status.text)
 
+	# A payment approved later arrives with the shop open and nobody asking.
+	_store.next = "pending"
+	await _shop._on_buy_pack(_shop.packs[0])
+	await _tell_revenuecat("bb_coins_pocket")
+	await create_timer(4.5).timeout
+	_check(_net.coins == start + 500 and _shop._status.text.begins_with("+200 coins"), "an approval arrives by itself: '%s'" % _shop._status.text)
+	_store.next = "bought"
+	_store.refuse_restore = true
+	await _shop._on_restore()
+	_check(_shop._status.text.begins_with("The store did not answer"), "a failed restore says so: '%s'" % _shop._status.text)
+
 	# Paid, and the app was shut before the server heard of it.
 	await _tell_revenuecat("bb_coins_pocket")
 	await _shop.open()
-	_check(_net.coins == start + 500, "a payment missed last time lands when the shop opens")
+	_check(_net.coins == start + 700, "a payment missed last time lands when the shop opens")
 
 	Purchases.plugin_override = null
 	print("SHOP E2E OK" if _failures == 0 else "SHOP E2E FAILED (%d)" % _failures)

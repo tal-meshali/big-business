@@ -49,11 +49,11 @@ static func shown_table() -> String:
 
 
 static func table_bg_color() -> Color:
-	return _table_entry(shown_table())["bg"]
+	return table_entry(shown_table())["bg"]
 
 
 static func table_edge_color() -> Color:
-	return _table_entry(shown_table())["edge"]
+	return table_entry(shown_table())["edge"]
 
 
 ## Sets or clears ("" for both) the room's host skins; unknown ids are ignored.
@@ -73,10 +73,10 @@ static func card_back_entry(id: String = card_back) -> Dictionary:
 static func swatch_color(id: String) -> Color:
 	if is_card_back(id):
 		return card_back_entry(id)["accent"]
-	return _table_entry(id)["bg"]
+	return table_entry(id)["bg"]
 
 
-static func _table_entry(id: String) -> Dictionary:
+static func table_entry(id: String) -> Dictionary:
 	for e in TABLES:
 		if e["id"] == id:
 			return e

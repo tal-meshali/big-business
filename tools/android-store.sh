@@ -29,6 +29,14 @@ if [ "$(cat client/android/.build_version 2>/dev/null)" != "$version" ]; then
 	printf '%s' "$version" > client/android/.build_version
 fi
 
+# WHY: with Godot's launch mode Android closes the payment when the player
+# leaves for their bank's app to approve it and comes back
+# (RevenueCat asks for standard or singleTop).
+manifest=$(grep -rl --include=AndroidManifest.xml 'android:name=".GodotApp"' client/android/build | head -n 1)
+[ -n "$manifest" ] || { echo "android-store: no activity manifest in the build template" >&2; exit 1; }
+sed -i.bak 's/android:launchMode="singleInstancePerTask"/android:launchMode="singleTop"/' "$manifest" && rm -f "$manifest.bak"
+grep -q 'android:launchMode="singleTop"' "$manifest" || { echo "android-store: could not set the launch mode in $manifest" >&2; exit 1; }
+
 client/android/build/gradlew -p android/store --console=plain assembleRelease
 out=client/addons/bb_store/android
 mkdir -p "$out"

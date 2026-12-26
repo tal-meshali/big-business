@@ -332,11 +332,11 @@ func _on_age(bracket: String) -> void:
 
 
 func _on_restore() -> void:
-	_status.text = "Restoring purchases…"
-	if Purchases.available():
-		await Purchases.restore()
-	await Net.sync_purchases()
+	_status.text = StoreWords.RESTORING
+	var res := await Net.restore_purchases()
 	await refresh()
+	if not state.get("owned", false):
+		_status.text = StoreWords.restored(res, false)
 
 
 func _on_clear(part: String) -> void:

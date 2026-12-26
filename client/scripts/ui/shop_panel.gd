@@ -14,17 +14,19 @@ signal closed
 ## Emitted after a skin is put on, once `Cosmetics` already reflects it.
 signal cosmetic_changed(slot: String, id: String)
 
-const NO_STORE := "Buying needs the App Store or Google Play app on a phone."
 const FOUNDER_PERKS := [
 	"Your own companies: names, colours, logos",
 	"Your own card art",
-	"Every card back and table, now and later",
+	"Every card back and table in the shop",
 	"A crown and gold ring on your avatar",
 ]
 ## How long "Buy?" waits for the second tap that spends coins.
 const CONFIRM_SECONDS := 3.0
+## A second tap sooner than this is the same nervous finger, not a yes.
+const CONFIRM_GUARD_MSEC := 400
 ## Room before a price for the coin drawn there.
 const COIN_GAP := "      "
+const FOUNDER_THANKS := "Founder is yours. Welcome!"
 
 ## One entry per skin: {id, slot, coins, button, label, row}.
 var rows: Array[Dictionary] = []
@@ -42,6 +44,7 @@ var sfx: Sfx
 var _balance: CoinBalance
 var _scroll: ScrollContainer
 var _grid: GridContainer
+var _debt: Label
 var _list: VBoxContainer
 var _status: Label
 var _restore_button: Button
@@ -58,6 +61,12 @@ var _deed_panel: Control
 var _asking := false
 ## The skin whose button asks "Buy?" ("" for none).
 var _confirming := ""
+var _asked_at := 0
+## Counts first taps, so an older question's timer cannot close a newer one.
+var _ask_no := 0
+## Purchases that arrived while the shop was shut, to thank for on opening.
+var _news: Array = []
+var _news_founder := false
 var _configured := false
 ## A payment sheet or a restore is open; nothing else may start.
 var _busy := false
@@ -98,6 +107,9 @@ func _init() -> void:
 	_grid.add_theme_constant_override("v_separation", UiTheme.dp(8))
 	page.add_child(_grid)
 	page.add_child(_soft("You also earn coins in every game. They never expire."))
+	_debt = UiTheme.body("A refund took back coins that were already spent. Coins you earn fill the gap first.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.RED_INK)
+	_debt.visible = false
+	page.add_child(_debt)
 
 	_build_founder(page)
 	_build_plus(page)
@@ -140,6 +152,11 @@ func _ready() -> void:
 	Net.coins_changed.connect(func(coins: int) -> void:
 		_balance.show_coins(coins, true)
 		_refresh_rows())
+	# Opened with no connection: fills in once there is one.
+	Net.connected.connect(func() -> void:
+		if visible and not _busy:
+			refresh())
+	Net.purchases_arrived.connect(_on_purchases_arrived)
 
 
 # ---- Building -----------------------------------------------------------------
@@ -238,8 +255,34 @@ func open() -> void:
 	if _can_sell() and not _busy:
 		var res: Dictionary = await Net.sync_purchases()
 		if not res.is_empty():
-			apply_owned(res.get("owned", []))
-			_thank(res)
+			_note_news(res)
+	_tell_news()
+
+
+## A payment landed with nobody waiting for it (Net.purchases_arrived).
+func _on_purchases_arrived(res: Dictionary) -> void:
+	_note_news(res)
+	if not visible:
+		return
+	if not _busy:
+		_tell_news()
+	if founder_panel.visible and not founder_panel.state.get("owned", false):
+		await founder_panel.refresh()
+
+
+## Takes over what a sync brought; the thanks wait until the player looks.
+func _note_news(res: Dictionary) -> void:
+	_news.append_array(res.get("credited", []))
+	_news_founder = _news_founder or (res.get("owned", []).has("founder") and not owned.has("founder") and not founder.is_empty())
+	apply_owned(res.get("owned", owned))
+
+
+func _tell_news() -> void:
+	if not _thank({"credited": _news}) and _news_founder:
+		sfx.play("fanfare")
+		_status.text = FOUNDER_THANKS
+	_news.clear()
+	_news_founder = false
 
 
 func _on_open_designer() -> void:
@@ -264,7 +307,7 @@ func refresh() -> void:
 	if data.is_empty():
 		_status.text = "Connect to see the shop."
 		return
-	_asking = Purchases.available()
+	_asking = Purchases.available() and data.get("configured", false)
 	apply_catalog(data)
 	if not _can_sell():
 		return
@@ -293,7 +336,7 @@ func apply_catalog(data: Dictionary) -> void:
 	if not _configured:
 		_status.text = "Buying opens soon. Coins you earn work today."
 	elif not Purchases.available():
-		_status.text = NO_STORE
+		_status.text = StoreWords.no_store()
 	elif not _busy:
 		_status.text = ""
 	_refresh_all()
@@ -338,9 +381,12 @@ func _refresh_all() -> void:
 	for tile in packs:
 		tile.price = String(prices.get(tile.product_id, ""))
 		tile.disabled = _busy or tile.price.is_empty()
-		tile.note = "…" if _asking else ("Soon" if not _configured else "In the app")
-		if _can_sell() and not _asking:
+		if _asking:
+			tile.note = "…"
+		elif _can_sell():
 			tile.note = "Not available"
+		else:
+			tile.note = "In the app" if _configured and not OS.has_feature("mobile") else "Soon"
 	_refresh_founder()
 	_refresh_plus()
 	_refresh_rows()
@@ -352,7 +398,8 @@ func _refresh_founder() -> void:
 	_founder_perks.visible = not yours
 	_founder_buy.visible = not yours
 	var price := String(prices.get(String(founder.get("productId", "")), ""))
-	_founder_buy.text = "Get Founder  %s" % price if not price.is_empty() else "Get Founder"
+	# A price like "IDR 1,249,000.00" needs the room of the first word.
+	_founder_buy.text = "%s  %s" % ["Get Founder" if price.length() < 10 else "Founder", price] if not price.is_empty() else "Get Founder"
 	_founder_buy.disabled = _busy or price.is_empty()
 	_founder_button.text = "Your companies" if yours else "See how it looks"
 	# Designer is sold as part of Founder; who has it alone keeps its door.
@@ -375,7 +422,7 @@ func _refresh_plus() -> void:
 		_plus_button.disabled = _busy or price.is_empty()
 
 
-## One skin in a well: its colour, its name over what it is, and its price
+## One skin in a well: its picture, its name over what it is, and its price
 ## in coins or Use.
 func _add_row(skin: Dictionary) -> void:
 	var id := String(skin.get("id", ""))
@@ -385,12 +432,7 @@ func _add_row(skin: Dictionary) -> void:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", UiTheme.dp(10))
 	row.add_child(line)
-	var swatch := Panel.new()
-	swatch.custom_minimum_size = Vector2(UiTheme.dp(40), UiTheme.dp(40))
-	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	swatch.add_theme_stylebox_override("panel", UiTheme.ink_box(Cosmetics.swatch_color(id), UiTheme.dp(8), maxi(2, UiTheme.dp(1.2))))
-	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	line.add_child(swatch)
+	line.add_child(LookPicture.new(slot, id))
 	var names := VBoxContainer.new()
 	names.add_theme_constant_override("separation", 0)
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -418,6 +460,7 @@ func _current(slot: String) -> String:
 ## Equipped skins read "In use", owned ones "Use", the rest their price in
 ## coins, then "Buy?" after a first tap.
 func _refresh_rows() -> void:
+	_debt.visible = Net.coins < 0
 	for r in rows:
 		var b: Button = r["button"]
 		var id: String = r["id"]
@@ -471,12 +514,19 @@ func _on_action(id: String) -> void:
 		# WHY a second tap: coins may have cost money, and a finger that
 		# only meant to scroll should not spend them.
 		_confirming = id
+		_asked_at = Time.get_ticks_msec()
+		_ask_no += 1
+		var ask := _ask_no
+		var words := "Buy %s for %s coins? Tap again to pay." % [Cosmetics.name_of(id), CoinPackTile.grouped(int(r["coins"]))]
+		_status.text = words
 		_refresh_rows()
 		await get_tree().create_timer(CONFIRM_SECONDS).timeout
-		if _confirming == id:
+		if _confirming == id and _ask_no == ask:
 			_confirming = ""
 			_refresh_rows()
-	else:
+			if _status.text == words:
+				_status.text = ""
+	elif Time.get_ticks_msec() - _asked_at >= CONFIRM_GUARD_MSEC:
 		await _buy_skin(r)
 
 
@@ -487,10 +537,17 @@ func _buy_skin(r: Dictionary) -> void:
 	var res: Dictionary = await Net.buy_skin(id)
 	_set_busy(false)
 	if not res.get("ok", false):
-		_status.text = "Not enough coins." if String(res.get("error", "")).contains("not enough coins") else "That didn't go through, and no coins were taken. Try again in a moment."
-		await refresh()
-		return
-	apply_owned(res.get("owned", []))
+		# WHY look first: an answer that got lost may still have been a sale.
+		var data: Dictionary = await Net.store_catalog()
+		if data.is_empty():
+			_status.text = "The server didn't answer. Open the shop again to see whether it's yours."
+			return
+		apply_catalog(data)
+		if not owned.has(id):
+			_status.text = "Not enough coins." if Net.coins < int(_row_by_id(id).get("coins", 0)) else "That didn't go through, and no coins were taken. Try again in a moment."
+			return
+	else:
+		apply_owned(res.get("owned", []))
 	sfx.play("gold")
 	_status.text = "%s is yours." % Cosmetics.name_of(id)
 	await _use(_row_by_id(id))
@@ -515,6 +572,8 @@ func _use(r: Dictionary) -> void:
 func _set_busy(on: bool) -> void:
 	_busy = on
 	_refresh_all()
+	if not on:
+		_tell_news()
 
 
 func _on_buy_pack(tile: CoinPackTile) -> void:
@@ -525,7 +584,7 @@ func _on_buy_pack(tile: CoinPackTile) -> void:
 
 
 func _on_buy_founder() -> void:
-	await _pay(String(founder.get("productId", "bb_founder")), "Founder is yours. Welcome!")
+	await _pay(String(founder.get("productId", "bb_founder")), FOUNDER_THANKS)
 
 
 func _on_plus() -> void:
@@ -539,49 +598,47 @@ func _pay(product_id: String, thanks: String) -> void:
 		return
 	_set_busy(true)
 	_status.text = StoreWords.OPENING
-	var result := await Purchases.purchase(product_id)
+	var result: Purchases.Result = await Net.buy(product_id)
 	if result == Purchases.Result.BOUGHT:
 		_status.text = StoreWords.PAID
-		await _sync(thanks, StoreWords.PAID_OFFLINE)
+		await _sync(thanks)
 	else:
 		_status.text = StoreWords.ending(result)
 	_set_busy(false)
 
 
-## Restore purchases: the store resends past purchases to RevenueCat, then
-## the server reads them back. Works with or without the plugin, because a
-## purchase made on another device is already known to RevenueCat.
 func _on_restore() -> void:
 	if _busy:
 		return
 	_set_busy(true)
 	_restore_button.disabled = true
-	_status.text = "Restoring purchases…"
-	if Purchases.available():
-		await Purchases.restore()
-	await _sync("", "Could not reach the store. Try again in a moment.")
+	_status.text = StoreWords.RESTORING
+	var before := owned.duplicate()
+	var res: Dictionary = await Net.restore_purchases()
+	if not res.is_empty():
+		apply_owned(res.get("owned", []))
+	if not _thank(res):
+		_status.text = StoreWords.restored(res, owned.any(func(id: Variant) -> bool: return not before.has(id)))
 	_restore_button.disabled = false
 	_set_busy(false)
 
 
-func _sync(thanks: String, offline: String) -> void:
+## Fetches what was just paid for. `thanks` is for what is not coins.
+func _sync(thanks: String) -> void:
 	var before := owned.duplicate()
 	var res: Dictionary = await Net.sync_purchases()
 	if res.is_empty():
-		_status.text = offline
+		_status.text = StoreWords.PAID_OFFLINE
 		return
 	apply_owned(res.get("owned", []))
-	if not res.get("configured", false):
-		_status.text = "Buying opens soon. Nothing to restore yet."
-	elif _thank(res):
+	if _thank(res):
 		return
-	elif not thanks.is_empty():
-		sfx.play("fanfare")
-		_status.text = thanks
-	elif owned.any(func(id: Variant) -> bool: return not before.has(id)):
-		_status.text = "Your purchases are back."
-	else:
-		_status.text = "Your purchases are up to date."
+	if thanks.is_empty() or owned == before:
+		# RevenueCat or our server is still behind; Net keeps asking.
+		_status.text = StoreWords.PAID_LATE
+		return
+	sfx.play("fanfare")
+	_status.text = thanks
 
 
 ## Says which coins a sync brought. True when there were any.

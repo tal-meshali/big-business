@@ -27,14 +27,22 @@ enum Result {
 	## Waiting for someone or something: a parent's approval, a cash payment.
 	PENDING,
 	FAILED,
+	## Another payment sheet or restore is still open.
+	BUSY,
 }
 
 ## Stand-in for the plugin in tests: an object with its methods and signals.
 static var plugin_override: Object = null
-## Bought on this device and not yet confirmed by the server, so the shop
-## and the next connection know to ask again.
+## Bought on this device and not yet confirmed by the server, so the game
+## asks again until it is.
 static var unconfirmed := false
+## A payment that may still turn out paid: waiting for approval, or failed
+## without saying whether money moved.
+static var maybe_paid := false
+## The player the store has confirmed, and the one it should have.
 static var _user := ""
+static var _wanted := ""
+static var _signing := false
 static var _busy := false
 
 
@@ -48,8 +56,9 @@ static func _plugin() -> Object:
 
 
 ## The public app key of this phone's store. WHY debug builds may use the
-## Test Store key: it sells pretend products with no store account at all,
-## and RevenueCat stops any release build that carries it.
+## Test Store key: it sells pretend products with no store account at all.
+## Release builds must not carry it (the release scripts check), and a
+## server counts its purchases only when told to.
 static func _key() -> String:
 	if OS.is_debug_build() and not AppInfo.REVENUECAT_TEST_KEY.is_empty():
 		return AppInfo.REVENUECAT_TEST_KEY
@@ -64,32 +73,60 @@ static func _key() -> String:
 ## Ties purchases to this player: the server looks them up by the Nakama
 ## user id. Call after every sign-in.
 static func configure(app_user_id: String) -> void:
-	if app_user_id.is_empty() or app_user_id == _user or not available():
+	if app_user_id.is_empty() or not available():
 		return
-	if _user.is_empty():
-		_plugin().call("start", _key(), app_user_id)
-	else:
-		_plugin().call("switch_user", app_user_id)
-	_user = app_user_id
+	_wanted = app_user_id
+	_player_known()
+
+
+## True once the store knows the signed-in player. WHY everything below
+## waits for it: right after an account switch the store may still hold the
+## last player, and a purchase then would go to them.
+static func _player_known() -> bool:
+	if _wanted.is_empty() or not available():
+		return false
+	var tree := Engine.get_main_loop() as SceneTree
+	while _signing:
+		await tree.process_frame
+	_signing = true
+	while _user != _wanted:
+		var player := _wanted
+		var plugin := _plugin()
+		var data := await _ask(plugin, "started", player, func() -> void: plugin.call("start", _key(), player), ANSWER_SECONDS)
+		if data.get("ok", false):
+			_user = player
+		elif player == _wanted:
+			push_warning("the store did not take the player: %s" % data.get("error", "no answer"))
+			break
+	_signing = false
+	return _user == _wanted
 
 
 ## Localised prices by product id, e.g. {"bb_coins_stack": "$2.99"}. A
 ## product the store does not know (or {} on failure) has no price, and must
 ## not be offered.
 static func prices(product_ids: PackedStringArray) -> Dictionary:
-	if not available() or _user.is_empty():
+	if not await _player_known():
 		return {}
 	var plugin := _plugin()
-	return await _ask(plugin, "prices", func() -> void: plugin.call("load_prices", ",".join(product_ids)), ANSWER_SECONDS)
+	var ids := ",".join(product_ids)
+	var data := await _ask(plugin, "prices", ids, func() -> void: plugin.call("load_prices", ids), ANSWER_SECONDS)
+	var found = data.get("prices", {})
+	return found if found is Dictionary else {}
 
 
-## Opens the store's payment sheet for one product.
+## Opens the store's payment sheet for one product. Panels call Net.buy,
+## which also keeps asking the server for what was paid.
 static func purchase(product_id: String) -> Result:
-	if not available() or _user.is_empty() or _busy:
-		return Result.FAILED
+	if _busy:
+		return Result.BUSY
 	_busy = true
-	var plugin := _plugin()
-	var data := await _ask(plugin, "bought", func() -> void: plugin.call("buy", product_id), SHEET_SECONDS)
+	var data := {}
+	if await _player_known():
+		var plugin := _plugin()
+		data = await _ask(plugin, "bought", product_id, func() -> void: plugin.call("buy", product_id), SHEET_SECONDS)
+		# No answer at all may also be a payment.
+		maybe_paid = maybe_paid or String(data.get("result", "failed")) in ["pending", "failed"]
 	_busy = false
 	match String(data.get("result", "failed")):
 		"bought":
@@ -106,28 +143,34 @@ static func purchase(product_id: String) -> Result:
 ## Restore Purchases (required by both stores): asks the store to resend
 ## past purchases to RevenueCat. True when it finished.
 static func restore() -> bool:
-	if not available() or _user.is_empty():
+	if _busy:
 		return false
-	var plugin := _plugin()
-	var data := await _ask(plugin, "restored", func() -> void: plugin.call("restore"), ANSWER_SECONDS * 3.0)
+	_busy = true
+	var data := {}
+	if await _player_known():
+		var plugin := _plugin()
+		data = await _ask(plugin, "restored", "", func() -> void: plugin.call("restore"), ANSWER_SECONDS * 3.0)
+	_busy = false
 	return data.get("ok", false)
 
 
 ## Runs `start` and returns what the plugin's signal `answer` brings (a
-## JSON object, which crosses both plugin bridges unharmed), or {}
-## when nothing came in `seconds`. WHY a limit: the plugin stays silent when
-## the phone puts the app away at the wrong moment, and the shop would wait
-## for ever.
-static func _ask(plugin: Object, answer: String, start: Callable, seconds: float) -> Dictionary:
-	var got := [null]
-	var on_answer := func(json: String) -> void: got[0] = json
-	plugin.connect(answer, on_answer, CONNECT_ONE_SHOT)
+## JSON object, which crosses both plugin bridges unharmed), or {} when
+## nothing came in `seconds`. The plugin repeats what it was asked about in
+## "for", so a late answer to an earlier question is not taken for this one.
+## WHY a limit: the plugin stays silent when the phone puts the app away at
+## the wrong moment, and the shop would wait for ever.
+static func _ask(plugin: Object, answer: String, about: String, start: Callable, seconds: float) -> Dictionary:
+	var got := [{}]
+	var on_answer := func(json: String) -> void:
+		var data = JSON.parse_string(json)
+		if data is Dictionary and String(data.get("for", "")) == about:
+			got[0] = data
+	plugin.connect(answer, on_answer)
 	start.call()
 	var tree := Engine.get_main_loop() as SceneTree
 	var until := Time.get_ticks_msec() + int(seconds * 1000.0)
-	while got[0] == null and Time.get_ticks_msec() < until:
+	while got[0].is_empty() and Time.get_ticks_msec() < until:
 		await tree.process_frame
-	if plugin.is_connected(answer, on_answer):
-		plugin.disconnect(answer, on_answer)
-	var data = JSON.parse_string(got[0]) if got[0] != null else null
-	return data if data is Dictionary else {}
+	plugin.disconnect(answer, on_answer)
+	return got[0]

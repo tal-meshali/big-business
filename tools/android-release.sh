@@ -18,6 +18,10 @@ fail() { echo "android-release: $*" >&2; exit 1; }
 	|| fail "set GODOT_ANDROID_KEYSTORE_RELEASE_PATH, _USER and _PASSWORD (docs/store-setup.md)"
 [ -f client/addons/bb_store/android/bb-store.aar ] || fail "the store plugin is missing: run tools/android-store.sh"
 
+# Debug builds may carry the pretend store's key; a build for players may not.
+grep -q '^const REVENUECAT_TEST_KEY := ""' client/scripts/game/app_info.gd \
+	|| fail "empty REVENUECAT_TEST_KEY in client/scripts/game/app_info.gd first (docs/store-setup.md)"
+
 # The first preset is the Play one.
 code=$(sed -n 's/^version\/code=\([0-9]*\)$/\1/p' "$presets" | head -n 1)
 if [ "${1:-}" != "--no-bump" ]; then

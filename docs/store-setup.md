@@ -16,7 +16,7 @@ The same product ids in both stores. An id can never be used again once deleted,
 | `bb_coins_stack` | Consumable | 600 coins | $2.99 |
 | `bb_coins_briefcase` | Consumable | 1,500 coins | $6.99 |
 | `bb_coins_vault` | Consumable | 4,000 coins | $14.99 |
-| `bb_founder` | Non-consumable | Founder, with Designer and every card back and table | $4.99 |
+| `bb_founder` | Non-consumable | Founder, with Designer and every card back and table sold in the shop | $4.99 |
 
 The app shows whatever price the store has, in the player's currency, so a price can change without a new build. The coin amounts are in `server/src/match/coin_packs.ts`.
 
@@ -26,8 +26,8 @@ The app shows whatever price the store has, in the player's currency, so a price
 2. **Project settings > API keys**: make a *secret* key (`sk_...`). It goes to the server only, in step 4.
 3. After the Apple and Google steps below, add the two apps and import the five products. On Google, set each coin product's type to **Consumable** and Founder's to **Non-consumable**: RevenueCat uses it to decide whether a product can be bought again.
 4. **Product catalog > Entitlements**: make one entitlement, `founder`, and attach `bb_founder` from both stores. The coin stacks need none.
-5. **Integrations > Webhooks**: URL `https://big-business-server.fly.dev/v2/rpc/revenuecat_webhook?http_key=<NAKAMA_HTTP_KEY>&unwrap`, Authorization header = your `REVENUECAT_WEBHOOK_AUTH`. It brings refunds, and purchases approved later by a parent.
-6. **Restore behavior**: keep "Transfer to new App User ID", so Founder follows the player to a new phone. Coins already paid out are never paid twice.
+5. **Integrations > Webhooks**: URL `https://big-business-server.fly.dev/v2/rpc/revenuecat_webhook?http_key=<NAKAMA_HTTP_KEY>&unwrap`, Authorization header = your `REVENUECAT_WEBHOOK_AUTH`. It brings refunds (and refunds a store undoes), and purchases approved later by a parent.
+6. **Restore behavior**: keep "Transfer to new App User ID", so Founder follows the player to a new phone. Coins already paid out are never paid twice. It also means that on a phone two people share, Restore purchases moves Founder to whoever pressed it last; the other gets it back by pressing it on their own account.
 
 ## 2. Apple
 
@@ -72,7 +72,7 @@ Test purchases give coins on the real server, on purpose: that is how the whole 
 
 ## Without any store account
 
-RevenueCat's **Test Store** sells pretend products in a debug build, which is enough to click through the shop on a phone before the accounts above exist. Create the products in RevenueCat's Test Store, attach `founder`, and put its `test_...` key in `REVENUECAT_TEST_KEY`. Release and TestFlight builds ignore that key.
+RevenueCat's **Test Store** sells pretend products in a debug build, which is enough to click through the shop on a phone before the accounts above exist. Create the products in RevenueCat's Test Store, attach `founder`, and put its `test_...` key in `REVENUECAT_TEST_KEY`. Our server ignores those purchases, because anyone who has the key could make them: start a test server with `REVENUECAT_ALLOW_TEST_STORE=true` to have them pay out (`server/local.yml` does). Release and TestFlight builds do not use the key, and the release scripts refuse to build while it is filled in.
 
 ## Checklist on a phone
 
@@ -81,11 +81,14 @@ RevenueCat's **Test Store** sells pretend products in a debug build, which is en
 - [ ] Buy the same stack again: it pays again.
 - [ ] Close the payment sheet: "Nothing was bought", and nothing changes.
 - [ ] Turn on airplane mode right after paying: the coins arrive once the phone is back online.
+- [ ] Android: pay with a card that asks for approval in the bank's app, go there and come back: the payment finishes.
 - [ ] Buy Founder, delete the app, install it again, tap Restore purchases: Founder is back.
 - [ ] Refund a stack (RevenueCat > the customer > the purchase > Refund, or Play Console > Order management): the coins leave.
 
 ## How it works
 
-`client/scripts/net/purchases.gd` talks to our own small plugin, BBStore (`ios/store`, `android/store`), which wraps RevenueCat's SDK. After a payment the app calls `sync_purchases`; the server asks RevenueCat what this player bought, and pays each coin purchase once: its RevenueCat id becomes a row in `coin_purchases` in the same database step that raises the balance. The app, a retry and the webhook can all ask at the same moment and the coins still arrive once. A refund takes the coins back; if they were spent the balance goes below zero and earned coins fill it first.
+`client/scripts/net/purchases.gd` talks to our own small plugin, BBStore (`ios/store`, `android/store`), which wraps RevenueCat's SDK. After a payment the app calls `sync_purchases`; the server asks RevenueCat what this player bought, and pays each coin purchase once: its RevenueCat id becomes a row in `coin_purchases` in the same database step that raises the balance. The app, a retry and the webhook can all ask at the same moment and the coins still arrive once. When a payment is waiting for approval, or the answer got lost, the app keeps asking for a few minutes and again whenever it comes back to the front. A refund takes the coins back; if they were spent the balance goes below zero and earned coins fill it first.
+
+When you delete an account by hand, its purchase rows stay under the system user in `coin_purchases` (find them by `userId`): keep them for as long as a refund can still come, then delete them, and delete the customer in RevenueCat.
 
 Tests that need no store: `client/tests/shop_flow.gd` (the shop with a stand-in plugin) and `tools/store-e2e.sh` (a real server with a stand-in RevenueCat).

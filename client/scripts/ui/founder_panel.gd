@@ -373,7 +373,7 @@ func apply_state(data: Dictionary) -> void:
 	if known and not enabled:
 		_status.text = "Custom companies are taking a short break. Yours are safe."
 	elif known and not owned:
-		_status.text = "A one-time unlock." if Purchases.available() else "Unlocking needs the App Store or Google Play app on a phone."
+		_status.text = "A one-time unlock." if Purchases.available() else StoreWords.no_store()
 	elif known:
 		_status.text = ""
 	_use_toggle.set_pressed_no_signal(data.get("active", false))
@@ -611,7 +611,7 @@ func _on_use_toggled(on: bool) -> void:
 func _on_buy() -> void:
 	_buy_button.disabled = true
 	_status.text = StoreWords.OPENING
-	var result := await Purchases.purchase(String(state.get("productId", "bb_founder")))
+	var result := await Net.buy(String(state.get("productId", "bb_founder")))
 	var words := StoreWords.ending(result) if result != Purchases.Result.BOUGHT else ""
 	if result == Purchases.Result.BOUGHT:
 		_status.text = StoreWords.PAID
@@ -624,11 +624,11 @@ func _on_buy() -> void:
 
 
 func _on_restore() -> void:
-	_status.text = "Restoring purchases..."
-	if Purchases.available():
-		await Purchases.restore()
-	await Net.sync_purchases()
+	_status.text = StoreWords.RESTORING
+	var res := await Net.restore_purchases()
 	await refresh()
+	if not state.get("owned", false):
+		_status.text = StoreWords.restored(res, false)
 
 
 ## Own pictures still under review are served to their owner for the preview.

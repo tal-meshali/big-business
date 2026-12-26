@@ -1,5 +1,6 @@
 package com.talmeshali.bigbusiness.store
 
+import android.app.Activity
 import android.util.Log
 import com.revenuecat.purchases.CustomerInfo
 import com.revenuecat.purchases.PurchaseParams
@@ -23,7 +24,8 @@ import org.json.JSONObject
  * Google Play purchases for the game, through RevenueCat's SDK.
  *
  * GDScript side: client/scripts/net/purchases.gd. The iOS plugin (ios/store)
- * has the same methods and signals; every signal carries one JSON object.
+ * has the same methods and signals; every signal carries one JSON object,
+ * with what was asked about in "for".
  * Godot calls from its own thread, the SDK wants the main one. Built by
  * tools/android-store.sh; see docs/store-setup.md.
  */
@@ -34,42 +36,45 @@ class BBStore(godot: Godot) : GodotPlugin(godot) {
     override fun getPluginName() = "BBStore"
 
     override fun getPluginSignals() = setOf(
+        SignalInfo("started", String::class.java),
         SignalInfo("prices", String::class.java),
         SignalInfo("bought", String::class.java),
         SignalInfo("restored", String::class.java),
     )
 
-    private fun onMain(work: () -> Unit) {
-        activity?.runOnUiThread(work)
+    /** Runs `work` with the screen on the main thread, or `gone` when the app has none now. */
+    private fun onMain(gone: (String) -> Unit, work: (Activity) -> Unit) {
+        val screen = activity
+        if (screen == null) gone("the app is closing") else screen.runOnUiThread { work(screen) }
     }
 
-    private fun sendBought(result: String, error: String = "") {
-        emitSignal("bought", JSONObject().put("result", result).put("error", error).toString())
+    private fun sendStarted(user: String, ok: Boolean, error: String = "") {
+        emitSignal("started", JSONObject().put("for", user).put("ok", ok).put("error", error).toString())
+    }
+
+    private fun sendPrices(ids: String, prices: JSONObject = JSONObject()) {
+        emitSignal("prices", JSONObject().put("for", ids).put("prices", prices).toString())
+    }
+
+    private fun sendBought(product: String, result: String, error: String = "") {
+        emitSignal("bought", JSONObject().put("for", product).put("result", result).put("error", error).toString())
     }
 
     private fun sendRestored(ok: Boolean, error: String = "") {
         emitSignal("restored", JSONObject().put("ok", ok).put("error", error).toString())
     }
 
+    /** The first call sets the SDK up; later ones switch the player. */
     @UsedByGodot
     fun start(key: String, user_id: String) {
-        onMain {
-            val context = activity
-            if (context != null && !Purchases.isConfigured) {
-                Purchases.configure(PurchasesConfiguration.Builder(context, key).appUserID(user_id).build())
-            }
-        }
-    }
-
-    @UsedByGodot
-    fun switch_user(user_id: String) {
-        onMain {
-            if (Purchases.isConfigured) {
+        onMain({ sendStarted(user_id, false, it) }) { screen ->
+            if (!Purchases.isConfigured) {
+                Purchases.configure(PurchasesConfiguration.Builder(screen, key).appUserID(user_id).build())
+                sendStarted(user_id, true)
+            } else {
                 Purchases.sharedInstance.logIn(user_id, object : LogInCallback {
-                    override fun onReceived(customerInfo: CustomerInfo, created: Boolean) {}
-                    override fun onError(error: PurchasesError) {
-                        Log.w("BBStore", "switching player failed: ${error.message}")
-                    }
+                    override fun onReceived(customerInfo: CustomerInfo, created: Boolean) = sendStarted(user_id, true)
+                    override fun onError(error: PurchasesError) = sendStarted(user_id, false, error.message)
                 })
             }
         }
@@ -77,13 +82,13 @@ class BBStore(godot: Godot) : GodotPlugin(godot) {
 
     @UsedByGodot
     fun load_prices(ids: String) {
-        onMain {
-            if (Purchases.isConfigured) askPrices(ids.split(",")) else emitSignal("prices", "{}")
+        onMain({ sendPrices(ids) }) {
+            if (Purchases.isConfigured) askPrices(ids) else sendPrices(ids)
         }
     }
 
-    private fun askPrices(ids: List<String>) {
-        Purchases.sharedInstance.getProducts(ids, object : GetStoreProductsCallback {
+    private fun askPrices(ids: String) {
+        Purchases.sharedInstance.getProducts(ids.split(","), object : GetStoreProductsCallback {
             override fun onReceived(storeProducts: List<StoreProduct>) {
                 val prices = JSONObject()
                 for (p in storeProducts) {
@@ -92,34 +97,33 @@ class BBStore(godot: Godot) : GodotPlugin(godot) {
                     products[id] = p
                     prices.put(id, p.price.formatted)
                 }
-                emitSignal("prices", prices.toString())
+                sendPrices(ids, prices)
             }
 
             override fun onError(error: PurchasesError) {
                 Log.w("BBStore", "prices failed: ${error.message} ${error.underlyingErrorMessage}")
-                emitSignal("prices", "{}")
+                sendPrices(ids)
             }
         })
     }
 
     @UsedByGodot
     fun buy(product_id: String) {
-        onMain {
+        onMain({ sendBought(product_id, "failed", it) }) { screen ->
             val product = products[product_id]
-            val screen = activity
-            if (product == null || screen == null || !Purchases.isConfigured) {
-                sendBought("failed", "no such product")
+            if (product == null || !Purchases.isConfigured) {
+                sendBought(product_id, "failed", "no such product")
             } else {
                 Purchases.sharedInstance.purchase(PurchaseParams.Builder(screen, product).build(), object : PurchaseCallback {
                     override fun onCompleted(storeTransaction: StoreTransaction, customerInfo: CustomerInfo) {
-                        sendBought("bought")
+                        sendBought(product_id, "bought")
                     }
 
                     override fun onError(error: PurchasesError, userCancelled: Boolean) {
                         when {
-                            userCancelled -> sendBought("cancelled")
-                            error.code == PurchasesErrorCode.PaymentPendingError -> sendBought("pending", error.message)
-                            else -> sendBought("failed", "${error.message} ${error.underlyingErrorMessage ?: ""}")
+                            userCancelled -> sendBought(product_id, "cancelled")
+                            error.code == PurchasesErrorCode.PaymentPendingError -> sendBought(product_id, "pending", error.message)
+                            else -> sendBought(product_id, "failed", "${error.message} ${error.underlyingErrorMessage ?: ""}")
                         }
                     }
                 })
@@ -129,7 +133,7 @@ class BBStore(godot: Godot) : GodotPlugin(godot) {
 
     @UsedByGodot
     fun restore() {
-        onMain {
+        onMain({ sendRestored(false, it) }) {
             if (!Purchases.isConfigured) {
                 sendRestored(false, "not started")
             } else {

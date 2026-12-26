@@ -2,7 +2,7 @@
 //
 // GDScript side: client/scripts/net/purchases.gd. The Android plugin
 // (android/store) has the same methods and signals. Every signal carries one
-// JSON object. Built by tools/ios-store.sh on a Mac; see docs/store-setup.md.
+// JSON object, with what was asked about in "for". Built by tools/ios-store.sh on a Mac; see docs/store-setup.md.
 
 #import <Foundation/Foundation.h>
 #import <RevenueCat/RevenueCat.h>
@@ -30,10 +30,10 @@ class BBStore : public Object {
 protected:
 	static void _bind_methods() {
 		ClassDB::bind_method(D_METHOD("start", "key", "user_id"), &BBStore::start);
-		ClassDB::bind_method(D_METHOD("switch_user", "user_id"), &BBStore::switch_user);
 		ClassDB::bind_method(D_METHOD("load_prices", "ids"), &BBStore::load_prices);
 		ClassDB::bind_method(D_METHOD("buy", "product_id"), &BBStore::buy);
 		ClassDB::bind_method(D_METHOD("restore"), &BBStore::restore);
+		ADD_SIGNAL(MethodInfo("started", PropertyInfo(Variant::STRING, "json")));
 		ADD_SIGNAL(MethodInfo("prices", PropertyInfo(Variant::STRING, "json")));
 		ADD_SIGNAL(MethodInfo("bought", PropertyInfo(Variant::STRING, "json")));
 		ADD_SIGNAL(MethodInfo("restored", PropertyInfo(Variant::STRING, "json")));
@@ -48,34 +48,35 @@ public:
 		call_deferred("emit_signal", signal, String::utf8(json.UTF8String));
 	}
 
-	void send_bought(NSString *result, NSError *error) {
-		send("bought", @{@"result" : result, @"error" : error.localizedDescription ?: @""});
+	void send_started(NSString *user, NSError *error) {
+		send("started", @{@"for" : user, @"ok" : @(error == nil), @"error" : error.localizedDescription ?: @""});
 	}
 
+	void send_bought(NSString *product, NSString *result, NSError *error) {
+		send("bought", @{@"for" : product, @"result" : result, @"error" : error.localizedDescription ?: @""});
+	}
+
+	// The first call sets the SDK up; later ones switch the player.
 	void start(const String &key, const String &user_id) {
+		NSString *user = ns(user_id);
 		if (!RCPurchases.isConfigured) {
-			[RCPurchases configureWithAPIKey:ns(key) appUserID:ns(user_id)];
-		}
-	}
-
-	void switch_user(const String &user_id) {
-		if (!RCPurchases.isConfigured) {
+			[RCPurchases configureWithAPIKey:ns(key) appUserID:user];
+			send_started(user, nil);
 			return;
 		}
-		[RCPurchases.sharedPurchases logIn:ns(user_id)
+		[RCPurchases.sharedPurchases logIn:user
 				completion:^(RCCustomerInfo *info, BOOL created, NSError *error) {
-					if (error != nil) {
-						NSLog(@"BBStore: switching player failed: %@", error.localizedDescription);
-					}
+					send_started(user, error);
 				}];
 	}
 
 	void load_prices(const String &ids) {
+		NSString *asked = ns(ids);
 		if (!RCPurchases.isConfigured) {
-			send("prices", @{});
+			send("prices", @{@"for" : asked, @"prices" : @{}});
 			return;
 		}
-		NSArray<NSString *> *list = [ns(ids) componentsSeparatedByString:@","];
+		NSArray<NSString *> *list = [asked componentsSeparatedByString:@","];
 		[RCPurchases.sharedPurchases getProductsWithIdentifiers:list
 				completion:^(NSArray<RCStoreProduct *> *found) {
 					NSMutableDictionary *prices = [NSMutableDictionary new];
@@ -83,26 +84,27 @@ public:
 						products[p.productIdentifier] = p;
 						prices[p.productIdentifier] = p.localizedPriceString;
 					}
-					send("prices", prices);
+					send("prices", @{@"for" : asked, @"prices" : prices});
 				}];
 	}
 
 	void buy(const String &product_id) {
-		RCStoreProduct *product = products[ns(product_id)];
+		NSString *asked = ns(product_id);
+		RCStoreProduct *product = products[asked];
 		if (product == nil || !RCPurchases.isConfigured) {
-			send("bought", @{@"result" : @"failed", @"error" : @"no such product"});
+			send("bought", @{@"for" : asked, @"result" : @"failed", @"error" : @"no such product"});
 			return;
 		}
 		[RCPurchases.sharedPurchases purchaseProduct:product
 				withCompletion:^(RCStoreTransaction *sale, RCCustomerInfo *info, NSError *error, BOOL cancelled) {
 					if (cancelled) {
-						send_bought(@"cancelled", nil);
+						send_bought(asked, @"cancelled", nil);
 					} else if (error == nil) {
-						send_bought(@"bought", nil);
+						send_bought(asked, @"bought", nil);
 					} else if (error.code == RCPaymentPendingError) {
-						send_bought(@"pending", error);
+						send_bought(asked, @"pending", error);
 					} else {
-						send_bought(@"failed", error);
+						send_bought(asked, @"failed", error);
 					}
 				}];
 	}

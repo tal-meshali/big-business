@@ -4,6 +4,7 @@ extends SceneTree
 ##   godot --path client --fixed-fps 60 --script res://tests/screenshot_shop.gd -- <folder> [height px]
 ## Output: shop_new.png (nothing owned, for sale), shop_new_end.png (the
 ## same, scrolled down), shop_confirm.png, shop_short.png (too few coins),
+## shop_debt.png (below zero after a refund),
 ## shop_opening.png, shop_bought.png, shop_founder.png (Founder owned),
 ## shop_soon.png (server not set up), shop_no_store.png, shop_worst.png
 ## (long prices, huge balance).
@@ -53,6 +54,11 @@ func _run() -> void:
 	root.add_child(main)
 	await _settle()
 	var net: Node = root.get_node("Net")
+	# Keeps the name question of a first launch off the shop.
+	net.display_name = "Dana"
+	net.named = true
+	main._set_named(true)
+	main._name_prompt.visible = false
 	_shop = main._shop_panel
 	_shop.visible = true
 	_shop.apply_catalog(catalog([], 0, true))
@@ -64,6 +70,7 @@ func _run() -> void:
 	root.add_child(store)
 	Purchases.plugin_override = store
 	Purchases.configure("someone")
+	await _settle()
 	net.set_coins(340)
 	_shop.apply_catalog(catalog())
 	_shop.apply_prices(FakeStore.PRICES)
@@ -74,7 +81,11 @@ func _run() -> void:
 	_shop._confirming = ""
 	_shop._on_action("back_gilded")
 	await _shot("shop_short")
+	net.set_coins(-260)
 	_shop._scroll.scroll_vertical = 0
+	_shop._status.text = ""
+	await _shot("shop_debt")
+	net.set_coins(340)
 	_shop._set_busy(true)
 	_shop.packs[1].waiting = true
 	_shop._status.text = "Opening the store…"

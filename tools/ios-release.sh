@@ -42,6 +42,10 @@ min_ios=$(opt application/min_ios_version)
 
 [ -x "$godot" ] || fail "Godot not found at $godot (set GODOT=/path/to/Godot)"
 
+# Debug builds may carry the pretend store's key; a build for players may not.
+grep -q '^const REVENUECAT_TEST_KEY := ""' client/scripts/game/app_info.gd \
+	|| fail "empty REVENUECAT_TEST_KEY in client/scripts/game/app_info.gd first (docs/store-setup.md)"
+
 # A failed export after the bump leaves a skipped build number; that is fine,
 # App Store Connect only needs each upload to be higher than the last.
 if [ "${1:-}" != "--no-bump" ]; then

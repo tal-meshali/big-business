@@ -97,14 +97,17 @@ static func figure(ci: CanvasItem, foot: Vector2, h: float, look: Dictionary, mo
 
 
 ## Head and shoulders in the circle at `c`; ears, hair and hats rise a little
-## over its top. The caller draws the disc under it and nothing over it.
+## over its top. The caller draws the disc under it, and the disc's rim again
+## over its lower half: lines and shapes are cut there without feathering.
 static func bust(ci: CanvasItem, c: Vector2, r: float, look: Dictionary, grey := false, line_px := 1.5) -> void:
 	var crown := top_of(look)
 	# The circle spans from the chest to just under the crown.
 	var foot := -0.4 if look.get("kind") == "giraffe" else -0.37
 	var span := maxf(0.62, crown + foot - 0.05)
 	# Wide ears and brims need the width too.
-	if look.get("kind") == "elephant" or look.get("kind") == "lion" or look.get("hat") == "hat_cowboy":
+	if look.get("kind") == "elephant":
+		span = maxf(span, 0.78)
+	elif look.get("kind") == "lion" or look.get("hat") == "hat_cowboy":
 		span = maxf(span, 0.7)
 	var rr := span / 2.0
 	var mid := Vector2(0, foot - rr)
@@ -150,10 +153,25 @@ static func top_of(look: Dictionary) -> float:
 	return top + (NECK if kind == "giraffe" else 0.0)
 
 
+## Where a crown sits once the hat is off.
+static func brow_of(look: Dictionary) -> float:
+	match look.get("kind"):
+		"giraffe":
+			return 0.9 + NECK
+		"frog":
+			return 0.94
+	return 0.9
+
+
 ## The hand with the vote, from the lap to beside the head.
 static func vote_hand(opts: Dictionary) -> Vector2:
 	var side: float = opts.get("side", 1.0)
 	return Vector2(side * 0.3, -0.15).lerp(Vector2(side * 0.4, -0.52), float(opts.get("up", 0.0)))
+
+
+## A bare hand, or the glove of the space suit.
+static func hand_of(look: Dictionary) -> Color:
+	return Color("#F1F4FB") if look.get("top") == "top_space" else skin_of(look)
 
 
 static func skin_of(look: Dictionary) -> Color:
@@ -477,7 +495,7 @@ func _arms(look: Dictionary, mood: Mood, t: float, opts: Dictionary) -> void:
 		elif look["top"] == "top_robe":
 			_line(arm.slice(6, 8), CREAM, 0.095)
 		_dot(j[1], 0.055 + _l * 0.7, INK)
-		_dot(j[1], 0.055, Color("#F1F4FB") if look["top"] == "top_space" else skin)
+		_dot(j[1], 0.055, hand_of(look))
 	_up = up
 
 
@@ -1105,12 +1123,8 @@ func _line(pts: PackedVector2Array, col: Color, wide: float) -> void:
 	col = _tone(col)
 	var moved := _lifted(pts)
 	if _cut and not _inside(moved, wide / 2.0):
-		for band in Geometry2D.offset_polyline(moved, wide / 2.0, Geometry2D.JOIN_ROUND, Geometry2D.END_BUTT):
-			if Geometry2D.is_polygon_clockwise(band):
-				# A closed line's hole: cut at the fill below instead.
-				continue
-			for part in Geometry2D.intersect_polygons(band, _region()):
-				_fill(part, col)
+		for part in Geometry2D.intersect_polyline_with_polygon(moved, _region()):
+			_g.draw_polyline(_scaled(part), col, wide * _k, true)
 		return
 	_g.draw_polyline(_scaled(moved), col, wide * _k, true)
 

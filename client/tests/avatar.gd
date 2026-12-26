@@ -1,0 +1,147 @@
+extends SceneTree
+## Avatars without a server: looks as data, every piece drawn in every way,
+## and the wardrobe's taps (AvatarPanel) on a catalog like the server's.
+## Run: godot --headless --path client --script res://tests/avatar.gd
+
+const Shots := preload("res://tests/screenshot_avatars.gd")
+
+var _failures := 0
+
+
+func _init() -> void:
+	_run.call_deferred()
+
+
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		_failures += 1
+		push_error(what)
+		print("FAIL ", what)
+
+
+func _run() -> void:
+	# A script error stops only _run: end the test rather than hang.
+	create_timer(60.0).timeout.connect(func() -> void:
+		print("AVATAR FAILED: timed out")
+		quit(1))
+	root.get_window().size = Vector2i(720, 1280)
+	await process_frame
+	_look_checks()
+	await _draw_checks()
+	# In place at once: the page is measured, not its slide.
+	SheetMotion.instant = true
+	await _wardrobe_checks()
+	print("AVATAR OK" if _failures == 0 else "AVATAR FAILED: %d" % _failures)
+	quit(0 if _failures == 0 else 1)
+
+
+func _look_checks() -> void:
+	_check(AvatarLook.normalize(null).is_empty() and AvatarLook.normalize([1]).is_empty() and AvatarLook.normalize({}).is_empty(), "what is not a look is {}")
+	var look := AvatarLook.normalize({"kind": "unicorn", "hat": "top_suit", "top": 7, "skin": 99, "topColor": 3.0, "shoesColor": -1})
+	_check(look["kind"] == "person" and look["hat"] == "hat_none" and look["top"] == "top_suit", "a piece this client cannot draw, or in the wrong slot, becomes the first")
+	_check(look["skin"] == 0 and look["topColor"] == 3 and look["shoesColor"] == 0, "colours out of range become the first; JSON's floats are read")
+	_check(AvatarLook.starter("u-1") == AvatarLook.starter("u-1") and AvatarLook.starter("u-1") != AvatarLook.starter("u-2"), "a starter look belongs to its player")
+	var free := {}
+	for it in Shots.wardrobe():
+		if it["price"] == 0 and it["level"] == 0:
+			free[it["id"]] = true
+	for i in 40:
+		var s := AvatarLook.starter("player %d" % i)
+		for slot in AvatarLook.SLOTS:
+			_check(free.has(s[slot]), "a starter look wears free pieces only, got %s" % s[slot])
+	_check(AvatarLook.from_metadata("", "u-1") == AvatarLook.starter("u-1") and AvatarLook.from_metadata("not json", "u-1") == AvatarLook.starter("u-1"), "no metadata, starter look")
+	_check(AvatarLook.from_metadata("{\"look\":{\"kind\":\"owl\"}}", "u-1")["kind"] == "owl", "the look in the metadata")
+	_check(AvatarLook.of_seat({"id": "bot", "name": "CEO Cal", "isBot": true})["kind"] == "bull", "a bot has its own look")
+	_check(AvatarLook.of_seat({"id": "u-9", "name": "CEO Cal", "isBot": false}) == AvatarLook.starter("u-9"), "a person named like a bot does not")
+	_check(AvatarLook.slot_of("hat_top") == "hat" and AvatarLook.slot_of("nothing") == "", "slot_of")
+	for bot in AvatarLook.BOTS:
+		for slot in AvatarLook.BOTS[bot]:
+			_check(AvatarLook.COLORS.has(slot) or AvatarLook.PIECES[slot].has(AvatarLook.BOTS[bot][slot]), "%s wears a piece that exists" % bot)
+
+
+## Every piece as a figure in every mood, as a bust and as a head.
+func _draw_checks() -> void:
+	var board := Control.new()
+	board.size = Vector2(720, 1280)
+	var drawn := [0]
+	board.draw.connect(func() -> void:
+		for slot in AvatarLook.SLOTS:
+			for id in AvatarLook.PIECES[slot]:
+				var look := AvatarLook.starter(id)
+				look[slot] = id
+				for mood in AvatarArt.Mood.values():
+					AvatarArt.figure(board, Vector2(300, 600), 200, look, mood, 0.4, {"legs": AvatarArt.LEGS, "votes": 2, "up": 0.5})
+				AvatarView.portrait(board, Vector2(100, 100), 28, 1.85, look, Color.WHITE, "founder", true)
+				AvatarArt.head(board, Vector2(200, 100), 20, look)
+				_check(AvatarArt.top_of(look) >= 0.9 and AvatarArt.top_of(look) < 1.6, "%s has a sane height" % id)
+				drawn[0] += 1)
+	root.add_child(board)
+	await process_frame
+	await process_frame
+	_check(drawn[0] == Shots.wardrobe().size(), "drew %d pieces, the server has %d" % [drawn[0], Shots.wardrobe().size()])
+	board.queue_free()
+
+
+func _tile(panel: Control, id: String) -> AvatarTile:
+	for t in panel.tiles:
+		if t.piece["id"] == id:
+			return t
+	return null
+
+
+func _wardrobe_checks() -> void:
+	var net: Node = root.get_node("Net")
+	net.look = AvatarLook.normalize({"kind": "person", "top": "top_tee"})
+	net.coins = 100
+	var panel = load("res://scripts/ui/avatar_panel.gd").new()
+	root.add_child(panel)
+	panel.open()
+	await process_frame
+	_check(panel._retry.visible and panel._note.text.contains("offline"), "without a server the wardrobe says so and offers to try again")
+	panel.apply({"level": 5, "items": Shots.wardrobe() + [{"id": "hat_from_the_future", "slot": "hat", "name": "?", "price": 1, "level": 0, "owned": true}]})
+	_check(not panel._retry.visible and panel.tiles.size() == 13 and _tile(panel, "person").worn, "the characters, yours marked")
+	_check(panel._swatches.get_child_count() == 8, "skin colours for a person")
+
+	# Owned: on at once, and it is what gets saved.
+	_tile(panel, "fox").pressed.emit()
+	_check(panel._look["kind"] == "fox" and _tile(panel, "fox").worn and not panel._action.visible, "a piece you have goes on")
+	_check(not panel._tabs["hair"].visible and panel._swatches.get_child_count() == 0, "a fox has neither hair nor skin colour to pick")
+	_check(not panel._save_timer.is_stopped(), "the change is saved soon")
+
+	# Not owned: tried on only.
+	panel.show_slot("hat")
+	_check(_tile(panel, "hat_from_the_future") == null, "a piece this build cannot draw is not offered")
+	_tile(panel, "hat_bowler").pressed.emit()
+	_check(panel.stage.look["hat"] == "hat_bowler" and panel._look["hat"] == "hat_none", "a piece you do not have is only tried on")
+	_check(panel._action.visible and not panel._action.disabled and panel._action.text == "Buy for 80 coins", "with its price, got %s" % panel._action.text)
+	_tile(panel, "hat_top").pressed.emit()
+	_check(panel._action.disabled and panel._note.text.contains("40 more coins"), "too few coins: how many are missing, got %s" % panel._note.text)
+	panel.sells_coins = true
+	var wanted := [0]
+	panel.coins_wanted.connect(func() -> void: wanted[0] += 1)
+	panel._show_foot()
+	panel._action.pressed.emit()
+	_check(panel._action.text == "Get coins" and wanted[0] == 1, "where coins are sold, the way to them")
+	net.set_coins(500)
+	_check(panel._action.text == "Buy for 140 coins", "coins that arrive meanwhile count at once")
+	_tile(panel, "hat_halo").pressed.emit()
+	_check(panel._action.disabled and panel._note.text.contains("level 12"), "a level piece says its level")
+	panel.show_slot("glasses")
+	_check(panel.stage.look["hat"] == "hat_none" and not panel._action.visible, "leaving the tab takes the tried piece off")
+
+	for i in 20:
+		panel._on_shuffle()
+		for slot in AvatarLook.SLOTS:
+			var id: String = panel._look[slot]
+			_check(Shots.wardrobe().any(func(it: Dictionary) -> bool: return it["id"] == id and it["owned"]), "Surprise me uses what you have, got %s" % id)
+	for size in [Vector2i(720, 1280), Vector2i(720, 1560)]:
+		root.get_window().size = size
+		for slot in AvatarLook.SLOTS:
+			panel.show_slot(slot)
+			await process_frame
+			await process_frame
+			var foot: float = panel._close_button.get_global_rect().end.y
+			_check(foot <= size.y and panel._scroll.size.y >= 150, "%s fits a %s screen: foot at %.0f, pieces %.0f high" % [slot, size, foot, panel._scroll.size.y])
+			for tile in panel.tiles:
+				_check(tile.get_global_rect().end.x <= size.x, "%s fits across" % tile.piece["id"])
+	panel.queue_free()

@@ -198,14 +198,17 @@ func _release(canceled: bool) -> void:
 		_speed = 0.0
 	var to := current
 	var flick := UiTheme.dp(FLICK_DP) / _step()
-	if canceled or _at == _grabbed_at:
+	var gliding := absf(current - _grabbed_at) > 0.01
+	if canceled or (gliding and absf(_at - _grabbed_at) * _step() < UiTheme.dp(SLOP_DP)):
 		# Only touched on its way: it goes on.
 		_speed = 0.0
 	elif absf(_speed) > flick:
-		# The next page the way the finger went. WHY from `current` too: a
-		# second flick before the first page has arrived turns another.
-		to = maxi(ceili(_at), current + 1) if _speed > 0.0 else mini(floori(_at), current - 1)
-	elif absf(_grabbed_at - roundf(_grabbed_at)) > 0.01:
+		# The next page the way the finger went, from where it let go.
+		to = ceili(_at) if _speed > 0.0 else floori(_at)
+		if gliding and signf(current - _grabbed_at) == signf(_speed):
+			# A second flick before the first page has arrived turns another.
+			to = current + int(signf(_speed))
+	elif gliding:
 		# Caught between two pages: the nearer one.
 		to = roundi(_at)
 	elif absf(_at - current) > TURN_AT:

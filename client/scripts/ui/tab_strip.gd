@@ -212,7 +212,8 @@ func _gui_input(event: InputEvent) -> void:
 
 
 ## The pill follows a finger that started on it, as in the system's own
-## segmented controls; the page changes when the finger lifts.
+## segmented controls. The pick is made when the finger lifts; pages may
+## move along through `slid`.
 func _slide(x: float) -> void:
 	if not _sliding:
 		if _pressed_tab != current or absf(x - _press_x) < UiTheme.dp(6):
@@ -286,6 +287,11 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED or what == NOTIFICATION_LAYOUT_DIRECTION_CHANGED:
 		_layout_icons()
 		queue_redraw()
+	elif what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree() and _track != null:
+		# Hidden under the finger, which will not be seen to lift.
+		_sliding = false
+		_pressed_tab = -1
+		select(current, false)
 	elif what == NOTIFICATION_SCROLL_BEGIN:
 		# The sheet or a list took the finger over: no tab was tapped.
 		if _sliding:

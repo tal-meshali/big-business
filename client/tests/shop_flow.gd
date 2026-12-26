@@ -254,12 +254,33 @@ func _pages_checks() -> void:
 	_check(pages.current == 0, "a tab turns the page")
 	await _until(func(): return not pages.is_processing())
 
+	# Changing one's mind: dragged on, then flicked back, in one touch.
+	for way in [1, -1]:
+		pages.go(1, false)
+		await process_frame
+		await _drag(from, Vector2(-300 * way, 0), true, Vector2(-120 * way, 0))
+		_check(pages.current == 1, "flicked back, the page it came from stays, got %d" % pages.current)
+		await _until(func(): return not pages.is_processing())
+	pages.go(0, false)
+	await process_frame
+
 	# The pill dragged from Coins to Looks takes the pages along and stays.
 	var strip: TabStrip = _shop._tabs
 	var tab := strip.global_position + strip.tab_rect(0).get_center()
 	await _drag(tab, Vector2(strip.tab_rect(2).get_center().x - strip.tab_rect(0).get_center().x, 0), false)
 	_check(strip.current == 2 and pages.current == 2 and strip._pill_at > 1.9 and pages._at > 1.9, "a dragged pill does not jump back: %s, pages %s" % [strip._pill_at, pages._at])
 	await _until(func(): return not pages.is_processing())
+
+	# The shop shut with the pill in hand opens in order.
+	pages.go(0, false)
+	await process_frame
+	_touch(tab, true)
+	_move(tab + Vector2(80, 0))
+	_check(strip._sliding, "the pill is held")
+	_shop.visible = false
+	_touch(tab + Vector2(80, 0), false)
+	_shop.visible = true
+	_check(not strip._sliding and strip._pill_at == 0.0 and pages._at == 0.0, "a pill held while the shop shut is back in place")
 
 	# Two quick flicks turn two pages; a touch on a passing page only stops it.
 	pages.go(0, false)
@@ -277,21 +298,32 @@ func _pages_checks() -> void:
 	await _until(func(): return not pages.is_processing())
 
 
-## A finger from `from` by `by`, let go on the move (`flick`) or after a stop.
-func _drag(from: Vector2, by: Vector2, flick: bool) -> void:
+## A finger from `from` by `by` (and on to `back`), let go on the move
+## (`flick`) or after a stop.
+func _drag(from: Vector2, by: Vector2, flick: bool, back := Vector2.INF) -> void:
 	_touch(from, true)
 	for i in 6:
 		await process_frame
 		OS.delay_msec(4)
-		var move := InputEventMouseMotion.new()
-		move.position = from + by * (i + 1) / 6.0
-		move.global_position = move.position
-		move.button_mask = MOUSE_BUTTON_MASK_LEFT
-		root.push_input(move)
+		_move(from + by * (i + 1) / 6.0)
+	if back != Vector2.INF:
+		for i in 4:
+			await process_frame
+			OS.delay_msec(4)
+			_move(from + by.lerp(back, (i + 1) / 4.0))
+		by = back
 	if not flick:
 		OS.delay_msec(100)
 	_touch(from + by, false)
 	await process_frame
+
+
+func _move(at: Vector2) -> void:
+	var move := InputEventMouseMotion.new()
+	move.position = at
+	move.global_position = at
+	move.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(move)
 
 
 func _touch(at: Vector2, down: bool) -> void:

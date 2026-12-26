@@ -70,8 +70,8 @@ func _run() -> void:
 		_store.next = ending[0]
 		await _shop._on_buy_pack(_shop.packs[1])
 		_check(String(_shop._status.text).contains(ending[1]), "%s says '%s', got '%s'" % [ending[0], ending[1], _shop._status.text])
-		_check((Purchases.awaited > 0) == (ending[0] != "cancelled"), "%s is%s asked about again" % [ending[0], " not" if ending[0] == "cancelled" else ""])
-		Purchases.awaited = 0
+		_check((not Purchases.awaited.is_empty()) == (ending[0] != "cancelled"), "%s is%s asked about again" % [ending[0], " not" if ending[0] == "cancelled" else ""])
+		Purchases.awaited.clear()
 		_check(not _shop._busy and not _shop.packs[1].waiting, "%s leaves the shop ready" % ending[0])
 	_store.next = "bought"
 	_store.asked.clear()
@@ -83,8 +83,8 @@ func _run() -> void:
 	await _until(func(): return not _shop._busy)
 	_check(_store.asked == ["bb_coins_stack"], "one tap, one payment sheet: %s" % [_store.asked])
 	_check(_shop._status.text == StoreWords.PAID_OFFLINE, "paid with the server away: '%s'" % _shop._status.text)
-	_check(Purchases.awaited == 1, "the next connection asks the server again")
-	Purchases.awaited = 0
+	_check(Purchases.awaited == ["bb_coins_stack"], "the next connection asks the server again")
+	Purchases.awaited.clear()
 
 	# A payment that arrives later: with the shop open, shut, and under the
 	# Founder page. Whoever the player is looking at says it, once.
@@ -115,6 +115,24 @@ func _run() -> void:
 	_store.silent = false
 	_store.started.emit(JSON.stringify({"for": "user-3", "ok": true}))
 	await _until(func(): return Purchases._user == "user-3")
+	# The store moved on to another player behind our back: the purchase is
+	# refused, the player signed in again, and it goes to the right one.
+	_store.user = "user-2"
+	_store.next = "cancelled"
+	_store.asked.clear()
+	_check(await Purchases.purchase("bb_founder") == Purchases.Result.CANCELLED and _store.user == "user-3" and _store.asked == ["bb_founder"], "a purchase never goes to the player before")
+
+	# An unlock is news whichever answer brings it first, and only once.
+	_shop.visible = false
+	_net._owned = []
+	_net._note_owned(["founder"])
+	_check(_net.take_purchase_news() == {"founder": true}, "the catalog may bring a late Founder")
+	_net._note_owned(["founder"])
+	_check(_net.take_purchase_news().is_empty(), "and only once")
+	_shop.visible = true
+	_shop._status.text = "+600 coins. Thank you!"
+	_shop.apply_catalog(ScreenshotShop.catalog([], 340))
+	_check(_shop._status.text == "+600 coins. Thank you!", "a refresh leaves the thanks standing")
 
 	# Restore with the server away.
 	await _shop._on_restore()
@@ -124,7 +142,7 @@ func _run() -> void:
 	# The server's answer: coins counted, thanked for, and named as a test.
 	_check(StoreWords.thanks({}) == "", "nothing arrived, nothing said")
 	_check(StoreWords.thanks({"coins": 2100}) == "+2,100 coins. Thank you!", "two purchases add up")
-	_check(StoreWords.after_paying({"configured": true}, false) == StoreWords.PAID_LATE, "paid but not listed yet says it is on its way")
+	_check(StoreWords.after_paying({"configured": true}) == StoreWords.PAID_LATE, "paid but not listed yet says it is on its way")
 	_net.set_coins(940)
 	_check(_shop._balance._target == 940, "the balance follows the server")
 

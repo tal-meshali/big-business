@@ -12,6 +12,8 @@ class_name Purchases
 ## its store in app_info.gd, has no store and the shop says so.
 
 const PLUGIN := "BBStore"
+## The plugin's error when the store holds another player than the one named.
+const NO_PLAYER := "wrong player"
 ## Longest wait for product prices, and for the store to answer anything
 ## that shows no sheet.
 const ANSWER_SECONDS := 20.0
@@ -33,10 +35,10 @@ enum Result {
 
 ## Stand-in for the plugin in tests: an object with its methods and signals.
 static var plugin_override: Object = null
-## Payments made here whose goods the server has not named yet: paid,
-## waiting for approval, or failed without saying whether money moved. While
-## there are any, Net asks the server again.
-static var awaited := 0
+## Product ids of payments made here whose goods the server has not named
+## yet: paid, waiting for approval, or failed without saying whether money
+## moved. While there are any, Net asks the server again.
+static var awaited: Array[String] = []
 ## The player the store has confirmed, and the one it should have.
 static var _user := ""
 static var _wanted := ""
@@ -122,13 +124,10 @@ static func purchase(product_id: String) -> Result:
 	if _busy:
 		return Result.BUSY
 	_busy = true
-	var data := {}
-	if await _player_known():
-		var plugin := _plugin()
-		data = await _ask(plugin, "bought", product_id, func() -> void: plugin.call("buy", product_id), SHEET_SECONDS)
-		# No answer at all may also be a payment.
-		if data.get("result", "") != "cancelled":
-			awaited += 1
+	var data := await _ask_as_player("bought", product_id, func(who: String) -> void: _plugin().call("buy", product_id, who), SHEET_SECONDS)
+	# No answer at all may also be a payment; a store without the player is not.
+	if data.get("result", "") != "cancelled" and data.get("error", "") != NO_PLAYER:
+		awaited.append(product_id)
 	_busy = false
 	match String(data.get("result", "failed")):
 		"bought":
@@ -147,12 +146,23 @@ static func restore() -> bool:
 	if _busy:
 		return false
 	_busy = true
-	var data := {}
-	if await _player_known():
-		var plugin := _plugin()
-		data = await _ask(plugin, "restored", "", func() -> void: plugin.call("restore"), ANSWER_SECONDS * 3.0)
+	var data := await _ask_as_player("restored", "", func(who: String) -> void: _plugin().call("restore", who), ANSWER_SECONDS * 3.0)
 	_busy = false
 	return data.get("ok", false)
+
+
+## _ask for what belongs to a player: `start` gets their id, and the plugin
+## refuses with NO_PLAYER when the store holds someone else by then (an
+## earlier sign-in that answered late). That gets one new sign-in.
+static func _ask_as_player(answer: String, about: String, start: Callable, seconds: float) -> Dictionary:
+	for attempt in 2:
+		if not await _player_known():
+			break
+		var data := await _ask(_plugin(), answer, about, start.bind(_user), seconds)
+		if data.get("error", "") != NO_PLAYER:
+			return data
+		_user = ""
+	return {"error": NO_PLAYER}
 
 
 ## Runs `start` and returns what the plugin's signal `answer` brings (a

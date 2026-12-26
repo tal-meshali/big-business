@@ -30,12 +30,14 @@ interface CoinPurchaseRow {
   refundTx: string;
   /** Ids of the refund events already applied, so one that is sent twice counts once. */
   refundEvents: string[];
-  /** Whether the app was told, for its thank-you line. The webhook may pay first, with nobody there to tell. */
-  announced: boolean;
+  /** When the app was first told, for its thank-you line; 0 while the webhook paid and nobody was there to tell. */
+  toldAt: number;
 }
 
 /** A purchase that was just paid out, for the app's thank-you line. */
 export interface CreditedPack {
+  /** RevenueCat's purchase id: the app thanks once for each. */
+  id: string;
   productId: string;
   coins: number;
   sandbox: boolean;
@@ -57,22 +59,28 @@ function rowWrite(id: string, value: CoinPurchaseRow, version: string): nkruntim
   return { collection: COIN_PURCHASE_COLLECTION, key: id, userId: SYSTEM_USER, value, version, permissionRead: 0, permissionWrite: 0 };
 }
 
-/** A purchase that was paid with nobody told yet, marked as told now; null when there is nothing to tell `userId`. */
-function announce(nk: nkruntime.Nakama, stored: nkruntime.StorageObject, userId: string): CreditedPack | null {
+/** How long a purchase goes on being told: an answer can get lost on the way, and the app knows what it has said. */
+const TELL_MS = 10 * 60 * 1000;
+
+/** What to tell `userId` about a purchase paid before; null when it is old news or not theirs. */
+function tell(nk: nkruntime.Nakama, stored: nkruntime.StorageObject, userId: string, nowMs: number): CreditedPack | null {
   const row = stored.value as CoinPurchaseRow;
-  if (row.announced || row.userId !== userId || row.refundedAt) return null;
-  try {
-    nk.storageWrite([rowWrite(stored.key, { ...row, announced: true }, stored.version)]);
-  } catch (e) {
-    return null; // Another call told the player just now.
+  if (row.userId !== userId || row.refundedAt || (row.toldAt && nowMs - row.toldAt > TELL_MS)) return null;
+  if (!row.toldAt) {
+    try {
+      nk.storageWrite([rowWrite(stored.key, { ...row, toldAt: nowMs }, stored.version)]);
+    } catch (e) {
+      // Another call told it just now, or a refund landed; the next sync knows.
+      return null;
+    }
   }
-  return { productId: row.productId, coins: row.coins, sandbox: row.sandbox };
+  return { id: stored.key, productId: row.productId, coins: row.coins, sandbox: row.sandbox };
 }
 
 /**
  * Pays out every purchase in `list` that was not paid yet. `forApp` when the
  * answer reaches the player: then purchases the webhook paid before are
- * reported too, once.
+ * reported too, for a few minutes.
  */
 export function creditCoinPurchases(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, list: ReadonlyArray<CoinPurchase>, nowMs: number, forApp: boolean): CreditResult {
   const out: CreditResult = { credited: [], waiting: 0 };
@@ -84,11 +92,11 @@ export function creditCoinPurchases(nk: nkruntime.Nakama, logger: nkruntime.Logg
     if (!pack) continue;
     const row: CoinPurchaseRow = {
       userId, productId: p.productId, coins: pack.coins, boughtAt: p.boughtAt, storeTx: p.storeTx, sandbox: p.sandbox,
-      creditedAt: nowMs, refundedAt: 0, refundTx: '', refundEvents: [], announced: forApp,
+      creditedAt: nowMs, refundedAt: 0, refundTx: '', refundEvents: [], toldAt: forApp ? nowMs : 0,
     };
     if (!known[p.id] && changeCoins(nk, userId, pack.coins, [rowWrite(p.id, row, '*')])) {
       logger.info('coins: %s bought %s (+%d)%s', userId, p.productId, pack.coins, p.sandbox ? ' as a test' : '');
-      if (forApp) out.credited.push({ productId: p.productId, coins: pack.coins, sandbox: p.sandbox });
+      if (forApp) out.credited.push({ id: p.id, productId: p.productId, coins: pack.coins, sandbox: p.sandbox });
       continue;
     }
     // Paid before, or by another call just now; without a row the balance
@@ -99,7 +107,7 @@ export function creditCoinPurchases(nk: nkruntime.Nakama, logger: nkruntime.Logg
       logger.warn('coins for purchase %s of %s wait for the next sync', p.id, userId);
       continue;
     }
-    const news = forApp ? announce(nk, paid, userId) : null;
+    const news = forApp ? tell(nk, paid, userId, nowMs) : null;
     if (news) out.credited.push(news);
   }
   return out;

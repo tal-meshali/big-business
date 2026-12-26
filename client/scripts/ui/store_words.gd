@@ -22,12 +22,9 @@ static func ending(result: Purchases.Result) -> String:
 	return "The store couldn't finish this. If you were charged, Restore purchases brings it in."
 
 
-## After a payment, once the server was asked (`res`), when nothing has
-## arrived. `coins_up` when the balance grew anyway: the server had said so
-## in an answer that got lost.
-static func after_paying(res: Dictionary, coins_up: bool) -> String:
-	if coins_up:
-		return "Paid, and your coins are here. Thank you!"
+## After a payment, once the server was asked (`res`), while nothing has
+## arrived.
+static func after_paying(res: Dictionary) -> String:
 	return PAID_OFFLINE if res.is_empty() else PAID_LATE
 
 

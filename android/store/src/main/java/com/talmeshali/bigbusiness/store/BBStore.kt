@@ -107,11 +107,19 @@ class BBStore(godot: Godot) : GodotPlugin(godot) {
         })
     }
 
+    /**
+     * WHY: a sign-in the game gave up on may still have gone through since,
+     * and a payment must not go to another player.
+     */
+    private fun holds(user: String) = Purchases.isConfigured && Purchases.sharedInstance.appUserID == user
+
     @UsedByGodot
-    fun buy(product_id: String) {
+    fun buy(product_id: String, user_id: String) {
         onMain({ sendBought(product_id, "failed", it) }) { screen ->
             val product = products[product_id]
-            if (product == null || !Purchases.isConfigured) {
+            if (!holds(user_id)) {
+                sendBought(product_id, "failed", "wrong player")
+            } else if (product == null) {
                 sendBought(product_id, "failed", "no such product")
             } else {
                 Purchases.sharedInstance.purchase(PurchaseParams.Builder(screen, product).build(), object : PurchaseCallback {
@@ -132,10 +140,10 @@ class BBStore(godot: Godot) : GodotPlugin(godot) {
     }
 
     @UsedByGodot
-    fun restore() {
+    fun restore(user_id: String) {
         onMain({ sendRestored(false, it) }) {
-            if (!Purchases.isConfigured) {
-                sendRestored(false, "not started")
+            if (!holds(user_id)) {
+                sendRestored(false, "wrong player")
             } else {
                 Purchases.sharedInstance.restorePurchases(object : ReceiveCustomerInfoCallback {
                     override fun onReceived(customerInfo: CustomerInfo) = sendRestored(true)

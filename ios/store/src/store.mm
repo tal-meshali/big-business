@@ -31,8 +31,8 @@ protected:
 	static void _bind_methods() {
 		ClassDB::bind_method(D_METHOD("start", "key", "user_id"), &BBStore::start);
 		ClassDB::bind_method(D_METHOD("load_prices", "ids"), &BBStore::load_prices);
-		ClassDB::bind_method(D_METHOD("buy", "product_id"), &BBStore::buy);
-		ClassDB::bind_method(D_METHOD("restore"), &BBStore::restore);
+		ClassDB::bind_method(D_METHOD("buy", "product_id", "user_id"), &BBStore::buy);
+		ClassDB::bind_method(D_METHOD("restore", "user_id"), &BBStore::restore);
 		ADD_SIGNAL(MethodInfo("started", PropertyInfo(Variant::STRING, "json")));
 		ADD_SIGNAL(MethodInfo("prices", PropertyInfo(Variant::STRING, "json")));
 		ADD_SIGNAL(MethodInfo("bought", PropertyInfo(Variant::STRING, "json")));
@@ -88,10 +88,20 @@ public:
 				}];
 	}
 
-	void buy(const String &product_id) {
+	// WHY: a sign-in the game gave up on may still have gone through since,
+	// and a payment must not go to another player.
+	bool holds(const String &user_id) {
+		return RCPurchases.isConfigured && [RCPurchases.sharedPurchases.appUserID isEqualToString:ns(user_id)];
+	}
+
+	void buy(const String &product_id, const String &user_id) {
 		NSString *asked = ns(product_id);
 		RCStoreProduct *product = products[asked];
-		if (product == nil || !RCPurchases.isConfigured) {
+		if (!holds(user_id)) {
+			send("bought", @{@"for" : asked, @"result" : @"failed", @"error" : @"wrong player"});
+			return;
+		}
+		if (product == nil) {
 			send("bought", @{@"for" : asked, @"result" : @"failed", @"error" : @"no such product"});
 			return;
 		}
@@ -109,9 +119,9 @@ public:
 				}];
 	}
 
-	void restore() {
-		if (!RCPurchases.isConfigured) {
-			send("restored", @{@"ok" : @NO, @"error" : @"not started"});
+	void restore(const String &user_id) {
+		if (!holds(user_id)) {
+			send("restored", @{@"ok" : @NO, @"error" : @"wrong player"});
 			return;
 		}
 		[RCPurchases.sharedPurchases restorePurchasesWithCompletion:^(RCCustomerInfo *info, NSError *error) {

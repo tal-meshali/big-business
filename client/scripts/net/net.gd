@@ -61,6 +61,8 @@ const SOCKET_CONNECT_TIMEOUT := 8.0
 ## Seconds a purchase sync may take. WHY longer than Nakama's 3: the server
 ## asks RevenueCat first and gives it 5.
 const STORE_TIMEOUT := 12
+## The store products behind the unlocks sold for money.
+const UNLOCK_PRODUCTS := {"founder": "bb_founder", "plus": "bb_plus_monthly"}
 ## Waits before asking again about a payment that may still arrive.
 const FOLLOW_SECONDS := [3.0, 6.0, 12.0, 30.0, 60.0, 120.0, 300.0]
 ## What a tap that needs the server hears when it cannot be reached.
@@ -116,6 +118,13 @@ var coins := 0
 ## What the account owned at the last answer from the store RPCs; null before one.
 var _owned = null
 var _news := {}
+## Coin purchases already in the news, by purchase id: the server repeats
+## them for some minutes in case an answer got lost.
+var _told := {}
+## Counts store calls, and the newest one answered: an answer to an older
+## call must not bring back what was.
+var _store_calls := 0
+var _store_answered := 0
 ## Counts the runs of _follow_purchases; only the newest goes on.
 var _follow_no := 0
 ## What the account's avatar wears (AvatarLook). Kept in the settings, so
@@ -309,6 +318,11 @@ func _make_client() -> void:
 ## Adopts `session` and opens the realtime socket on it. Shared by the
 ## device-id and social sign-ins so they behave identically after auth.
 func _open_socket() -> bool:
+	if session.user_id != user_id:
+		# What was bought or awaited belongs to the account before.
+		Purchases.awaited.clear()
+		_owned = null
+		_news = {}
 	user_id = session.user_id
 	# WHY: an existing account keeps its own name whatever the saved one
 	# says, and this is the name every other player sees. A stale token
@@ -949,9 +963,8 @@ func _notification(what: int) -> void:
 		# A socket that slept may read as open and be dead: ask it now.
 		_beat(heartbeat_timeout / 2.0)
 	# Back from a bank app, or after a parent's approval.
-	if what == NOTIFICATION_APPLICATION_RESUMED:
-		if Purchases.awaited > 0:
-			sync_purchases()
+	if what == NOTIFICATION_APPLICATION_RESUMED and not Purchases.awaited.is_empty():
+		sync_purchases()
 
 
 ## True while a reconnect is under way (the lobby waits for it rather than
@@ -1514,9 +1527,6 @@ func _switch_to_social(name: String, token: String) -> bool:
 	named = false
 	swag = ""
 	set_coins(0)
-	Purchases.awaited = 0
-	_owned = null
-	take_purchase_news()
 	look = {}
 	provider = name
 	save_settings()
@@ -1558,7 +1568,7 @@ func connect_preferred() -> bool:
 ## After every sign-in: switches, the purchase plugin's user, the push token.
 func _on_connected_services() -> void:
 	Purchases.configure(user_id)
-	if Purchases.awaited > 0:
+	if not Purchases.awaited.is_empty():
 		sync_purchases()
 	await get_remote_config()
 	await register_push_token()
@@ -1586,14 +1596,39 @@ func _store_rpc(id: String, body := {}) -> Dictionary:
 	if client == null or session == null:
 		return {"error": "offline"}
 	var who := session.user_id
+	_store_calls += 1
+	var call_no := _store_calls
 	var rpc: NakamaAPI.ApiRpc = await _store_client.rpc_async(session, id, JSON.stringify(body))
 	if rpc.is_exception():
 		return {"error": rpc.get_exception().message}
 	var data = JSON.parse_string(rpc.payload)
 	if not data is Dictionary or session == null or session.user_id != who:
 		return {"error": "no answer"}
+	if call_no < _store_answered:
+		data["coins"] = coins
+		data["owned"] = _owned
+		return data
+	_store_answered = call_no
 	set_coins(int(data.get("coins", coins)))
+	_note_owned(data.get("owned", []))
 	return data
+
+
+## Takes over what the account owns, and puts an unlock that is new in the
+## news. WHY for every store answer: whichever comes first brings it.
+func _note_owned(now: Array) -> void:
+	var before = _owned
+	_owned = now
+	if before == null:
+		return
+	var fresh := false
+	for id in UNLOCK_PRODUCTS:
+		if now.has(id) and not before.has(id):
+			_news[id] = true
+			Purchases.awaited.erase(UNLOCK_PRODUCTS[id])
+			fresh = true
+	if fresh:
+		purchases_arrived.emit()
 
 
 ## What the shop sells: {configured, coins, packs: [{productId, name, coins}],
@@ -1601,35 +1636,29 @@ func _store_rpc(id: String, body := {}) -> Dictionary:
 ## owned}], owned}, or {} when offline or on failure.
 func store_catalog() -> Dictionary:
 	var data := await _store_rpc("store_catalog")
-	if data.has("error"):
-		return {}
-	_owned = data.get("owned", [])
-	return data
+	return {} if data.has("error") else data
 
 
 ## Asks the server to re-read this account's purchases from RevenueCat:
-## {configured, owned, coins, credited: [{productId, coins, sandbox}],
+## {configured, owned, coins, credited: [{id, productId, coins, sandbox}],
 ## waiting, equipped, unlocked}, or {} on failure. Applies the equipped
 ## cosmetics (a refunded skin falls back to the default). What arrived goes
-## to take_purchase_news(), because the server names each purchase once.
+## to take_purchase_news().
 func sync_purchases() -> Dictionary:
 	var data := await _store_rpc("sync_purchases")
 	if data.has("error"):
 		return {}
 	Cosmetics.apply_equipped(data.get("equipped", {}))
-	var arrived := 0
+	var fresh := false
 	for c in data.get("credited", []):
+		if _told.has(c.get("id")):
+			continue
+		_told[c.get("id")] = true
 		_news["coins"] = int(_news.get("coins", 0)) + int(c.get("coins", 0))
 		_news["test"] = _news.get("test", false) or c.get("sandbox", false)
-		arrived += 1
-	var now: Array = data.get("owned", [])
-	for id in ["founder", "plus"]:
-		if _owned != null and now.has(id) and not _owned.has(id):
-			_news[id] = true
-			arrived += 1
-	_owned = now
-	Purchases.awaited = maxi(0, Purchases.awaited - arrived)
-	if arrived > 0:
+		Purchases.awaited.erase(String(c.get("productId", "")))
+		fresh = true
+	if fresh:
 		purchases_arrived.emit()
 	return data
 
@@ -1672,7 +1701,7 @@ func _follow_purchases() -> void:
 	var run := _follow_no
 	for seconds in FOLLOW_SECONDS:
 		await get_tree().create_timer(seconds).timeout
-		if run != _follow_no or Purchases.awaited == 0:
+		if run != _follow_no or Purchases.awaited.is_empty():
 			return
 		await sync_purchases()
 
@@ -1680,10 +1709,7 @@ func _follow_purchases() -> void:
 ## Buys a card back or table felt with coins at the price shown: {ok, coins,
 ## owned, unlocked}, or {error} with the reason.
 func buy_skin(id: String, price: int) -> Dictionary:
-	var data := await _store_rpc("buy_skin", {"id": id, "price": price})
-	if not data.has("error"):
-		_owned = data.get("owned", _owned)
-	return data
+	return await _store_rpc("buy_skin", {"id": id, "price": price})
 
 
 ## Sends this device's FCM token to the server when there is one. True when

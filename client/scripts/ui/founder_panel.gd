@@ -615,6 +615,8 @@ func _on_use_toggled(on: bool) -> void:
 
 
 func _on_buy() -> void:
+	if _paying:
+		return
 	_paying = true
 	_buy_button.disabled = true
 	_status.text = StoreWords.OPENING
@@ -622,11 +624,13 @@ func _on_buy() -> void:
 	var words := StoreWords.ending(result)
 	if result == Purchases.Result.BOUGHT:
 		_status.text = StoreWords.PAID
-		words = StoreWords.after_paying(await Net.sync_purchases(), false)
+		words = StoreWords.after_paying(await Net.sync_purchases())
 	await _finish_paying(words)
 
 
 func _on_restore() -> void:
+	if _paying:
+		return
 	_paying = true
 	_status.text = StoreWords.RESTORING
 	var res := await Net.restore_purchases()

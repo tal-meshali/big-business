@@ -60,7 +60,7 @@ func _run() -> void:
 	await _shop._on_buy_pack(_shop.packs[1])
 	_check(_net.coins == start + 600, "600 coins arrive (%d to %d)" % [start, _net.coins])
 	_check(_shop._status.text == "+600 coins. A test purchase: no money was charged.", "the shop says it: '%s'" % _shop._status.text)
-	_check(Purchases.awaited == 0, "nothing left to wait for")
+	_check(Purchases.awaited.is_empty(), "nothing left to wait for")
 
 	_shop._on_action("back_blueprint")
 	await create_timer(_shop.CONFIRM_GUARD_MSEC / 1000.0 + 0.1).timeout
@@ -99,6 +99,8 @@ func _run() -> void:
 	await _tell_revenuecat("bb_coins_pocket")
 	await _shop.open()
 	_check(_net.coins == start + 900, "a payment missed last time lands when the shop opens")
+	await create_timer(0.5).timeout
+	_check(_shop._status.text.begins_with("+200 coins"), "and the thanks stay: '%s'" % _shop._status.text)
 
 	Purchases.plugin_override = null
 	print("SHOP E2E OK" if _failures == 0 else "SHOP E2E FAILED (%d)" % _failures)

@@ -26,6 +26,9 @@ const CONFIRM_SECONDS := 3.0
 const CONFIRM_GUARD_MSEC := 400
 ## Room before a price for the coin drawn there.
 const COIN_GAP := "      "
+const OFFLINE := "Connect to see the shop."
+const SOON := "Buying opens soon. Coins you earn work today."
+const NO_ANSWER := "The store did not answer. Close the shop and open it again in a moment."
 
 ## One entry per skin: {id, slot, coins, button, label, row}.
 var rows: Array[Dictionary] = []
@@ -120,7 +123,7 @@ func _init() -> void:
 	_restore_button.pressed.connect(_on_restore)
 	page.add_child(_restore_button)
 
-	_status = UiTheme.body("Connect to see the shop.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
+	_status = UiTheme.body(OFFLINE, UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_status)
 	var close := _button("Close", "ghost")
@@ -140,6 +143,7 @@ func _init() -> void:
 	stats_panel = StatsPanel.new()
 	stats_panel.visible = false
 	_stack(stats_panel)
+	stats_panel.closed.connect(_on_page_closed)
 
 
 func _ready() -> void:
@@ -251,6 +255,8 @@ func open() -> void:
 	SheetMotion.open(self)
 	_scroll.scroll_vertical = 0
 	_refresh_founder()
+	if not _busy:
+		_status.text = ""
 	await _load()
 
 
@@ -258,7 +264,8 @@ func open() -> void:
 func _load() -> void:
 	await refresh()
 	# WHY every visit: a payment that finished while the app was shut (or a
-	# parent said yes to hours later) shows up here at the latest.
+	# parent said yes to hours later) shows up here at the latest (coins with thanks,
+	# Founder as owned).
 	if _can_sell() and not _busy:
 		var res: Dictionary = await Net.sync_purchases()
 		if not res.is_empty():
@@ -313,7 +320,7 @@ func _can_sell() -> bool:
 func refresh() -> void:
 	var data: Dictionary = await Net.store_catalog()
 	if data.is_empty():
-		_status.text = "Connect to see the shop."
+		_status.text = OFFLINE
 		return
 	_asking = Purchases.available() and data.get("configured", false)
 	apply_catalog(data)
@@ -342,10 +349,11 @@ func apply_catalog(data: Dictionary) -> void:
 	founder = _unlock(data, "founder")
 	plus = _unlock(data, "plus") if RemoteConfig.plus_enabled or owned.has("plus") else {}
 	if not _configured:
-		_status.text = "Buying opens soon. Coins you earn work today."
+		_status.text = SOON
 	elif not Purchases.available():
 		_status.text = StoreWords.no_store()
-	elif not _busy:
+	elif _status.text in [OFFLINE, SOON, NO_ANSWER, StoreWords.no_store()]:
+		# Only those: a thank-you may stand there.
 		_status.text = ""
 	_refresh_all()
 
@@ -381,7 +389,7 @@ func apply_prices(found: Dictionary) -> void:
 	_asking = false
 	prices = found
 	if found.is_empty() and _can_sell():
-		_status.text = "The store did not answer. Close the shop and open it again in a moment."
+		_status.text = NO_ANSWER
 	_refresh_all()
 
 
@@ -558,6 +566,7 @@ func _buy_skin(r: Dictionary) -> void:
 		apply_owned(res.get("owned", []))
 	sfx.play("gold")
 	_status.text = "%s is yours." % Cosmetics.name_of(id)
+	_tell_news()
 	await _use(_row_by_id(id))
 
 
@@ -607,23 +616,13 @@ func _pay(product_id: String) -> void:
 	var words := StoreWords.ending(result)
 	if result == Purchases.Result.BOUGHT:
 		_status.text = StoreWords.PAID
-		var before: int = Net.coins
-		var stack := _coins_of(product_id)
 		var res: Dictionary = await Net.sync_purchases()
-		words = StoreWords.after_paying(res, stack > 0 and Net.coins >= before + stack)
+		words = StoreWords.after_paying(res)
 		if not res.is_empty():
 			apply_owned(res.get("owned", []))
 	_status.text = words
 	_set_busy(false)
 	_tell_news()
-
-
-## How many coins a stack brings; 0 for what is not a stack.
-func _coins_of(product_id: String) -> int:
-	for tile in packs:
-		if tile.product_id == product_id:
-			return tile.coins
-	return 0
 
 
 func _on_restore() -> void:

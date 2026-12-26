@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { COIN_PACKS, coinPurchases, coinRefund } from './coin_packs';
 import { COIN_PURCHASE_COLLECTION } from './store';
 import { loadProfile, saveProfile } from './profile';
@@ -53,7 +53,7 @@ describe('buying coins', () => {
     const s = shop();
     s.store.packs['bb_coins_stack'] = [{ id: 'a', sandbox: true }];
     expect(s.sync()).toMatchObject({ configured: true, coins: 700, credited: [{ productId: 'bb_coins_stack', coins: 600, sandbox: true }] });
-    expect(s.sync()).toMatchObject({ coins: 700, credited: [] });
+    expect(s.sync().coins).toBe(700);
     s.hook({ type: 'NON_RENEWING_PURCHASE', app_user_id: ALICE });
     expect(s.coins()).toBe(700);
     // The same pack bought again is a new purchase.
@@ -74,15 +74,18 @@ describe('buying coins', () => {
     s.store.packs['bb_coins_stack'] = [{ id: 'a' }];
     s.store.during = () => { s.store.during = () => {}; syncOwned(s.nk, logger, ENV, ALICE); };
     expect(s.sync()).toMatchObject({ coins: 700, credited: [{ coins: 600 }] });
-    expect(s.sync().credited).toEqual([]);
+    expect(s.coins()).toBe(700);
   });
 
-  it('tells the app once about coins the webhook paid while it was away', () => {
+  it('tells the app of coins the webhook paid while it was away, for a few minutes in case an answer is lost', () => {
     const s = shop();
     s.store.packs['bb_coins_stack'] = [{ id: 'a', sandbox: true }];
     s.hook({ type: 'NON_RENEWING_PURCHASE', app_user_id: ALICE });
     expect(s.sync()).toMatchObject({ coins: 700, credited: [{ productId: 'bb_coins_stack', coins: 600, sandbox: true }] });
+    expect(s.sync().credited).toMatchObject([{ id: 'a' }]);
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11 * 60 * 1000);
     expect(s.sync()).toMatchObject({ coins: 700, credited: [] });
+    later.mockRestore();
   });
 
   it('says so when a purchase could not be stored, and pays it later', () => {
@@ -182,7 +185,7 @@ describe('coin refunds', () => {
     s.hook(refund({ transaction_id: 'T1' }));
     expect(s.coins()).toBe(300 - 600);
     // The purchase still listed by RevenueCat is not paid again.
-    expect(s.sync()).toMatchObject({ coins: -300, credited: [] });
+    expect(s.sync()).toMatchObject({ coins: -300, credited: [{ id: 'b' }] });
   });
 
   it('find the purchase by its time when RevenueCat gave no store id', () => {

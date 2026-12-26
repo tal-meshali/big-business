@@ -51,7 +51,11 @@ func load_prices(ids: String) -> void:
 	prices.emit(JSON.stringify({"for": ids, "prices": found}))
 
 
-func buy(id: String) -> void:
+func buy(id: String, who: String) -> void:
+	if who != user:
+		await _wait()
+		bought.emit(JSON.stringify({"for": id, "result": "failed", "error": "wrong player"}))
+		return
 	asked.append(id)
 	await _wait()
 	if next == "bought" and paid.is_valid():
@@ -59,7 +63,7 @@ func buy(id: String) -> void:
 	bought.emit(JSON.stringify({"for": id, "result": next, "error": "" if next != "failed" else "Store problem."}))
 
 
-func restore() -> void:
+func restore(_who: String) -> void:
 	await _wait()
 	restored.emit(JSON.stringify({"ok": not refuse_restore, "error": ""}))
 

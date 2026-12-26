@@ -141,8 +141,9 @@ export function setGranted(nk: nkruntime.Nakama, userId: string, id: string, rev
 }
 
 /**
- * Buys the skin `id` with coins: the coins leave and the skin arrives in one
- * storage batch, if the price is still the one the player saw. Returns '' or why not, in words for the player.
+ * Buys the skin `id` with coins, if the price is still the one the player
+ * saw: the coins leave and the skin arrives in one storage batch. Returns ''
+ * or why not, in words for the player.
  */
 export function buySkin(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, id: string, seen: unknown): string {
   const skin = skinById(id);

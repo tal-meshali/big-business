@@ -1,9 +1,10 @@
 extends SceneTree
-## Dividend day's cut scene and the standings after it: every kind of shot,
+## Dividend day's cut scenes and the standings after it: every kind of shot,
 ## taps and Skip, results with nothing to show, and the way through the
 ## real table. No server needed.
 ## Run: godot --headless --path client --script res://tests/dividend_show.gd
 
+const Rare := preload("res://tests/screenshot_ideas.gd")
 const Fixture := preload("res://tests/screenshot_dividends.gd")
 
 var _failures := 0
@@ -31,6 +32,8 @@ func _run() -> void:
 	await _run_checks()
 	_settle_checks()
 	await _tap_checks()
+	await _scene_checks()
+	_turn_checks()
 	await _table_checks()
 	print("DIVIDEND SHOW OK" if _failures == 0 else "DIVIDEND SHOW FAILED: %d" % _failures)
 	quit(0 if _failures == 0 else 1)
@@ -121,6 +124,51 @@ func _settle_checks() -> void:
 	_check(paid[0]["payments"][0]["coins"] == 2 and paid[1]["payments"][0]["coins"] == 1 and paid[0]["payments"][1]["coins"] == 1, "a short payer's coins go round the creditors, got %s" % [paid])
 	_check(owed["companies"][0]["payments"][0]["coins"] == 3, "the server's result is left as it was")
 	_check(DividendShow.settled(owed, [9, 9, 9]) == owed["companies"], "an outcome that is not the server's is not used")
+
+
+## Every scene in the turn draws every kind of shot, with few and many players.
+func _scene_checks() -> void:
+	for id in CutScenes.SCENES:
+		for last in [{"result": _mixed(), "seats": Fixture.ended(3)["seats"]}, Rare.crowd()]:
+			var show := CutScenes.open(id)
+			_check(show != null, "%s opens" % id)
+			show.setup(last["result"], last["seats"], 0)
+			root.add_child(show)
+			await process_frame
+			for still in [false, true]:
+				show.still = still
+				for i in show._shots.size():
+					show._start_shot(i)
+					_check(show._cues(show._shots[i]).all(func(cue: Array) -> bool: return cue[1] in Sfx.NAMES), "%s has its sounds" % id)
+					for k in 2 if still else 6:
+						show._t = float(show._shots[i]["seconds"]) * (k + 0.5) / (2.0 if still else 6.0)
+						show._pose()
+						await process_frame
+			show.queue_free()
+	_check(CutScenes.SCENES.size() == 17, "all the picked scenes are in the turn")
+
+
+## All scenes come by before one repeats, also over a restart of the app.
+func _turn_checks() -> void:
+	var before := FileAccess.get_file_as_bytes(CutScenes.SETTINGS_PATH)
+	DirAccess.remove_absolute(CutScenes.SETTINGS_PATH)
+	var last := ""
+	for lap in 5:
+		var seen := {}
+		for i in CutScenes.SCENES.size():
+			var id := CutScenes._draw()
+			_check(id != last, "no scene plays twice in a row")
+			last = id
+			seen[id] = true
+		_check(seen.size() == CutScenes.SCENES.size(), "every scene has its turn")
+	for left in [["gone", "rocket"], "nonsense", ["gone"]]:
+		var cfg := ConfigFile.new()
+		cfg.set_value("scenes", "left", left)
+		cfg.save(CutScenes.SETTINGS_PATH)
+		_check(CutScenes._draw() in CutScenes.SCENES, "a scene that is gone is passed over")
+	DirAccess.remove_absolute(CutScenes.SETTINGS_PATH)
+	if not before.is_empty():
+		FileAccess.open(CutScenes.SETTINGS_PATH, FileAccess.WRITE).store_buffer(before)
 
 
 func _tap_checks() -> void:

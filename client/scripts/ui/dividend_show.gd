@@ -305,7 +305,7 @@ func _process(delta: float) -> void:
 			if float(cue[0]) > before and float(cue[0]) <= _t:
 				if sfx != null:
 					sfx.play(cue[1], cue[2])
-				if cue[1] == "gavel":
+				if _bangs(shot) and float(cue[0]) == float(shot["hit"]):
 					Sfx.buzz(35)
 		if _t >= float(shot["seconds"]):
 			next_shot()
@@ -983,10 +983,14 @@ func _draw_plate(text: String, show: float, count := -1, pop := 0.0) -> void:
 # ---------------------------------------------------------------------------
 
 ## The winner behind the big desk, in the tall chair.
+## How dark the room goes behind the winner.
+var _dim := 0.55
+
+
 func _draw_finale(shot: Dictionary, t: float) -> void:
 	var winners: Array = shot["winners"]
 	var n := winners.size()
-	_stage.draw_rect(Rect2(Vector2.ZERO, size).grow(20), Color(UiTheme.NIGHT, 0.55 * clampf(t / 0.2, 0.0, 1.0)))
+	_stage.draw_rect(Rect2(Vector2.ZERO, size).grow(20), Color(UiTheme.NIGHT, _dim * clampf(t / 0.2, 0.0, 1.0)))
 	LobbyBackdrop.draw_rays(_stage, Vector2(size.x / 2.0, size.y * 0.6), size.length() * 0.7, 0.0 if still else t * 0.35, 14, 0.5)
 	# The others cheer from the sides, above the desk.
 	var rest: Array[int] = []
@@ -1142,11 +1146,11 @@ func _suit_color(seat: int) -> Color:
 
 
 ## A player's head alone, `r` px round, as the agenda shows who collected.
-func _head_icon(at: Vector2, r: float, seat: int) -> void:
+func _head_icon(at: Vector2, r: float, seat: int, mood := Mood.CALM) -> void:
 	# Wide ears, manes and brims stay beside the text.
 	var look := _looks[seat]
 	var wide: bool = look.get("kind") in ["elephant", "lion"] or look.get("hat") in ["hat_viking", "hat_cowboy"]
-	AvatarArt.head(g, at, r * (0.72 if wide else 1.0), look)
+	AvatarArt.head(g, at, r * (0.72 if wide else 1.0), look, mood)
 
 
 static var _parts: Dictionary = {}
@@ -1207,17 +1211,7 @@ func _paid_out(i: int) -> bool:
 
 ## The boardroom's double doors close between two shots and open again.
 func _draw_doors() -> void:
-	# Not once the show is over: the last picture stays open.
-	if still or _over or _shot < 0:
-		return
-	var k := 0.0
-	if _shot > 0:
-		var open := clampf(_t / OPEN_SECONDS, 0.0, 1.0)
-		k = pow(1.0 - open, 3.0)
-	if _shot < _shots.size() - 1:
-		var left := float(_shots[_shot]["seconds"]) - _t
-		var shut := clampf((SHUT_SECONDS - left) / (SHUT_SECONDS - HOLD_SECONDS), 0.0, 1.0)
-		k = maxf(k, shut * shut)
+	var k := _shut()
 	if k <= 0.0:
 		return
 	# Under the agenda, which stays in view.
@@ -1232,6 +1226,22 @@ func _draw_doors() -> void:
 			_doors.draw_style_box(_box(WOOD_DARK, 6.0, 2.0), Rect2(x + w * 0.12, top + h * part[0], w * 0.76, h * part[1]))
 		var knob := Rect2((door.end.x - 24.0 * s) if side < 0 else (x + 14.0 * s), top + h * 0.38, 10.0 * s, h * 0.16)
 		_doors.draw_style_box(_box(UiTheme.GOLD, 5.0, 2.0), knob)
+
+
+## How far the way between two shots is closed, 0 to 1.
+func _shut() -> float:
+	# Not once the show is over: the last picture stays open.
+	if still or _over or _shot < 0:
+		return 0.0
+	var k := 0.0
+	if _shot > 0:
+		var open := clampf(_t / OPEN_SECONDS, 0.0, 1.0)
+		k = pow(1.0 - open, 3.0)
+	if _shot < _shots.size() - 1:
+		var left := float(_shots[_shot]["seconds"]) - _t
+		var shut := clampf((SHUT_SECONDS - left) / (SHUT_SECONDS - HOLD_SECONDS), 0.0, 1.0)
+		k = maxf(k, shut * shut)
+	return k
 
 
 # ---------------------------------------------------------------------------

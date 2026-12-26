@@ -28,6 +28,8 @@ func _run() -> void:
 	root.get_window().size = Vector2i(720, 1280)
 	await process_frame
 	await _plan_checks()
+	await _run_checks()
+	_settle_checks()
 	await _tap_checks()
 	await _table_checks()
 	print("DIVIDEND SHOW OK" if _failures == 0 else "DIVIDEND SHOW FAILED: %d" % _failures)
@@ -37,7 +39,7 @@ func _run() -> void:
 ## One paying company, one without a majority, one held by a single player.
 func _mixed() -> Dictionary:
 	return {"companies": [
-		{"company": 0, "majority": 1.0, "payments": [{"from": 0.0, "to": 1.0, "coins": 2.0}, {"from": 2.0, "to": 1.0, "coins": 12.0}]},
+		{"company": 0, "majority": 1.0, "payments": [{"from": 0.0, "to": 1.0, "coins": 2.0}, {"from": 2.0, "to": 1.0, "coins": 3.0}]},
 		{"company": 1, "majority": null, "payments": []},
 		{"company": 2, "majority": 0.0, "payments": []}],
 		"scores": [{"seat": 0.0, "score": 14.0, "rank": 1.0}, {"seat": 1.0, "score": 14.0, "rank": 1.0}, {"seat": 2.0, "score": 3.0, "rank": 3.0}]}
@@ -55,7 +57,7 @@ func _plan_checks() -> void:
 	var show := await _open(_mixed())
 	var kinds := show._shots.map(func(x: Dictionary) -> String: return x["kind"])
 	_check(kinds == ["intro", "strike", "gutter", "alone", "finale"], "the shots follow the result, got %s" % [kinds])
-	_check(show._shots[1]["total"] == 14, "a strike counts every coin owed")
+	_check(show._shots[1]["total"] == 5, "a strike counts every coin owed")
 	_check(show._shots[4]["winners"] == [0, 1], "a tie has every first place on the heap")
 	# Every shot draws at any moment, in motion and as stills.
 	for still in [false, true]:
@@ -64,9 +66,10 @@ func _plan_checks() -> void:
 			show._start_shot(i)
 			for k in 12:
 				show._t = float(show._shots[i]["seconds"]) * k / 11.0
-				show._pose_word()
-				show._stage.queue_redraw()
+				show._pose()
 				await process_frame
+			if still and show._shots[i]["kind"] != "intro":
+				_check(show._word.visible and show._word.modulate.a == 1.0, "a still says what happened (%s)" % show._shots[i]["kind"])
 	show.queue_free()
 	for empty in [{}, {"companies": [], "scores": []}]:
 		var nothing := await _open(empty)
@@ -75,6 +78,43 @@ func _plan_checks() -> void:
 		nothing.play()
 		_check(done[0], "a result with nothing to show ends at once")
 		nothing.queue_free()
+
+
+## Left alone, the show runs through every shot with its sounds and ends.
+func _run_checks() -> void:
+	var show := await _open(_mixed())
+	show.sfx = Sfx.new()
+	root.add_child(show.sfx)
+	var ends := [0]
+	show.finished.connect(func() -> void: ends[0] += 1)
+	show.play()
+	show.set_process(false)
+	var order := []
+	var steps := 0
+	while ends[0] == 0 and steps < 2000:
+		if order.is_empty() or order[-1] != show._shots[show._shot]["kind"]:
+			order.append(show._shots[show._shot]["kind"])
+		show._process(1.0 / 60.0)
+		steps += 1
+	_check(order == ["intro", "strike", "gutter", "alone", "finale"], "the show runs by itself, got %s" % [order])
+	_check(ends[0] == 1, "the show ends by itself")
+	var heard: Array = show.sfx.history
+	_check(heard == ["turn", "roll", "crash", "gold", "roll", "place", "roll", "place", "fanfare"], "the sounds follow the shots, got %s" % [heard])
+	show.sfx.queue_free()
+	show.queue_free()
+	await process_frame
+
+
+## A player with less capital than debts pays what they have, as on the server.
+func _settle_checks() -> void:
+	var owed := {"companies": [
+		{"company": 0, "majority": 1, "payments": [{"from": 0, "to": 1, "coins": 3}, {"from": 2, "to": 1, "coins": 1}]},
+		{"company": 1, "majority": 2, "payments": [{"from": 0, "to": 2, "coins": 2}]}],
+		"scores": [{"seat": 0, "gold": 0}, {"seat": 1, "gold": 3}, {"seat": 2, "gold": 1}]}
+	var paid := DividendShow.settled(owed, [3, 9, 9])
+	_check(paid[0]["payments"][0]["coins"] == 2 and paid[1]["payments"][0]["coins"] == 1 and paid[0]["payments"][1]["coins"] == 1, "a short payer's coins go round the creditors, got %s" % [paid])
+	_check(owed["companies"][0]["payments"][0]["coins"] == 3, "the server's result is left as it was")
+	_check(DividendShow.settled(owed, [9, 9, 9]) == owed["companies"], "an outcome that is not the server's is not used")
 
 
 func _tap_checks() -> void:
@@ -108,6 +148,8 @@ func _table_checks() -> void:
 	table._on_events(1, [{"type": "hands_revealed"}, {"type": "game_ended", "result": last["result"]}])
 	table._on_view(last)
 	_check(table._me_view.data["bronze"] == 7 and table._me_view.data["gold"] == 0, "the capital stays as it was while the shares are revealed")
+	_check(table._board.portfolios[0]["stacks"].size() > 2 and table._hand_cards.is_empty(), "the last shares are laid out before the show")
+	_check(table._leave_button.text == "Leave" and not table._forfeit_overlay.visible, "a finished game cannot be forfeited")
 	while table._show == null:
 		await process_frame
 	_check(not table._result_backdrop.visible, "the standings wait for the cut scene")
@@ -128,5 +170,19 @@ func _table_checks() -> void:
 	_check(center.offset_top == 0.0 and center.offset_bottom == 0.0, "the standings come to rest in place")
 	_check(not is_instance_valid(show), "the show is gone once the standings are up")
 	_check(table._me_view.data["gold"] == last["seats"][0]["gold"], "the table shows the capital after the dividends")
+	_check(is_equal_approx(table._result_backdrop.color.a, 0.72), "the shade behind the standings is back")
+	_check(table._board.visible and table._bar.visible and table._seats_layer.visible, "the table is back under the standings")
+	# The next game's dividend day on the same table.
+	table._on_view(Fixture.playing(5))
+	await process_frame
+	_check(not table._result_backdrop.visible, "the next game takes the standings down")
+	last = Fixture.ended(5)
+	table._on_events(2, [{"type": "game_ended", "result": last["result"]}])
+	table._on_view(last)
+	while table._show == null:
+		await process_frame
+	table._show.end.call_deferred()
+	await create_timer(0.8).timeout
+	_check(table._result_backdrop.visible and is_equal_approx(table._result_backdrop.color.a, 0.72) and center.offset_top == 0.0, "a second dividend day ends the same way")
 	table.queue_free()
 	await process_frame

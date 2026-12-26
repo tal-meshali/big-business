@@ -21,7 +21,7 @@ const VOICES := 6
 const NAMES := ["deal", "place", "coin", "gold", "turn", "tick", "fanfare", "roll", "crash"]
 ## Sounds whose pitch drifts a little on each play. The bells (turn, gold,
 ## fanfare) and the countdown tick stay in tune.
-const DRIFT := {"deal": 0.04, "place": 0.03, "coin": 0.02}
+const DRIFT := {"deal": 0.04, "place": 0.03, "coin": 0.02, "roll": 0.04, "crash": 0.03}
 
 static var sound_on := true
 static var vibration_on := true

@@ -52,8 +52,7 @@ func _run() -> void:
 		var times := [0.6, 1.0] if hit == 0.0 else [0.45, hit - 0.15, hit + 0.12, hit + 0.42, hit + 0.75, hit + 1.2]
 		for t in times:
 			show._t = t
-			show._pose_word()
-			show._stage.queue_redraw()
+			show._pose()
 			await RenderingServer.frame_post_draw
 			await RenderingServer.frame_post_draw
 			root.get_viewport().get_texture().get_image().save_png("%s/%d_%s_%.2f.png" % [out, i, show._shots[i]["kind"], t])

@@ -1498,6 +1498,9 @@ func _set_buttons_enabled(enabled: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_error(message: String) -> void:
+	# Nothing to act on during dividend day's cut scene, and it would cover it.
+	if _show != null:
+		return
 	_show_notice(message)
 	_set_buttons_enabled(true)
 
@@ -2289,10 +2292,10 @@ func _seat_anchor(seat_idx: int) -> Vector2:
 
 
 ## The coin on a seat's capital chip, where coins leave and land.
-func _capital_anchor(seat_idx: int, gold := false) -> Vector2:
+func _capital_anchor(seat_idx: int) -> Vector2:
 	for sv in _seat_views:
 		if sv.visible and sv.seat_index == seat_idx:
-			return sv.capital_center("gold" if gold else "bronze")
+			return sv.capital_center()
 	return get_viewport_rect().size / 2.0
 
 
@@ -2690,27 +2693,6 @@ func _end_play_choice(note: String) -> void:
 	_action_note = note
 
 
-## A bronze (or gold) coin hops from one point to another after `delay`.
-func _fly_coin(from: Vector2, to: Vector2, gold: bool = false, delay: float = 0.0) -> void:
-	var coin := Control.new()
-	var r := 9.0 * _s
-	coin.draw.connect(func() -> void: CapitalChip.coin(coin, Vector2(r, r), r, gold))
-	coin.size = Vector2(r, r) * 2.0
-	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	coin.visible = delay <= 0.0
-	_fx_layer.add_child(coin)
-	coin.global_position = from - Vector2(r, r)
-	var a := from - Vector2(r, r)
-	var b := to - Vector2(r, r)
-	var tw := create_tween()
-	if delay > 0.0:
-		tw.tween_interval(delay)
-		tw.tween_callback(func() -> void: coin.visible = true)
-	tw.tween_method(func(t: float) -> void:
-		coin.global_position = a.lerp(b, t) + Vector2(0, -sin(t * PI) * 50.0 * _s), 0.0, 1.0, COIN_TIME).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_QUAD)
-	tw.tween_callback(coin.queue_free)
-
-
 ## A coin paid onto a Market share lands on its coin badge, and the share
 ## counts it the moment it lands.
 func _throw_coin_onto(from: Vector2, share: CardView, delay: float = 0.0) -> void:
@@ -2764,8 +2746,22 @@ func _coin_flight(from: Vector2, to: Vector2, delay: float = 0.0, land_r: float 
 ## up over its last picture (_raise_result).
 func _play_dividends(result: Dictionary) -> void:
 	var seats: Array = view.get("seats", [])
+	# The game is over: no question about forfeiting it, and the button leaves.
+	_forfeit_overlay.visible = false
+	_leave_button.text = "Leave"
+	_leave_button.theme_type_variation = "GhostButton"
+	_emote_bar.visible = false
+	if view.get("result") is Dictionary:
+		var before: Array = _last_view.get("seats", []).map(func(seat: Dictionary) -> int: return int(seat.get("bronze", 0)))
+		result = result.duplicate()
+		result["companies"] = DividendShow.settled(result, before)
+		# The standings under the show say the same.
+		view["result"]["companies"] = result["companies"]
 	_reveal_shares(seats)
 	await get_tree().create_timer(REVEAL_TIME).timeout
+	# Somebody reading the rules sees the show when they are done.
+	while get_children().any(func(c: Node) -> bool: return c is HelpScreen and c.visible):
+		await get_tree().process_frame
 	var colors := {}
 	for sv in _seat_views:
 		if sv.visible:
@@ -2781,10 +2777,19 @@ func _play_dividends(result: Dictionary) -> void:
 	# Over the table, under the result and everything that may open over it.
 	move_child(_show, _result_backdrop.get_index())
 	_show.modulate.a = 0.0
-	create_tween().tween_property(_show, "modulate:a", 1.0, 0.18)
+	# The show covers the whole table, so the table need not be drawn under it.
+	var under: Array[Control] = [_room, _board, _seats_layer, _hand_layer, _bar, _top_bar]
+	var fade := create_tween()
+	fade.tween_property(_show, "modulate:a", 1.0, 0.18)
+	fade.tween_callback(func() -> void:
+		for part in under:
+			part.visible = false)
 	# WHY deferred: with nothing to show it finishes at once, before the await.
 	_show.play.call_deferred()
 	await _show.finished
+	fade.kill()
+	for part in under:
+		part.visible = true
 
 
 ## The hands go down beside the kept shares. WHY not _render: the capital must

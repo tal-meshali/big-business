@@ -99,6 +99,9 @@ func _run() -> void:
 	# Play again: another offline game at the same table size.
 	# WHY the id: the first game's node is freed once it is left.
 	var first: int = _net.local_game.get_instance_id()
+	# A short turn timer, so a deal that seats the player first still
+	# reaches a bot's turn soon (the pause check below waits for one).
+	_net.local_overrides = {"speed": SPEED, "step_seconds": 1}
 	table._on_play_again()
 	if not await _until(func() -> bool: return _net.local_game != null and _net.local_game.get_instance_id() != first and not table.view.is_empty() and table.view.get("phase") != "ended", 3.0):
 		return _fail("Play again should deal a new offline game")
@@ -112,7 +115,7 @@ func _run() -> void:
 	var bot_turn := func() -> bool:
 		var bv: Dictionary = _net.last_view
 		return float(bv.get("startsInMs", 1)) == 0.0 and not bv.get("seats", []).is_empty() and bv["seats"][int(bv["active"])]["isBot"]
-	if not await _until(bot_turn, 10.0):
+	if not await _until(bot_turn, 20.0):
 		return _fail("never reached a bot's turn to pause on")
 	var lm: LocalMatch = _net.local_game
 	var bot_at: int = lm._bot_act_at

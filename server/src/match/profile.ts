@@ -2,7 +2,7 @@
  * The profile storage row: the only place it is read or written. Used by the
  * profile RPCs and by the awards step at the end of a match.
  */
-import { reject } from './input';
+import { reject, requireUser } from './input';
 import { normalizeProgress, PROFILE_COLLECTION, PROFILE_KEY, type Progress } from './progression';
 
 export interface ProfileRow {
@@ -26,6 +26,12 @@ export function loadProfile(nk: nkruntime.Nakama, userId: string): ProfileRow {
   if (!row) return { progress: normalizeProgress(null), version: null };
   if (row.permissionWrite !== 0) return { progress: normalizeProgress(null), version: row.version };
   return { progress: normalizeProgress(row.value as Partial<Progress>), version: row.version };
+}
+
+/** The caller's id and profile row, for an RPC that changes it. */
+export function loadCaller(ctx: nkruntime.Context, nk: nkruntime.Nakama): ProfileRow & { userId: string } {
+  const userId = requireUser(ctx);
+  return { userId, ...loadProfile(nk, userId) };
 }
 
 export function readProgress(nk: nkruntime.Nakama, userId: string): Progress {

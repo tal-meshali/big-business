@@ -5,6 +5,7 @@
  * in guarded_services.ts.
  */
 import { guarded } from './input';
+import { rpcAvatar } from './rpc_avatar';
 import { rpcClaimGifts, rpcGiftState, rpcSendGift } from './rpc_gifts';
 import { rpcFriendsPlaying, rpcWatchFriend } from './rpc_watch';
 import { rpcClubCreate, rpcClubJoin, rpcClubKick, rpcClubLeave, rpcClubList, rpcClubState } from './rpc_clubs';
@@ -20,3 +21,4 @@ export const guardedSendGift: nkruntime.RpcFunction = (ctx, logger, nk, payload)
 export const guardedClaimGifts: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcClaimGifts, ctx, logger, nk, payload);
 export const guardedFriendsPlaying: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcFriendsPlaying, ctx, logger, nk, payload);
 export const guardedWatchFriend: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcWatchFriend, ctx, logger, nk, payload);
+export const guardedAvatar: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcAvatar, ctx, logger, nk, payload);

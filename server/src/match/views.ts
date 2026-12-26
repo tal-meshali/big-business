@@ -2,6 +2,7 @@
 import { playerView } from '../engine';
 import { OP_EARNINGS, OP_VIEW, type ViewMessage } from './protocol';
 import { readOwned } from './purchases';
+import { readLook } from './rpc_avatar';
 import { nowMs, send, type MatchState } from './state';
 import { swagTier } from './store';
 
@@ -39,13 +40,35 @@ export function noteSwag(s: MatchState, nk: nkruntime.Nakama, userId: string): v
   }
 }
 
+/** Notes the avatar look of a player who joins. Without one the client draws a look from their id. */
+export function noteLook(s: MatchState, nk: nkruntime.Nakama, userId: string): void {
+  if (!s.looks) s.looks = {};
+  try {
+    const look = readLook(nk, userId);
+    if (look) s.looks[userId] = look;
+    else delete s.looks[userId];
+  } catch (e) {
+    // The look noted earlier stays: a failed read must not undress anyone.
+  }
+}
+
+/** Notes everything others see on a player who joins: swag and look. */
+export function noteOutfit(s: MatchState, nk: nkruntime.Nakama, userId: string): void {
+  noteSwag(s, nk, userId);
+  noteLook(s, nk, userId);
+}
+
 /**
- * Puts each human seat's swag tier (swag.ts) on the view, beside the
- * engine's fields: the engine stays free of shop concepts.
+ * Puts each human seat's swag tier (swag.ts) and avatar look on the view,
+ * beside the engine's fields: the engine stays free of shop concepts.
  */
 function addSwag(s: MatchState, view: ViewMessage): void {
   const swag = s.swag || {};
-  for (const seat of view.seats as Array<{ id: string; isBot: boolean; swag?: string }>) {
+  for (const seat of view.seats as Array<{ id: string; isBot: boolean; swag?: string; look?: unknown }>) {
+    // WHY also on a seat a bot has taken over: the character at the table
+    // must not turn into someone else in the middle of a game.
+    const look = s.looks && s.looks[seat.id];
+    if (look) seat.look = look;
     // WHY not on a bot: a forfeited seat keeps its player's id while a bot
     // plays it, and the crown is the player's, not the bot's.
     if (seat.isBot) continue;

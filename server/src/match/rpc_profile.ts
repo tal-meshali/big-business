@@ -2,7 +2,7 @@
 import { availableCosmetics, dropUnavailable } from './cosmetics';
 import { requireUser } from './input';
 import { trackActive } from './metrics';
-import { loadProfile, readProgress, saveProfile } from './profile';
+import { loadCaller, readProgress, saveProfile } from './profile';
 import { claimDaily, utcDate } from './progression';
 import { readOwned } from './purchases';
 import { profileExtras } from './rpc_quests';
@@ -34,11 +34,11 @@ export const rpcGetProfile: nkruntime.RpcFunction = (ctx, logger, nk, payload) =
 /** RPC claim_daily: once per UTC day; streak grows on consecutive days. */
 export const rpcClaimDaily: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   void logger; void payload;
-  const userId = requireUser(ctx);
-  const row = loadProfile(nk, userId);
+  const row = loadCaller(ctx, nk);
+  const userId = row.userId;
   const result = claimDaily(row.progress, Date.now());
   if (result.claimed) saveProfile(nk, userId, result.progress, row.version);
-  return JSON.stringify({ claimed: result.claimed, xpAwarded: result.xpAwarded, progress: result.progress });
+  return JSON.stringify({ claimed: result.claimed, xpAwarded: result.xpAwarded, coinsAwarded: result.progress.coins - row.progress.coins, progress: result.progress });
 };
 
 /**

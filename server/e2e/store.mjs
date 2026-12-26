@@ -6,7 +6,8 @@
  *   2. a second stack of the same kind pays again
  *   3. coins buy a skin once; too few coins buy nothing
  *   4. Founder brings Designer and every skin
- *   5. a refund takes the coins back once, below zero if they were spent
+ *   5. a refund takes the coins back once, below zero if they were spent,
+ *      also when the list had no store id, and an undone refund returns them
  *   6. while RevenueCat is down nothing is lost, and the webhook asks to be
  *      sent again
  * Nakama needs REVENUECAT_API_KEY=sk_e2e and REVENUECAT_API_URL pointing at
@@ -37,7 +38,7 @@ async function post(path, body) {
   return (await fetch(STORE + path, { method: 'POST', body: JSON.stringify(body) })).json();
 }
 
-const buy = (p, product, sandbox = true) => post('/test/buy', { user: p.id, product, sandbox });
+const buy = (p, product, sandbox = true, noTx = false) => post('/test/buy', { user: p.id, product, sandbox, noTx });
 
 async function webhook(event) {
   const res = await fetch(`http://${HOST}:${PORT}/v2/rpc/revenuecat_webhook?http_key=${HTTP_KEY}&unwrap`, {
@@ -72,10 +73,10 @@ const answers = await Promise.all([
   webhook({ type: 'NON_RENEWING_PURCHASE', app_user_id: a.id, product_id: 'bb_coins_stack' }),
 ].map((x) => x.catch((e) => e)));
 same(answers.slice(3), [200, 200], 'webhooks');
-await a.call('sync_purchases');
-same(await coins(a), start + 600, 'one purchase, asked for six times');
+same(await coins(a), start + 600, 'one purchase, asked for five times');
 const paid = answers.slice(0, 3).flatMap((x) => x.credited || []);
-if (paid.length > 1) fail(`announced ${paid.length} times`);
+paid.push(...(await a.call('sync_purchases')).credited);
+same(paid.length, 1, 'times the player was told');
 log('a stack is paid once under parallel requests');
 
 // 2. The same stack again.
@@ -113,6 +114,16 @@ same(await coins(a), before - 600, 'a refund sent twice takes them once');
 if (before - 600 >= 0) fail('the test meant to go below zero');
 same((await a.call('sync_purchases')).credited, [], 'a refunded stack is not paid again');
 same((await a.call('store_catalog')).owned.length, 3, 'what the coins bought stays');
+const r = await player('Refund');
+const twins = [await buy(r, 'bb_coins_stack', true, true), await buy(r, 'bb_coins_stack', true, true)];
+await r.call('sync_purchases');
+for (const sale of [twins[0], twins[0], twins[1]]) same(await refund(r, 'bb_coins_stack', sale), 200, 'refund without a store id');
+same(await coins(r), start, 'two alike without store ids, both refunded, one told twice');
+const undo = { type: 'REFUND_REVERSED', app_user_id: r.id, product_id: 'bb_coins_stack', transaction_id: twins[0].storeTx, purchased_at_ms: twins[0].at };
+await webhook(undo);
+await webhook(undo);
+same(await coins(r), start + 600, 'a refund undone returns the coins once');
+same(await webhook({ type: 'NON_RENEWING_PURCHASE', app_user_id: '00000000-1111-4222-8333-444444444444' }), 200, 'webhook for an account that is gone');
 log('a refund takes the coins back once');
 
 // 6. RevenueCat down.

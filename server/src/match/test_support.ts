@@ -81,6 +81,7 @@ export function fakeNk(visionAnswer: unknown = null) {
       return h;
     },
     httpRequest: () => ({ code: 200, body: JSON.stringify(visionAnswer), headers: {} }),
+    usersGetId: (ids: string[]) => ids.map((userId) => ({ userId })),
     accountGetId: (userId: string) => ({ user: { userId, metadata: { ...(metadata.get(userId) || {}) } } }),
     accountUpdateId: (userId: string, _u: unknown, _d: unknown, _t: unknown, _l: unknown, _g: unknown, _a: unknown, meta: { [k: string]: unknown } | null) => {
       if (meta) metadata.set(userId, { ...meta });

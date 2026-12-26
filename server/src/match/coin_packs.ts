@@ -8,6 +8,8 @@
  * with its own id, and that id is what is credited once.
  */
 
+import { TEST_STORE } from './store';
+
 export interface CoinPack {
   /** App Store / Play product id (a consumable), the same in both stores. */
   productId: string;
@@ -57,8 +59,11 @@ function idText(v: unknown): string {
   return typeof v === 'string' && v.length <= ID_MAX ? v : '';
 }
 
-/** Every coin pack purchase in a `GET /v1/subscribers/{id}` body. Never throws. */
-export function coinPurchases(body: unknown): CoinPurchase[] {
+/**
+ * Every coin pack purchase in a `GET /v1/subscribers/{id}` body; those from
+ * RevenueCat's Test Store only with `testStore`. Never throws.
+ */
+export function coinPurchases(body: unknown, testStore = false): CoinPurchase[] {
   const list = record(record(record(body)['subscriber'])['non_subscriptions']);
   const out: CoinPurchase[] = [];
   for (const pack of COIN_PACKS) {
@@ -67,7 +72,7 @@ export function coinPurchases(body: unknown): CoinPurchase[] {
     for (const raw of bought) {
       const p = record(raw);
       const id = idText(p['id']);
-      if (!id) continue;
+      if (!id || (!testStore && p['store'] === TEST_STORE)) continue;
       const at = typeof p['purchase_date'] === 'string' ? Date.parse(p['purchase_date']) : NaN;
       out.push({
         id,
@@ -83,6 +88,8 @@ export function coinPurchases(body: unknown): CoinPurchase[] {
 
 /** What a refund webhook says about a coin pack. */
 export interface CoinRefund {
+  /** The store took the refund back (Apple does this after a dispute): the coins return. */
+  reversed: boolean;
   productId: string;
   storeTx: string;
   boughtAt: number;
@@ -90,13 +97,15 @@ export interface CoinRefund {
 
 /**
  * The refunded coin pack in a RevenueCat webhook body, or null for any other
- * event. A refund arrives as CANCELLATION with reason CUSTOMER_SUPPORT.
+ * event. A refund arrives as CANCELLATION with reason CUSTOMER_SUPPORT, and
+ * one that was undone as REFUND_REVERSED.
  */
 export function coinRefund(body: unknown): CoinRefund | null {
   const ev = record(record(body)['event']);
-  if (ev['type'] !== 'CANCELLATION' || ev['cancel_reason'] !== 'CUSTOMER_SUPPORT') return null;
+  const reversed = ev['type'] === 'REFUND_REVERSED';
+  if (!reversed && (ev['type'] !== 'CANCELLATION' || ev['cancel_reason'] !== 'CUSTOMER_SUPPORT')) return null;
   const productId = idText(ev['product_id']);
   if (!packByProduct(productId)) return null;
   const at = ev['purchased_at_ms'];
-  return { productId, storeTx: idText(ev['transaction_id']), boughtAt: typeof at === 'number' && isFinite(at) ? Math.floor(at / 1000) : 0 };
+  return { reversed, productId, storeTx: idText(ev['transaction_id']), boughtAt: typeof at === 'number' && isFinite(at) ? Math.floor(at / 1000) : 0 };
 }

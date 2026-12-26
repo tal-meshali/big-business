@@ -33,6 +33,8 @@ runtime:
   env:
     - "REVENUECAT_API_KEY="
     - "REVENUECAT_WEBHOOK_AUTH=local-webhook-secret"
+    # true lets purchases from RevenueCat's pretend Test Store count. Never on a server people play on.
+    - "REVENUECAT_ALLOW_TEST_STORE=true"
     - "FCM_PROJECT_ID="
     - "FCM_CLIENT_EMAIL="
     - "FCM_PRIVATE_KEY="

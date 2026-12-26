@@ -66,7 +66,7 @@ export const rpcSyncPurchases: nkruntime.RpcFunction = (ctx, logger, nk, payload
   checkRate(nk, userId, 'sync_purchases', Date.now());
   let result;
   try {
-    result = syncOwned(nk, logger, ctx.env, userId);
+    result = syncOwned(nk, logger, ctx.env, userId, true);
   } catch (e) {
     if (isClientError(e)) throw e;
     logger.warn('purchase sync failed for %s: %s', userId, String(e));
@@ -74,7 +74,7 @@ export const rpcSyncPurchases: nkruntime.RpcFunction = (ctx, logger, nk, payload
   }
   const equipped = unequipLost(nk, userId, result.owned);
   const p = loadProfile(nk, userId).progress;
-  return JSON.stringify({ configured: result.configured, owned: result.owned, credited: result.credited, coins: p.coins, equipped, unlocked: availableCosmetics(p.trackXp, result.owned) });
+  return JSON.stringify({ configured: result.configured, owned: result.owned, credited: result.credited, waiting: result.waiting, coins: p.coins, equipped, unlocked: availableCosmetics(p.trackXp, result.owned) });
 };
 
 function header(ctx: nkruntime.Context, name: string): string {
@@ -113,17 +113,22 @@ export const rpcRevenueCatWebhook: nkruntime.RpcFunction = (ctx, logger, nk, pay
   }
   const refund = coinRefund(body);
   // Synced first, so a refund of a purchase we never paid out finds its row.
-  const users = webhookUserIds(body, isUserId);
+  const named = webhookUserIds(body, isUserId);
+  // WHY: an account deleted here still lives in RevenueCat; failing on it
+  // would make RevenueCat send the event again for days.
+  const users = named.length > 0 ? (nk.usersGetId(named) || []).map((u) => u.userId) : [];
   let failed = 0;
   for (const userId of users) {
     try {
-      unequipLost(nk, userId, syncOwned(nk, logger, ctx.env, userId).owned);
+      const result = syncOwned(nk, logger, ctx.env, userId);
+      unequipLost(nk, userId, result.owned);
+      if (result.waiting > 0) failed++;
     } catch (e) {
       failed++;
       logger.warn('webhook sync failed for %s: %s', userId, String(e));
     }
   }
-  if (refund) refundCoinPurchase(nk, logger, refund, Date.now());
+  if (refund) refundCoinPurchase(nk, logger, refund, named, Date.now());
   // An error answer makes RevenueCat send the event again later.
   if (failed > 0) reject('try again');
   return JSON.stringify({ ok: true, synced: users.length });

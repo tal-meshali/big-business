@@ -108,6 +108,8 @@ export interface OwnedRow {
   owned: string[];
   /** Epoch ms of the last successful sync with RevenueCat; 0 when never. */
   syncedAt: number;
+  /** RevenueCat's own time of the answer `owned` came from, so an older answer that arrives late is dropped. */
+  asOf: number;
   /** Expiry (epoch ms) of owned ids that expire, such as Plus; lifetime ids are absent. */
   expires: { [id: string]: number };
   /**
@@ -122,18 +124,22 @@ export interface OwnedRow {
 
 /** Keeps only known skin and unlock ids, once each; anything else in a stored row is dropped. */
 export function normalizeOwned(raw: unknown): OwnedRow {
-  const obj = (typeof raw === 'object' && raw !== null ? raw : {}) as { owned?: unknown; syncedAt?: unknown; expires?: unknown; granted?: unknown; coinBought?: unknown };
+  const obj = (typeof raw === 'object' && raw !== null ? raw : {}) as { owned?: unknown; syncedAt?: unknown; asOf?: unknown; expires?: unknown; granted?: unknown; coinBought?: unknown };
   const owned = knownIds(obj.owned);
   const granted = knownIds(obj.granted);
   if (Array.isArray(obj.granted) && obj.granted.indexOf(ALL_UNLOCKS) >= 0) granted.push(ALL_UNLOCKS);
-  const syncedAt = typeof obj.syncedAt === 'number' && isFinite(obj.syncedAt) && obj.syncedAt > 0 ? obj.syncedAt : 0;
+  const syncedAt = epoch(obj.syncedAt);
   const expires: { [id: string]: number } = {};
   const rawExpires = (typeof obj.expires === 'object' && obj.expires !== null ? obj.expires : {}) as { [id: string]: unknown };
   for (const id of owned) {
     const t = rawExpires[id];
     if (typeof t === 'number' && isFinite(t)) expires[id] = t;
   }
-  return { owned, syncedAt, expires, granted, coinBought: knownIds(obj.coinBought).filter((id) => skinById(id) !== null) };
+  return { owned, syncedAt, asOf: epoch(obj.asOf), expires, granted, coinBought: knownIds(obj.coinBought).filter((id) => skinById(id) !== null) };
+}
+
+function epoch(v: unknown): number {
+  return typeof v === 'number' && isFinite(v) && v > 0 ? v : 0;
 }
 
 function knownIds(raw: unknown): string[] {
@@ -199,8 +205,29 @@ export function ownedFromSubscriber(body: unknown, nowMs: number): string[] {
   return entitlementsFromSubscriber(body, nowMs).owned;
 }
 
-/** Like ownedFromSubscriber, with the expiry of every owned id that has one. */
-export function entitlementsFromSubscriber(body: unknown, nowMs: number): { owned: string[]; expires: { [id: string]: number } } {
+/** RevenueCat's store name for its pretend shop, whose key ships in debug builds. */
+export const TEST_STORE = 'test_store';
+
+/**
+ * True when `productId` was only ever bought in RevenueCat's Test Store.
+ * WHY it matters: anyone who reads that key out of a debug build could "buy"
+ * for free, unlike Apple's and Google's test modes, which only testers reach.
+ */
+function onlyTestStore(sub: { [k: string]: unknown }, productId: unknown): boolean {
+  if (typeof productId !== 'string') return false;
+  const bought: unknown[] = [];
+  const once = ((sub['non_subscriptions'] || {}) as { [id: string]: unknown })[productId];
+  if (Array.isArray(once)) for (const p of once) bought.push(p);
+  const plan = ((sub['subscriptions'] || {}) as { [id: string]: unknown })[productId];
+  if (plan) bought.push(plan);
+  return bought.length > 0 && bought.every((p) => typeof p === 'object' && p !== null && (p as { store?: unknown }).store === TEST_STORE);
+}
+
+/**
+ * Like ownedFromSubscriber, with the expiry of every owned id that has one.
+ * Test Store purchases count only with `testStore`.
+ */
+export function entitlementsFromSubscriber(body: unknown, nowMs: number, testStore = false): { owned: string[]; expires: { [id: string]: number } } {
   const root = (typeof body === 'object' && body !== null ? body : {}) as { subscriber?: unknown };
   const sub = (typeof root.subscriber === 'object' && root.subscriber !== null ? root.subscriber : {}) as { entitlements?: unknown };
   const ents = (typeof sub.entitlements === 'object' && sub.entitlements !== null ? sub.entitlements : {}) as { [id: string]: unknown };
@@ -209,6 +236,7 @@ export function entitlementsFromSubscriber(body: unknown, nowMs: number): { owne
   for (const product of PRODUCTS) {
     const e = ents[product.entitlement];
     if (typeof e !== 'object' || e === null) continue;
+    if (!testStore && onlyTestStore(sub as { [k: string]: unknown }, (e as { product_identifier?: unknown }).product_identifier)) continue;
     const expires = (e as { expires_date?: unknown }).expires_date;
     if (expires === null || expires === undefined) {
       owned.push(product.id);

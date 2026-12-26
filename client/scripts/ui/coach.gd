@@ -30,7 +30,7 @@ const STEPS := [
 		"id": "first_play",
 		"spot": "hand",
 		"title": "Now play a share",
-		"body": "Tap a card in your hand. You can keep it in your portfolio (face up, it counts toward majorities) or sell it to the Market (anyone can take it later).",
+		"body": "Drag a share from your hand to where you want it, or tap it. You can keep it in your portfolio (face up, it counts toward majorities) or sell it to the Market (anyone can take it later).",
 	},
 	{
 		"id": "first_sell",
@@ -303,9 +303,9 @@ func restriction(view: Dictionary) -> Dictionary:
 			return {"take": "supply", "hint": "Tutorial: draw from the supply."}
 		return {}
 	if index == 1:
-		return {"play": "portfolio", "hint": "Tutorial: keep a share this time. Tap a card, then Keep."}
+		return {"play": "portfolio", "hint": "Tutorial: keep a share this time. Drag it to your Portfolio, or tap it."}
 	if _has_legal(legal, "play_market", -1):
-		return {"play": "market", "hint": "Tutorial: sell a share to the Market this time."}
+		return {"play": "market", "hint": "Tutorial: sell a share to the Market this time. Drag it there, or tap it."}
 	return {}
 
 

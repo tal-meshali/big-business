@@ -23,12 +23,11 @@ signal finished
 ## longer, so the idea lands once.
 const HIT_FIRST := 1.6
 const HIT_NEXT := 1.1
-## Seconds a paid dividend runs on after the bang.
-const AFTER_PASSED := 1.6
-const AFTER_PASSED_AGAIN := 1.4
-const AFTER_NOTHING := 1.35
-## After the first of a kind the joke is known: it runs on for less.
-const AFTER_AGAIN := 0.95
+## Seconds a paid dividend stays after its last coin has landed.
+const AFTER_COINS := 0.85
+## Seconds the others run on after the bang, and once their word is known.
+const AFTER_NOTHING := 1.7
+const AFTER_AGAIN := 1.35
 const INTRO_SECONDS := 1.2
 const FINALE_SECONDS := 2.8
 ## The hands go up one after another from here.
@@ -42,6 +41,8 @@ const SHUT_SECONDS := 0.2
 const OPEN_SECONDS := 0.24
 ## How long of SHUT_SECONDS they stay closed.
 const HOLD_SECONDS := 0.04
+## The bang and its word come first, then the coins.
+const COIN_WAIT := 0.22
 const COIN_FLIGHT := 0.55
 ## A tap this soon after a shot began is the tail of the last one.
 const TAP_GUARD := 0.2
@@ -78,6 +79,8 @@ var _shot := -1
 var _t := 0.0
 var _over := false
 var _room: Control
+## The company's screen, cut off at the agenda it comes down from.
+var _wall: Control
 var _stage: Control
 var _word: Control
 var _doors: Control
@@ -167,15 +170,18 @@ func _plan(result: Dictionary) -> Array[Dictionary]:
 				shot["kind"] = "passed"
 			else:
 				shot["kind"] = "alone" if shot["side"].is_empty() else "broke"
-		var most := _shares(shot["winner"], company)
+		shot["votes"] = _shares(shot["winner"], company)
+		var most: int = shot["votes"]
 		for p in shot["side"]:
 			most = maxi(most, p["votes"])
 		shot["most"] = most
-		var kind: String = shot["kind"]
-		shot["seconds"] = hit + (
-			(AFTER_PASSED_AGAIN if told.has(kind) else AFTER_PASSED) if kind == "passed"
-			else (AFTER_AGAIN if told.has(kind) else AFTER_NOTHING))
-		told[kind] = true
+		if shot["total"] > 0:
+			shot["coins"] = _coin_order(shot["side"])
+			shot["seconds"] = hit + _landing(shot["total"] - 1, shot["total"]) + AFTER_COINS
+		else:
+			var word: String = _word_lines(shot)[0]
+			shot["seconds"] = hit + (AFTER_AGAIN if told.has(word) else AFTER_NOTHING)
+			told[word] = true
 		out.append(shot)
 		hit = HIT_NEXT
 	if not out.is_empty():
@@ -205,15 +211,18 @@ func _ready() -> void:
 	clip_contents = true
 	# WHY its own node: the room does not change, so it is drawn once.
 	_room = Control.new()
+	_wall = Control.new()
+	_wall.clip_contents = true
 	_stage = Control.new()
 	_doors = Control.new()
 	_card = Control.new()
 	# In this order: the doors close over the word, never the agenda.
-	for layer in [_room, _stage, _doors, _card]:
+	for layer in [_room, _wall, _stage, _doors, _card]:
 		layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(layer)
 	_room.draw.connect(_draw_room)
+	_wall.draw.connect(_draw_screen)
 	_stage.draw.connect(_draw_stage)
 	_doors.draw.connect(_draw_doors)
 	_card.draw.connect(_draw_agenda)
@@ -227,6 +236,8 @@ func _ready() -> void:
 
 
 func _place_skip() -> void:
+	_wall.offset_top = _card_bottom()
+	_drawn = Vector2.ZERO
 	_skip.size = _skip.custom_minimum_size
 	_skip.position = Vector2(size.x - _skip.size.x - _px(12), _top())
 
@@ -262,7 +273,17 @@ func end() -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _t > TAP_GUARD:
+		_hurry()
+
+
+## A tap closes the doors on this shot at once; one more does not wait for them.
+func _hurry() -> void:
+	var close := float(_shots[_shot]["seconds"]) - SHUT_SECONDS
+	if still or _t >= close or _shot == _shots.size() - 1:
 		next_shot()
+	else:
+		_t = close
+		_pose()
 
 
 func _start_shot(i: int) -> void:
@@ -288,9 +309,19 @@ func _process(delta: float) -> void:
 	_pose()
 
 
+## Shot and moment last drawn, so that a still picture is drawn only once.
+var _drawn := Vector2.ZERO
+
+
 ## Redraws the shot as it is at `_t`.
 func _pose() -> void:
 	_pose_word()
+	var now := Vector2(_shot, _pose_time())
+	if still and now == _drawn:
+		return
+	_drawn = now
+	_shake()
+	_wall.queue_redraw()
 	_stage.queue_redraw()
 	_doors.queue_redraw()
 	var state := Vector2i(_shot, 1 if _paid_out(_shot) else 0)
@@ -306,7 +337,7 @@ func _cues(shot: Dictionary) -> Array:
 		"intro":
 			return [[0.1, "turn", 0.0]]
 		"passed":
-			return [[VOTE_AT, "deal", 0.0], [hit, "gavel", 0.0], [hit + 0.45, "gold", 0.0]]
+			return [[VOTE_AT, "deal", 0.0], [hit, "gavel", 0.0], [hit + _landing(0, shot["total"]), "gold", 0.0]]
 		"alone", "broke":
 			return [[VOTE_AT, "deal", 0.0], [hit, "gavel", 0.0]]
 		"tied":
@@ -371,13 +402,16 @@ func _set_word() -> void:
 	var wide := 0.0
 	for line in logo.lines:
 		wide = maxf(wide, UiTheme.display_font().get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 100).x / 100.0)
-	logo.px = minf(_px(58), size.x * 0.88 / maxf(wide + 0.4, 1.0))
+	logo.px = minf(_px(58), size.x * 0.8 / maxf(wide + 0.4, 1.0))
 	if _shots[_shot]["kind"] == "intro":
 		# Two lines between the agenda and the empty chair.
 		logo.px = minf(logo.px, _screen_box().size.y / 2.5)
 	elif _shots[_shot]["kind"] != "finale":
 		logo.px = minf(logo.px, _screen_box().size.y * 0.36)
 	_word.add_child(logo)
+	if still:
+		# No glint.
+		logo.set_process.call_deferred(false)
 	add_child(_word)
 	move_child(_word, _doors.get_index())
 	logo.size = logo.get_combined_minimum_size()
@@ -419,7 +453,7 @@ func _pose_time() -> float:
 	var hit: float = _shots[_shot]["hit"]
 	if hit <= 0.0:
 		return 0.9
-	return hit - SWING_SECONDS - 0.02 if _t < hit else hit + 1.2
+	return hit - SWING_SECONDS - 0.02 if _t < hit else hit + 1.4
 
 
 ## The far edge of the table, where the majority sits.
@@ -483,12 +517,7 @@ func _draw_stage() -> void:
 		return
 	var shot := _shots[_shot]
 	var t := _pose_time()
-	var since := t - float(shot["hit"])
-	if _bangs(shot) and since > 0.0 and not still:
-		var fade := maxf(0.0, 1.0 - since / 0.3)
-		_shake(Vector2(sin(since * 95.0) * 0.4, cos(since * 78.0)) * 7.0 * s * fade * fade)
-	else:
-		_shake(Vector2.ZERO)
+	_stage.draw_set_transform_matrix(_base)
 	match String(shot["kind"]):
 		"intro":
 			_draw_intro(t)
@@ -503,10 +532,16 @@ func _bangs(shot: Dictionary) -> bool:
 	return int(shot.get("winner", -1)) >= 0
 
 
-func _shake(by: Vector2) -> void:
+## The bang shakes the room for a moment.
+func _shake() -> void:
+	var shot := _shots[_shot]
+	var since := _pose_time() - float(shot["hit"])
+	var by := Vector2.ZERO
+	if _bangs(shot) and since > 0.0 and not still:
+		var fade := maxf(0.0, 1.0 - since / 0.3)
+		by = Vector2(sin(since * 95.0) * 0.4, cos(since * 78.0)) * 7.0 * s * fade * fade
 	_room.position = by
 	_base = Transform2D(0.0, by)
-	_stage.draw_set_transform_matrix(_base)
 
 
 ## What everything on the stage is drawn relative to (the shake).
@@ -524,6 +559,7 @@ func _draw_intro(t: float) -> void:
 		var hop := absf(sin(t * 7.0 + i * 0.9)) * 6.0 * s
 		_draw_papers(i, spot, _side_h(n), 0.0)
 		_person(spot + Vector2(0, rise - hop), _side_h(n), i, Mood.HAPPY, t + i)
+	_draw_plate("Tap to go faster", clampf((t - 0.2) / 0.2, 0.0, 1.0))
 	# On top of the next row's heads.
 	for i in n:
 		_name_tag(i, _side_spot(i, n), size.x * 0.26)
@@ -538,7 +574,6 @@ func _draw_item(shot: Dictionary, t: float) -> void:
 	var n := side.size()
 	var who: int = shot["winner"]
 	var most: int = shot["most"]
-	_draw_screen(shot["company"], t)
 	if since >= 0.0 and who >= 0 and not still:
 		_draw_burst(since)
 	var foot := _head_foot()
@@ -548,14 +583,17 @@ func _draw_item(shot: Dictionary, t: float) -> void:
 		if since >= 0.0:
 			mood = Mood.HAPPY if kind == "passed" else Mood.SHRUG
 		var bob := absf(sin(since * 8.0)) * 4.0 * s if kind == "passed" and since > 0.3 and not still else 0.0
-		_person(foot - Vector2(0, bob), head_h, who, mood, t, {"votes": _shares(who, shot["company"]), "up": _vote_up(t, n), "lit": since >= 0.0,
+		_person(foot - Vector2(0, bob), head_h, who, mood, t, {"votes": shot["votes"], "company": shot["company"], "up": _vote_up(t, n), "lit": since >= 0.0,
 			"side": -1.0, "grip": (_grip() - foot + Vector2(0, bob)) / head_h, "tall": true})
 	else:
 		_draw_chair(foot, head_h, true)
 	_draw_table()
 	if who >= 0:
-		_draw_pile(shot, since)
-		_name_tag(who, foot + Vector2(0, size.y * 0.062), _half(foot.y) * 1.9)
+		# Their coins take the name's place, and the line below names them.
+		if kind == "passed" and since >= 0.0:
+			_draw_pile(shot, since)
+		else:
+			_name_tag(who, Vector2(foot.x, _block_foot() + 9.0 * s), _half(foot.y) * 1.9)
 		_draw_gavel(t, hit)
 	for i in n:
 		var p: Dictionary = side[i]
@@ -570,19 +608,25 @@ func _draw_item(shot: Dictionary, t: float) -> void:
 		if who >= 0 and since > 0.0 and since < 0.26 and not still:
 			jump = sin(since / 0.26 * PI) * 15.0 * s
 		_draw_papers(i, spot, _side_h(n), jump)
-		_person(spot - Vector2(0, jump), _side_h(n), p["seat"], mood, t + i, {"votes": p["votes"], "up": _vote_up(t, i),
-			"lit": since >= 0.0 and p["votes"] == most, "side": _inward(i)})
+		_person(spot - Vector2(0, jump), _side_h(n), p["seat"], mood, t + i, {"votes": p["votes"], "company": shot["company"], "up": _vote_up(t, i),
+			"side": _inward(i)})
 	# On top of the next row's heads.
 	for i in n:
 		_name_tag(side[i]["seat"], _side_spot(i, n), size.x * 0.26)
+	var show := clampf((t - VOTE_AT) / 0.2, 0.0, 1.0)
 	if since < 0.0:
+		_draw_plate("Who holds the most shares?", show)
 		return
-	var show := clampf(since / 0.2, 0.0, 1.0)
 	match kind:
 		"passed":
 			_draw_coins(shot, since)
 		"tied":
-			_draw_plate("No majority, no dividend" if n > 0 else "Nobody holds it, no dividend", show)
+			if n == 0:
+				_draw_plate("Nobody holds it, no dividend", show)
+			elif most > 0:
+				_draw_plate("Tied at %d share%s, no dividend" % [most, "" if most == 1 else "s"], show)
+			else:
+				_draw_plate("No majority, no dividend", show)
 		"broke":
 			_draw_plate("They have no capital left to pay", show)
 		"alone":
@@ -613,34 +657,42 @@ func _draw_papers(i: int, spot: Vector2, h: float, jump: float) -> void:
 
 ## How far player `i` has raised their vote, 0 to 1 and a little past.
 func _vote_up(t: float, i: int) -> float:
+	if t < VOTE_AT + i * VOTE_STEP:
+		return 0.0
 	return _back_out(clampf((t - VOTE_AT - i * VOTE_STEP) / 0.24, 0.0, 1.0))
 
 
 ## The company on the screen that comes down for its item.
-func _draw_screen(company: int, t: float) -> void:
+func _draw_screen() -> void:
+	if _shot < 0 or not _shots[_shot].has("company"):
+		return
+	var company: int = _shots[_shot]["company"]
+	var t := _pose_time()
 	var box := _screen_box()
-	var drop := _back_out(clampf((t - 0.05) / 0.28, 0.0, 1.0))
-	# Out from behind the agenda, never above it.
-	box.position.y = lerpf(_card_bottom() - box.size.y, box.position.y, drop)
+	var up := pow(1.0 - clampf((t - 0.05) / 0.28, 0.0, 1.0), 3.0)
+	box.position.y = lerpf(box.position.y - _card_bottom(), -box.size.y - 6.0 * s, up)
+	# Moved by the shake like everything else.
+	_wall.draw_set_transform(_base.origin)
 	for x in [box.position.x + 40.0 * s, box.end.x - 40.0 * s]:
-		_stage.draw_line(Vector2(x, _card_bottom() - 10.0 * s), Vector2(x, box.position.y + 4.0 * s), UiTheme.OUTLINE, 3.0 * s)
-	_stage.draw_style_box(_box(SCREEN, 12.0, 3.0, 3.0), box)
+		_wall.draw_line(Vector2(x, -10.0 * s), Vector2(x, box.position.y + 4.0 * s), UiTheme.OUTLINE, 3.0 * s)
+	_wall.draw_style_box(_box(SCREEN, 12.0, 3.0, 3.0), box)
 	var band := Rect2(box.position + Vector2(3.0, 3.0) * s, Vector2(box.size.x - 6.0 * s, box.size.y * 0.42))
-	_stage.draw_style_box(_box(Companies.color_of(company), 9.0, 0.0), band)
-	# A chart of the year behind the stamp.
+	_wall.draw_style_box(_box(Companies.color_of(company), 9.0, 0.0), band)
+	# A chart of the year, quieter once the word is stamped on it.
+	var ink := 0.55 if t < float(_shots[_shot]["hit"]) else 0.15
 	var chart := PackedVector2Array()
 	for i in 7:
 		chart.append(Vector2(lerpf(box.position.x + 18.0 * s, box.end.x - 18.0 * s, i / 6.0), lerpf(box.end.y - 14.0 * s, band.end.y + 12.0 * s, [0.05, 0.3, 0.2, 0.55, 0.4, 0.75, 1.0][i])))
-	_stage.draw_polyline(chart, Color(Companies.color_of(company).lightened(0.25), 0.55), 4.0 * s, true)
+	_wall.draw_polyline(chart, Color(Companies.color_of(company).lightened(0.25), ink), 4.0 * s, true)
 	var font := UiTheme.display_font()
 	var logo := minf(40.0 * s, band.size.y * 0.8)
 	var fit := _fit_text(font, Companies.name_of(company), _px(24), band.size.x - logo - 40.0 * s)
 	var px: int = fit[1]
 	var left := band.get_center().x - (logo + 10.0 * s + float(fit[2])) / 2.0
 	var mid := band.get_center().y
-	_stage.draw_circle(Vector2(left + logo / 2.0, mid), logo * 0.54, Companies.CARD_FACE, true, -1.0, true)
-	_logo(_stage, company, Vector2(left + logo / 2.0, mid), logo * 0.78)
-	_stage.draw_string(font, Vector2(left + logo + 10.0 * s, mid + px * 0.36), fit[0], HORIZONTAL_ALIGNMENT_LEFT, -1, px, Companies.band_text_color(company))
+	_wall.draw_circle(Vector2(left + logo / 2.0, mid), logo * 0.54, Companies.CARD_FACE, true, -1.0, true)
+	_logo(_wall, company, Vector2(left + logo / 2.0, mid), logo * 0.78)
+	_wall.draw_string(font, Vector2(left + logo + 10.0 * s, mid + px * 0.36), fit[0], HORIZONTAL_ALIGNMENT_LEFT, -1, px, Companies.band_text_color(company))
 
 
 func _logo(on: CanvasItem, company: int, at: Vector2, box: float) -> void:
@@ -676,7 +728,8 @@ func _inward(i: int) -> float:
 
 func _side_h(n: int) -> float:
 	var rows := (n + 1) / 2
-	return size.y * [0.185, 0.185, 0.15, 0.106, 0.076][mini(rows, 4)]
+	# Never so wide that a hand leaves the screen.
+	return minf(size.x * 0.33, size.y * [0.185, 0.185, 0.15, 0.106, 0.076][mini(rows, 4)])
 
 
 func _name_tag(seat: int, spot: Vector2, room: float) -> void:
@@ -731,6 +784,11 @@ func _reach() -> float:
 ## Where the gavel lands.
 func _block() -> Vector2:
 	return _grip() + Vector2.from_angle(deg_to_rad(REST_DEG)) * _reach()
+
+
+## The front of the block on the table.
+func _block_foot() -> float:
+	return _block().y + _reach() * 0.45 + 9.0 * s
 
 
 const REST_DEG := 168.0
@@ -795,8 +853,7 @@ const STACK := 5
 
 ## The payer of every coin (its place in `side`), in the order they leave:
 ## one each, round and round.
-func _coin_order(shot: Dictionary) -> Array[int]:
-	var side: Array = shot["side"]
+static func _coin_order(side: Array) -> Array[int]:
 	var from: Array[int] = []
 	var most := 0
 	for p in side:
@@ -808,22 +865,27 @@ func _coin_order(shot: Dictionary) -> Array[int]:
 	return from
 
 
-## When coin `k` of `total` leaves: all are under way within half a second.
-func _coin_start(k: int, total: int) -> float:
-	return 0.03 + 0.5 * k / maxf(total, 6.0)
+## Seconds after the bang that coin `k` of `total` leaves: all are under way
+## within half a second.
+static func _leaving(k: int, total: int) -> float:
+	return COIN_WAIT + 0.5 * k / maxf(total, 6.0)
+
+
+static func _landing(k: int, total: int) -> float:
+	return _leaving(k, total) + COIN_FLIGHT
 
 
 func _stack_spot(k: int, total: int) -> Vector2:
 	var stacks := (total + STACK - 1) / STACK
-	var gap := minf(24.0 * s, _half(_far()) * 1.7 / maxi(stacks, 1))
-	return Vector2(size.x / 2.0 + (k / STACK - (stacks - 1) / 2.0) * gap, _far() + size.y * 0.15 - (k % STACK) * 5.0 * s)
+	var gap := minf(27.0 * s, _half(_far()) * 1.7 / maxi(stacks, 1))
+	return Vector2(size.x / 2.0 + (k / STACK - (stacks - 1) / 2.0) * gap, _block_foot() + (18.0 + STACK * 5.0) * s - (k % STACK) * 5.0 * s)
 
 
 func _draw_pile(shot: Dictionary, since: float) -> void:
 	var total: int = shot["total"]
 	for k in total:
-		if since >= _coin_start(k, total) + COIN_FLIGHT:
-			_flat_coin(_stack_spot(k, total), 11.0 * s, true)
+		if since >= _landing(k, total):
+			_flat_coin(_stack_spot(k, total), 13.0 * s, true)
 
 
 ## A coin lying on the table.
@@ -836,16 +898,16 @@ func _flat_coin(at: Vector2, r: float, gold: bool) -> void:
 
 
 ## Every coin slides from its payer to the middle of the table and up it,
-## turning gold on the way; the plate counts them as they arrive.
+## turning gold on the way; the plate says why, then counts them as they arrive.
 func _draw_coins(shot: Dictionary, since: float) -> void:
 	var who: int = shot["winner"]
 	var total: int = shot["total"]
 	var n: int = shot["side"].size()
-	var from := _coin_order(shot)
+	var from: Array[int] = shot["coins"]
 	var landed := 0
 	var last_land := 0.0
 	for k in from.size():
-		var begin := _coin_start(k, total)
+		var begin := _leaving(k, total)
 		var f := (since - begin) / COIN_FLIGHT
 		if f >= 1.0:
 			landed += 1
@@ -858,9 +920,13 @@ func _draw_coins(shot: Dictionary, since: float) -> void:
 			# Pushed off, then gliding to a stop.
 			var g := 1.0 - (1.0 - f) * (1.0 - f)
 			var u := 1.0 - g
-			_flat_coin(a * u * u + mid * 2.0 * u * g + b * g * g, 11.0 * s, f > 0.4)
+			_flat_coin(a * u * u + mid * 2.0 * u * g + b * g * g, 13.0 * s, f > 0.4)
 	var pop := clampf(1.0 - (since - last_land) / 0.15, 0.0, 1.0) if landed > 0 and not still else 0.0
-	_draw_plate("You collect" if who == _my_seat else "%s collects" % _name(who, 12), clampf((since - 0.08) / 0.2, 0.0, 1.0), landed, pop)
+	# First why, then how much.
+	if landed == 0:
+		_draw_plate("You have the majority" if who == _my_seat else "%s has the majority" % _name(who, 12), 1.0)
+	else:
+		_draw_plate("You collect" if who == _my_seat else "%s collects" % _name(who, 12), 1.0, landed, pop)
 
 
 func _plate_top() -> float:
@@ -904,17 +970,19 @@ func _draw_finale(shot: Dictionary, t: float) -> void:
 	var n := winners.size()
 	_stage.draw_rect(Rect2(Vector2.ZERO, size).grow(20), Color(UiTheme.NIGHT, 0.55 * clampf(t / 0.2, 0.0, 1.0)))
 	LobbyBackdrop.draw_rays(_stage, Vector2(size.x / 2.0, size.y * 0.6), size.length() * 0.7, 0.0 if still else t * 0.35, 14, 0.5)
-	# The others clap from the sides.
+	# The others cheer from the sides, above the desk.
 	var rest: Array[int] = []
 	for i in _seats.size():
 		if not winners.has(i):
 			rest.append(i)
-	var small := size.y * 0.105
+	var desk_y := _plate_top() - 92.0 * s
+	var small := minf(size.x * 0.2, size.y * 0.105)
+	var rows := (rest.size() + 1) / 2
 	for i in rest.size():
 		var side := -1.0 if i % 2 == 0 else 1.0
-		var p := Vector2(size.x * (0.5 + side * 0.4), size.y * (0.53 + 0.115 * (i / 2)))
+		var p := Vector2(size.x * (0.5 + side * 0.4), lerpf(size.y * 0.5, desk_y - 42.0 * s, float(i / 2) / maxi(rows - 1, 1)))
 		p.y -= absf(sin(t * 6.0 + i)) * 8.0 * s
-		_person(p, small, rest[i], Mood.HAPPY, t + i * 0.7)
+		_person(p, small, rest[i], Mood.HAPPY, t + i * 0.7, {"seated": false})
 	# Ticker tape falls behind the winner, so none crosses the face.
 	if not still:
 		for i in 34:
@@ -926,8 +994,7 @@ func _draw_finale(shot: Dictionary, t: float) -> void:
 			_stage.draw_set_transform_matrix(_base * Transform2D(t * 2.0 + i, Vector2(1.0, maxf(0.2, absf(cos(t * 6.0 + i)))), 0.0, p))
 			_stage.draw_rect(Rect2(-7.0 * s, -3.0 * s, 14.0 * s, 6.0 * s), col)
 		_stage.draw_set_transform_matrix(_base)
-	var rise := _back_out(clampf(t / 0.35, 0.0, 1.0))
-	var desk := _plate_top() - 92.0 * s + (1.0 - rise) * size.y * 0.4
+	var desk := desk_y + pow(1.0 - clampf(t / 0.35, 0.0, 1.0), 3.0) * size.y * 0.4
 	var big := size.y * (0.31 if n == 1 else (0.22 if n == 2 else 0.16))
 	for i in n:
 		var x := (i - (n - 1) / 2.0) * minf(big * 0.75, size.x * 0.84 / n)
@@ -937,16 +1004,23 @@ func _draw_finale(shot: Dictionary, t: float) -> void:
 		_person(foot - Vector2(0, hop), big, winners[i], Mood.HAPPY, t * 1.6 + i, {"seated": false})
 		var land := clampf((t - 0.45) / 0.25, 0.0, 1.0)
 		if land > 0.0:
-			_crown(foot - Vector2(0, hop + big * 0.9 + (1.0 - land * land) * size.y * 0.07), big * 0.27)
+			# It lands with a small dip.
+			var dip := sin(clampf((t - 0.7) / 0.16, 0.0, 1.0) * PI) * big * 0.035
+			_crown(foot - Vector2(0, hop - dip + big * 0.9 + (1.0 - land * land) * size.y * 0.07), big * 0.27)
 	# The desk, with what they made stacked on both ends.
 	var top := Rect2(size.x * 0.05, desk, size.x * 0.9, 26.0 * s)
-	_stage.draw_style_box(_box(WOOD_DARK, 4.0, 2.5), Rect2(size.x * 0.09, desk + 10.0 * s, size.x * 0.82, 84.0 * s))
+	_stage.draw_style_box(_box(WOOD_DARK, 4.0, 2.5), Rect2(size.x * 0.09, desk + 10.0 * s, size.x * 0.82, size.y))
 	_stage.draw_style_box(_box(WOOD_LIGHT, 8.0, 2.5, 3.0), top)
 	for side in [-1.0, 1.0]:
-		for i in 3:
+		var stacks: Array = [7, 5, 3] if n < 3 else [3]
+		for i in stacks.size():
 			var x: float = size.x * 0.5 + side * (size.x * 0.4 - i * 25.0 * s)
-			for k in [7, 5, 3][i]:
+			for k in stacks[i]:
 				_flat_coin(Vector2(x, desk + 9.0 * s - k * 5.0 * s), 12.0 * s, true)
+	if n > 1:
+		for i in n:
+			var apart := minf(big * 0.75, size.x * 0.84 / n)
+			_name_tag(winners[i], Vector2(size.x / 2.0 + (i - (n - 1) / 2.0) * apart, desk + 2.0 * s), apart)
 	var font := UiTheme.display_font()
 	var fit := _fit_text(font, "CHAIR OF THE BOARD" if n == 1 else "CHAIRS OF THE BOARD", _px(17), size.x * 0.66)
 	var w := float(fit[2]) + 28.0 * s
@@ -1013,8 +1087,8 @@ func _draw_chair(foot: Vector2, h: float, tall := false) -> void:
 
 
 ## A player in a suit of their colour from the table, with their initial on
-## it: base at `foot`, `h` px high. `opts`: "votes" to hold up, how far "up",
-## "lit" for the most votes, on which "side"; "grip" is a hand held somewhere
+## it: base at `foot`, `h` px high. `opts`: "votes" is how many shares of
+## "company" to hold up, how far "up", "lit" for the most, on which "side"; "grip" is a hand held somewhere
 ## (in parts of `h`); "tall" for the head's chair, "seated" false for none.
 func _person(foot: Vector2, h: float, seat: int, mood: Mood, t: float, opts := {}) -> void:
 	if opts.get("seated", true):
@@ -1028,17 +1102,18 @@ func _person(foot: Vector2, h: float, seat: int, mood: Mood, t: float, opts := {
 	var shape := _shape()
 	_stage.draw_mesh(_suit_body, null, Transform2D(0.0, Vector2(h, h), 0.0, Vector2.ZERO), tint)
 	# Shirt, lapels and tie.
-	_fill(PackedVector2Array([Vector2(-0.105, -0.51), Vector2(0.105, -0.51), Vector2(0, -0.29)]), Color.WHITE)
-	_fill(PackedVector2Array([Vector2(-0.03, -0.5), Vector2(0.03, -0.5), Vector2(0.036, -0.38), Vector2(0, -0.31), Vector2(-0.036, -0.38)]), UiTheme.BADGE)
+	_part("shirt", [Vector2(-0.105, -0.51), Vector2(0.105, -0.51), Vector2(0, -0.29)], Color.WHITE)
+	_part("tie", [Vector2(-0.03, -0.5), Vector2(0.03, -0.5), Vector2(0.036, -0.38), Vector2(0, -0.31), Vector2(-0.036, -0.38)], UiTheme.BADGE)
 	for x in [-1.0, 1.0]:
 		_seg(Vector2(x * 0.115, -0.5), Vector2(0, -0.28), ink, line)
 	_line(shape, ink, line)
 	# The gavel is in front of the head's; the plate on the table names them.
 	if not opts.has("grip"):
 		var badge := Vector2(0, -0.155)
-		_dot(badge, 0.12, ink)
-		_dot(badge, 0.1, UiTheme.GOLD if seat == _my_seat else Companies.CARD_FACE)
-		var bpx := maxi(8, int(h * 0.13))
+		var bpx := maxi(_px(UiTheme.TYPE_CAPTION), int(h * 0.13))
+		var round_r := maxf(0.12, bpx * 0.8 / h)
+		_dot(badge, round_r, ink)
+		_dot(badge, round_r - 0.02, UiTheme.GOLD if seat == _my_seat else Companies.CARD_FACE)
 		var initial := _name(seat).substr(0, 1).to_upper()
 		_stage.draw_string(font, badge * h + Vector2(-_text_w(font, initial, bpx) / 2.0, bpx * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, bpx, ink)
 	_draw_arms(mood, t, line, tint, opts)
@@ -1049,14 +1124,18 @@ func _person(foot: Vector2, h: float, seat: int, mood: Mood, t: float, opts := {
 	var votes: int = opts.get("votes", 0)
 	var up: float = opts.get("up", 0.0)
 	if votes > 0 and up > 0.0:
+		# Their shares: a share card with the count under the company's colour.
 		var hand := _vote_hand(opts)
-		var at := hand + Vector2(0, -0.2)
-		_seg(hand + Vector2(0, 0.03), at, ink, 0.05)
-		_dot(at, 0.165, ink)
-		_dot(at, 0.165 - line, UiTheme.GOLD if opts.get("lit", false) else Color.WHITE)
-		var vpx := maxi(_px(UiTheme.TYPE_CAPTION), int(h * 0.21))
+		var at := (hand + Vector2(0, -0.22)) * h
+		var card := Rect2(at - Vector2(0.14, 0.2) * h, Vector2(0.28, 0.4) * h)
+		_stage.draw_style_box(_box(UiTheme.GOLD if opts.get("lit", false) else Companies.CARD_FACE, 0.045 * h / s, 1.8), card)
+		var edge := maxf(2.0, 1.8 * s)
+		_stage.draw_rect(Rect2(card.position + Vector2(edge, edge + 0.02 * h), Vector2(card.size.x - edge * 2.0, 0.07 * h)), Companies.color_of(opts["company"]))
+		var vpx := maxi(_px(UiTheme.TYPE_CAPTION), int(h * 0.2))
 		var text := str(votes)
-		_stage.draw_string(font, at * h + Vector2(-_text_w(font, text, vpx) / 2.0, vpx * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, vpx, ink)
+		_stage.draw_string(font, Vector2(at.x - _text_w(font, text, vpx) / 2.0, at.y + 0.025 * h + vpx * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, vpx, ink)
+		_dot(hand, 0.058 + line * 0.7, ink)
+		_dot(hand, 0.058, Color.WHITE)
 	_stage.draw_set_transform_matrix(_base)
 
 
@@ -1071,7 +1150,7 @@ func _draw_arms(mood: Mood, t: float, line: float, tint: Color, opts: Dictionary
 		var shoulder := Vector2(x * 0.19, -0.4)
 		var elbow: Vector2
 		var hand: Vector2
-		if opts.get("votes", 0) > 0 and x == opts.get("side", 1.0):
+		if opts.get("votes", 0) > 0 and float(opts.get("up", 0.0)) > 0.0 and x == opts.get("side", 1.0):
 			hand = _vote_hand(opts)
 			elbow = Vector2(x * 0.38, -0.26)
 		elif opts.has("grip") and x > 0.0:
@@ -1116,18 +1195,12 @@ func _draw_look(seat: int, line: float) -> void:
 			_seg(Vector2(-0.01, -0.73), Vector2(0.01, -0.73), ink, line * 0.9)
 		2:
 			# A round hat.
-			var dome := PackedVector2Array()
-			for i in 13:
-				dome.append(Vector2(0, -0.85) + Vector2.from_angle(PI + PI * i / 12.0) * Vector2(0.135, 0.15))
-			_fill(dome, ink)
+			_part("dome", _arc(Vector2(0, -0.85), Vector2(0.135, 0.15), PI, TAU), ink)
 			_seg(Vector2(-0.2, -0.85), Vector2(0.2, -0.85), ink, 0.04)
 			_seg(Vector2(-0.12, -0.885), Vector2(0.12, -0.885), UiTheme.GOLD, 0.025)
 		3:
 			# A side parting.
-			var hair := PackedVector2Array()
-			for i in 13:
-				hair.append(Vector2(0, -0.7) + Vector2.from_angle(PI * 1.1 + PI * 0.8 * i / 12.0) * 0.205)
-			_fill(hair, ink)
+			_part("hair", _arc(Vector2(0, -0.7), Vector2(0.205, 0.205), PI * 1.1, PI * 1.9), ink)
 
 
 func _draw_face(mood: Mood, t: float, line: float) -> void:
@@ -1147,10 +1220,8 @@ func _draw_face(mood: Mood, t: float, line: float) -> void:
 	var mouth := Vector2(0, -0.61)
 	match mood:
 		Mood.HAPPY:
-			var grin := PackedVector2Array()
-			for i in 11:
-				grin.append(mouth + Vector2.from_angle(PI * i / 10.0) * Vector2(0.075, 0.062) - Vector2(0, 0.025))
-			_fill(grin, Color("#8E1F3B"))
+			var grin := _arc(mouth - Vector2(0, 0.025), Vector2(0.075, 0.062), 0.0, PI)
+			_part("grin", grin, Color("#8E1F3B"))
 			grin.append(grin[0])
 			_line(grin, ink, line * 0.8)
 		Mood.WORRIED:
@@ -1173,8 +1244,21 @@ func _scaled(pts: PackedVector2Array) -> PackedVector2Array:
 	return Transform2D(0.0, Vector2(_k, _k), 0.0, Vector2.ZERO) * pts
 
 
-func _fill(pts: PackedVector2Array, col: Color) -> void:
-	_stage.draw_colored_polygon(_scaled(pts), col)
+static var _parts: Dictionary = {}
+
+
+## A filled shape that never changes, kept as a mesh under `key`.
+func _part(key: String, pts: PackedVector2Array, col: Color) -> void:
+	if not _parts.has(key):
+		_parts[key] = _mesh(pts)
+	_stage.draw_mesh(_parts[key], null, Transform2D(0.0, Vector2(_k, _k), 0.0, Vector2.ZERO), col)
+
+
+static func _arc(c: Vector2, r: Vector2, from: float, to: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 13:
+		pts.append(c + Vector2.from_angle(lerpf(from, to, i / 12.0)) * r)
+	return pts
 
 
 func _line(pts: PackedVector2Array, col: Color, wide: float) -> void:
@@ -1246,7 +1330,7 @@ func _draw_agenda() -> void:
 ## none are coming).
 func _paid_out(i: int) -> bool:
 	var shot := _shots[i]
-	return shot.has("company") and _pose_time() > float(shot["hit"]) + (1.05 if shot["kind"] == "passed" else 0.1)
+	return shot.has("company") and _pose_time() > float(shot["hit"]) + (_landing(shot["total"] - 1, shot["total"]) if shot["kind"] == "passed" else 0.1)
 
 
 ## The boardroom's double doors close between two shots and open again.
@@ -1282,12 +1366,12 @@ func _draw_doors() -> void:
 # Small helpers
 # ---------------------------------------------------------------------------
 
-## `text` made to fit `room` px: smaller down to `least` px (the smallest size
-## the game uses), then cut. Returns [text, px, width].
-func _fit_text(font: Font, text: String, px: int, room: float, least := 0) -> Array:
+## `text` made to fit `room` px: smaller down to the smallest size
+## the game uses, then cut. Returns [text, px, width].
+func _fit_text(font: Font, text: String, px: int, room: float) -> Array:
 	var key := [text, px, int(room), font]
 	if not _fits.has(key):
-		var floor_px := least if least > 0 else _px(UiTheme.TYPE_CAPTION)
+		var floor_px := _px(UiTheme.TYPE_CAPTION)
 		while px > floor_px and _text_w(font, text, px) > room:
 			px -= 1
 		var cut := SeatView._fit(font, text, px, room)
@@ -1310,10 +1394,12 @@ static func _text_w(font: Font, text: String, px: int) -> float:
 
 
 func _ellipse(c: Vector2, r: Vector2, col: Color) -> void:
-	var pts := PackedVector2Array()
-	for i in 24:
-		pts.append(c + Vector2.from_angle(TAU * i / 24.0) * r)
-	_stage.draw_colored_polygon(pts, col)
+	if not _parts.has("round"):
+		var pts := PackedVector2Array()
+		for i in 32:
+			pts.append(Vector2.from_angle(TAU * i / 32.0))
+		_parts["round"] = _mesh(pts)
+	_stage.draw_mesh(_parts["round"], null, Transform2D(0.0, r, 0.0, c), col)
 
 
 ## Out past 1 and back, like TRANS_BACK with EASE_OUT.

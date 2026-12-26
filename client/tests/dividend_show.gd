@@ -133,9 +133,16 @@ func _tap_checks() -> void:
 	tap.pressed = true
 	show._gui_input(tap)
 	_check(show._shot == 0, "a tap as a shot begins belongs to the last one")
-	for i in 6:
+	show._t = 0.5
+	show._gui_input(tap)
+	_check(show._shot == 0 and show._shots[0]["seconds"] - show._t <= DividendShow.SHUT_SECONDS, "a tap closes the doors at once")
+	show._gui_input(tap)
+	_check(show._shot == 1, "a second tap does not wait for the doors")
+	for i in 5:
 		show._t = 0.5
-		show._gui_input(tap)
+		show._hurry()
+		if ends[0] == 0 and show._t > 0.0:
+			show.next_shot()
 	_check(ends[0] == 1, "a tap in every shot ends the show once, got %d" % ends[0])
 	show.next_shot()
 	show._skip.pressed.emit()

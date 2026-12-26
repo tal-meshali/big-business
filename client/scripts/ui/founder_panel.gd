@@ -368,7 +368,8 @@ func apply_state(data: Dictionary) -> void:
 	var owned: bool = data.get("owned", false)
 	_locked_box.visible = known and enabled and not owned and not _crop_box.visible
 	_studio_box.visible = known and enabled and owned and not _crop_box.visible
-	_buy_button.disabled = not Purchases.available()
+	# Until the store names its price there is nothing to buy.
+	_buy_button.disabled = true
 	if known and not enabled:
 		_status.text = "Custom companies are taking a short break. Yours are safe."
 	elif known and not owned:
@@ -387,6 +388,7 @@ func _load_price() -> void:
 	var product := String(state.get("productId", "bb_founder"))
 	var prices: Dictionary = await Purchases.prices(PackedStringArray([product]))
 	var price := String(prices.get(product, ""))
+	_buy_button.disabled = price.is_empty()
 	_buy_button.text = "Unlock Founder  %s" % price if not price.is_empty() else "Unlock Founder"
 
 
@@ -607,10 +609,18 @@ func _on_use_toggled(on: bool) -> void:
 
 
 func _on_buy() -> void:
-	_status.text = "Opening the store..."
-	if await Purchases.purchase(String(state.get("productId", "bb_founder"))):
-		await Net.sync_purchases()
+	_buy_button.disabled = true
+	_status.text = StoreWords.OPENING
+	var result := await Purchases.purchase(String(state.get("productId", "bb_founder")))
+	var words := StoreWords.ending(result) if result != Purchases.Result.BOUGHT else ""
+	if result == Purchases.Result.BOUGHT:
+		_status.text = StoreWords.PAID
+		if (await Net.sync_purchases()).is_empty():
+			words = StoreWords.PAID_OFFLINE
 	await refresh()
+	# After the refresh, which writes its own line.
+	if not words.is_empty() and not state.get("owned", false):
+		_status.text = words
 
 
 func _on_restore() -> void:

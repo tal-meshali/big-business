@@ -55,15 +55,20 @@ func _run() -> void:
 	var shop = main._shop_panel
 	shop.visible = true
 	shop.apply_catalog({
-		"configured": true, "owned": ["table_walnut"],
-		"skins": [
-			{"id": "back_gilded", "slot": "cardBack", "name": "Gilded", "productId": "bb_skin_back_gilded", "owned": false},
-			{"id": "back_blueprint", "slot": "cardBack", "name": "Blueprint", "productId": "bb_skin_back_blueprint", "owned": false},
-			{"id": "table_walnut", "slot": "table", "name": "Walnut", "productId": "bb_skin_table_walnut", "owned": true},
+		"configured": true, "coins": 340, "owned": ["table_walnut"],
+		"packs": [
+			{"productId": "bb_coins_pocket", "name": "Pocket money", "coins": 200},
+			{"productId": "bb_coins_stack", "name": "Coin stack", "coins": 600},
+			{"productId": "bb_coins_briefcase", "name": "Briefcase", "coins": 1500},
+			{"productId": "bb_coins_vault", "name": "Vault", "coins": 4000},
 		],
-		"unlocks": [{"id": "plus", "productId": "bb_plus_monthly", "owned": false}],
+		"skins": [
+			{"id": "back_gilded", "slot": "cardBack", "name": "Gilded", "coins": 400, "owned": false},
+			{"id": "back_blueprint", "slot": "cardBack", "name": "Blueprint", "coins": 300, "owned": false},
+			{"id": "table_walnut", "slot": "table", "name": "Walnut", "coins": 350, "owned": true},
+		],
+		"unlocks": [{"id": "founder", "productId": "bb_founder", "owned": false}],
 	})
-	shop._apply_plus([{"id": "plus", "productId": "bb_plus_monthly", "owned": false}])
 	await _shot(out_dir, "shop")
 
 	shop._deed_panel.visible = false

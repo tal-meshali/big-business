@@ -30,6 +30,8 @@ signal account_switched(provider_name: String)
 signal remote_config_updated
 ## The room's custom deck (CardArt.room_deck) or its pictures changed; cards redraw.
 signal custom_deck_changed
+## The player's coins changed (bought, spent, earned).
+signal coins_changed(coins: int)
 
 ## Reconnect attempts made quietly before the lobby says it is offline.
 ## WHY: a socket dropped while the phone sits idle usually comes back on the
@@ -66,6 +68,8 @@ const DEFAULT_PORT := 7350
 ## Nakama friend state 3 is "blocked by me".
 const FRIEND_STATE_BLOCKED := 3
 
+## The player's coins as the server last told them.
+var coins := 0
 var host: String = "127.0.0.1"
 var port: int = DEFAULT_PORT
 var scheme: String = "http"
@@ -1475,11 +1479,13 @@ func connect_preferred() -> bool:
 # --- Shop, Remote Config and push ----------------------------------------------
 # WHY the server decides: purchases are read from RevenueCat on the server
 # (decision D5), Remote Config lives in Nakama storage, and push tokens are
-# server-only rows. The device-side plugins are stubs until TODO-local G.
+# server-only rows. The device-side push plugin is a stub until TODO-local G.
 
 ## After every sign-in: switches, the purchase plugin's user, the push token.
 func _on_connected_services() -> void:
 	Purchases.configure(user_id)
+	if Purchases.unconfirmed:
+		await sync_purchases()
 	await get_remote_config()
 	await register_push_token()
 
@@ -1499,8 +1505,9 @@ func get_remote_config() -> Dictionary:
 	return data
 
 
-## Skins on sale: {configured, skins: [{id, slot, name, productId, owned}],
-## owned}, or {} when offline or on failure.
+## What the shop sells: {configured, coins, packs: [{productId, name, coins}],
+## unlocks: [{id, name, productId, owned}], skins: [{id, slot, name, coins,
+## owned}], owned}, or {} when offline or on failure.
 func store_catalog() -> Dictionary:
 	if client == null or session == null:
 		return {}
@@ -1508,12 +1515,23 @@ func store_catalog() -> Dictionary:
 	if rpc.is_exception():
 		return {}
 	var data = JSON.parse_string(rpc.payload)
-	return data if data is Dictionary else {}
+	if not data is Dictionary:
+		return {}
+	set_coins(int(data.get("coins", coins)))
+	return data
+
+
+## The one place `coins` changes.
+func set_coins(value: int) -> void:
+	if value == coins:
+		return
+	coins = value
+	coins_changed.emit(coins)
 
 
 ## Asks the server to re-read this account's purchases from RevenueCat:
-## {configured, owned, equipped, unlocked}, or {} on failure. Applies the
-## equipped cosmetics (a refunded skin falls back to the default).
+## {configured, owned, coins, credited: [{productId, coins, sandbox}],
+## equipped, unlocked}, or {} on failure. Applies the equipped cosmetics (a refunded skin falls back to the default).
 func sync_purchases() -> Dictionary:
 	if client == null or session == null:
 		return {}
@@ -1524,6 +1542,24 @@ func sync_purchases() -> Dictionary:
 	if not data is Dictionary:
 		return {}
 	Cosmetics.apply_equipped(data.get("equipped", {}))
+	set_coins(int(data.get("coins", coins)))
+	if data.get("configured", false):
+		Purchases.unconfirmed = false
+	return data
+
+
+## Buys a card back or table felt with coins: {ok, coins, owned, unlocked},
+## or {error} with the reason.
+func buy_skin(id: String) -> Dictionary:
+	if client == null or session == null:
+		return {"error": "offline"}
+	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "buy_skin", JSON.stringify({"id": id}))
+	if rpc.is_exception():
+		return {"error": rpc.get_exception().message}
+	var data = JSON.parse_string(rpc.payload)
+	if not data is Dictionary:
+		return {"error": "bad answer"}
+	set_coins(int(data.get("coins", coins)))
 	return data
 
 

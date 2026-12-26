@@ -1,38 +1,66 @@
 class_name ShopPanel
 extends PanelContainer
-## Skin shop overlay for the lobby: curated card backs and table felts sold
-## a la carte for real money (decision D5: no virtual currency), each with
-## Buy or Use, plus Restore Purchases (required by both stores). Built in
-## code on a night panel and fed by `Net.store_catalog()` through
-## `apply_catalog`. Buying goes through `Purchases` (the store plugin);
-## what the player owns always comes back from the server. The Designer
-## unlock (custom card art), the Founder unlock (custom companies) and the
-## stats open their own panels over this
-## one; the Plus subscription row shows only while Remote Config offers it.
+## The shop (decision D34). Real money buys two things: coin stacks and
+## Founder, both through the App Store's or Google Play's own payment sheet
+## (`Purchases`). Coins buy looks: card backs and table felts here, avatar
+## pieces in the wardrobe. Fed by `Net.store_catalog()` through
+## `apply_catalog`; what the player owns and how many coins they have always
+## comes back from the server. Restore purchases is always offered (required
+## by both stores). Founder's companies, Designer and the stats open their
+## own panels over this one; the Plus row shows only while Remote Config
+## offers it.
 
 signal closed
 ## Emitted after a skin is put on, once `Cosmetics` already reflects it.
 signal cosmetic_changed(slot: String, id: String)
 
-## One entry per skin: {id, slot, product_id, name, button, label}.
+const NO_STORE := "Buying needs the App Store or Google Play app on a phone."
+const FOUNDER_PERKS := [
+	"Your own companies: names, colours, logos",
+	"Your own card art",
+	"Every card back and table, now and later",
+	"A crown and gold ring on your avatar",
+]
+## How long "Buy?" waits for the second tap that spends coins.
+const CONFIRM_SECONDS := 3.0
+## Room before a price for the coin drawn there.
+const COIN_GAP := "      "
+
+## One entry per skin: {id, slot, coins, button, label, row}.
 var rows: Array[Dictionary] = []
+var packs: Array[CoinPackTile] = []
 var owned: Array = []
 ## Localised price strings by product id, from the store plugin.
 var prices: Dictionary = {}
-var _list: VBoxContainer
-var _status: Label
-var _restore_button: Button
-var _designer_button: Button
-var _founder_button: Button
+## The Founder and Plus rows from the catalog ({} when not offered).
+var founder: Dictionary = {}
+var plus: Dictionary = {}
 var designer_panel: DesignerPanel
 var founder_panel: FounderPanel
 var stats_panel: StatsPanel
+var sfx: Sfx
+var _balance: CoinBalance
+var _scroll: ScrollContainer
+var _grid: GridContainer
+var _list: VBoxContainer
+var _status: Label
+var _restore_button: Button
+var _founder_box: PanelContainer
+var _founder_perks: VBoxContainer
+var _founder_buy: Button
+var _founder_button: Button
+var _designer_button: Button
 var _plus_box: VBoxContainer
 var _plus_label: Label
 var _plus_button: Button
-## The Plus row from the catalog ({} when not offered).
-var plus: Dictionary = {}
 var _deed_panel: Control
+## Prices are on their way: tiles say so instead of "not available".
+var _asking := false
+## The skin whose button asks "Buy?" ("" for none).
+var _confirming := ""
+var _configured := false
+## A payment sheet or a restore is open; nothing else may start.
+var _busy := false
 
 
 func _init() -> void:
@@ -40,26 +68,127 @@ func _init() -> void:
 	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Shop", true)
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
+	_deed_panel = deed["panel"]
+	_balance = CoinBalance.new()
+	_balance.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_balance.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	deed["band"].add_child(_balance)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", UiTheme.dp(8))
 	deed["body"].add_child(column)
 
-	column.add_child(UiTheme.body("Card backs and table felts. Skins only change the look, never the game.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT))
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(_scroll)
+	TouchScroll.watch(_scroll)
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", UiTheme.dp(10))
+	# Room for the scroll bar, which lies over the page.
+	var frame := MarginContainer.new()
+	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	frame.add_theme_constant_override("margin_right", UiTheme.dp(9))
+	frame.add_child(page)
+	_scroll.add_child(frame)
 
-	_designer_button = _button("Designer: your own card art")
-	_designer_button.visible = RemoteConfig.designer_enabled
-	_designer_button.pressed.connect(_on_open_designer)
-	column.add_child(_designer_button)
+	page.add_child(_section("Coins"))
+	_grid = GridContainer.new()
+	_grid.columns = 2
+	_grid.add_theme_constant_override("h_separation", UiTheme.dp(10))
+	_grid.add_theme_constant_override("v_separation", UiTheme.dp(8))
+	page.add_child(_grid)
+	page.add_child(_soft("You also earn coins in every game. They never expire."))
 
-	_founder_button = _button("Founder: your companies, Designer, all skins")
-	_founder_button.visible = RemoteConfig.companies_enabled
+	_build_founder(page)
+	_build_plus(page)
+
+	page.add_child(_section("Card backs and tables"))
+	_list = VBoxContainer.new()
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_theme_constant_override("separation", UiTheme.dp(6))
+	page.add_child(_list)
+	page.add_child(_soft("They only change the look, never the game."))
+	_restore_button = _button("Restore purchases", "ghost")
+	_restore_button.pressed.connect(_on_restore)
+	page.add_child(_restore_button)
+
+	_status = UiTheme.body("Connect to see the shop.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_status)
+	var close := _button("Close", "ghost")
+	close.pressed.connect(func() -> void:
+		SheetMotion.close(self, closed.emit))
+	column.add_child(close)
+
+	designer_panel = DesignerPanel.new()
+	designer_panel.visible = false
+	_stack(designer_panel, designer_panel.is_editing, designer_panel.close_editor)
+	founder_panel = FounderPanel.new()
+	founder_panel.visible = false
+	_stack(founder_panel, founder_panel.is_cropping, founder_panel.close_crop)
+	# Bought or restored in there: this page must not go on offering it.
+	founder_panel.closed.connect(refresh)
+	stats_panel = StatsPanel.new()
+	stats_panel.visible = false
+	_stack(stats_panel)
+
+
+func _ready() -> void:
+	sfx = Sfx.new()
+	add_child(sfx)
+	_balance.show_coins(Net.coins)
+	Net.coins_changed.connect(func(coins: int) -> void:
+		_balance.show_coins(coins, true)
+		_refresh_rows())
+
+
+# ---- Building -----------------------------------------------------------------
+
+## Founder: the gold plate, what it brings, and the store's price.
+func _build_founder(page: Control) -> void:
+	_founder_box = UiTheme.well(true)
+	page.add_child(_founder_box)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", UiTheme.dp(8))
+	_founder_box.add_child(stack)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", UiTheme.dp(10))
+	stack.add_child(top)
+	top.add_child(FounderMedal.new())
+	var names := VBoxContainer.new()
+	names.add_theme_constant_override("separation", 0)
+	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(names)
+	names.add_child(UiTheme.label("Founder", UiTheme.dp(UiTheme.TYPE_TITLE), UiTheme.OUTLINE, true))
+	names.add_child(UiTheme.body("Pay once, keep it for good.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.AMBER_INK))
+	_founder_perks = VBoxContainer.new()
+	_founder_perks.add_theme_constant_override("separation", UiTheme.dp(3))
+	stack.add_child(_founder_perks)
+	for perk in FOUNDER_PERKS:
+		_founder_perks.add_child(PerkLine.new(perk))
+	_founder_buy = _button("Get Founder", "primary")
+	_founder_buy.pressed.connect(_on_buy_founder)
+	stack.add_child(_founder_buy)
+	var doors := HBoxContainer.new()
+	doors.add_theme_constant_override("separation", UiTheme.dp(8))
+	stack.add_child(doors)
+	_founder_button = _button("See how it looks")
+	_founder_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_founder_button.pressed.connect(_on_open_founder)
-	column.add_child(_founder_button)
+	doors.add_child(_founder_button)
+	_designer_button = _button("Your card art")
+	_designer_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_designer_button.pressed.connect(_on_open_designer)
+	doors.add_child(_designer_button)
+	_refresh_founder()
 
+
+func _build_plus(page: Control) -> void:
 	_plus_box = VBoxContainer.new()
 	_plus_box.add_theme_constant_override("separation", UiTheme.dp(6))
 	_plus_box.visible = false
-	column.add_child(_plus_box)
+	page.add_child(_plus_box)
 	_plus_label = UiTheme.body("", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
 	_plus_box.add_child(_plus_label)
 	var plus_row := HBoxContainer.new()
@@ -73,39 +202,6 @@ func _init() -> void:
 	stats_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stats_button.pressed.connect(_on_open_stats)
 	plus_row.add_child(stats_button)
-
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(scroll)
-	_list = VBoxContainer.new()
-	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list.add_theme_constant_override("separation", UiTheme.dp(6))
-	scroll.add_child(_list)
-	TouchScroll.watch(scroll)
-
-	_status = UiTheme.body("Connect to see the shop.", UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
-	column.add_child(_status)
-
-	_restore_button = _button("Restore purchases")
-	_restore_button.pressed.connect(_on_restore)
-	column.add_child(_restore_button)
-
-	var close := _button("Close", "ghost")
-	close.pressed.connect(func() -> void:
-		SheetMotion.close(self, closed.emit))
-	column.add_child(close)
-
-	_deed_panel = deed["panel"]
-	designer_panel = DesignerPanel.new()
-	designer_panel.visible = false
-	_stack(designer_panel, designer_panel.is_editing, designer_panel.close_editor)
-	founder_panel = FounderPanel.new()
-	founder_panel.visible = false
-	_stack(founder_panel, founder_panel.is_cropping, founder_panel.close_crop)
-	stats_panel = StatsPanel.new()
-	stats_panel.visible = false
-	_stack(stats_panel)
 
 
 ## A panel opened from the shop slides up over it, as a sheet of its own.
@@ -121,12 +217,29 @@ func _button(text: String, kind := "") -> Button:
 	return UiTheme.button(text, UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.dp(44), kind)
 
 
+func _section(text: String) -> Label:
+	return UiTheme.caption(text.to_upper(), UiTheme.dp(UiTheme.TYPE_CAPTION))
+
+
+func _soft(text: String) -> Label:
+	return UiTheme.body(text, UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
+
+
+# ---- State --------------------------------------------------------------------
+
 ## Shows the panel and loads the catalog and prices.
 func open() -> void:
 	SheetMotion.open(self)
-	_designer_button.visible = RemoteConfig.designer_enabled
-	_founder_button.visible = RemoteConfig.companies_enabled
+	_scroll.scroll_vertical = 0
+	_refresh_founder()
 	await refresh()
+	# WHY every visit: a payment that finished while the app was shut (or a
+	# parent said yes to hours later) shows up here at the latest.
+	if _can_sell() and not _busy:
+		var res: Dictionary = await Net.sync_purchases()
+		if not res.is_empty():
+			apply_owned(res.get("owned", []))
+			_thank(res)
 
 
 func _on_open_designer() -> void:
@@ -141,40 +254,9 @@ func _on_open_stats() -> void:
 	await stats_panel.open()
 
 
-static func _owns_plus(data: Dictionary) -> bool:
-	return Array(data.get("owned", [])).has("plus")
-
-
-## Shows the Plus row from a catalog's unlocks: Subscribe, or active.
-func _apply_plus(unlocks: Array) -> void:
-	plus = {}
-	for u in unlocks:
-		if u is Dictionary and u.get("id") == "plus":
-			plus = u
-	_plus_box.visible = not plus.is_empty()
-	if plus.is_empty():
-		return
-	var price := String(prices.get(String(plus.get("productId", "")), ""))
-	if plus.get("owned", false):
-		_plus_label.text = "Plus is active: ten Designer decks, your deck in quick play, a new skin each month, your stats, and your skins on the whole table in rooms you host. Manage it in your App Store or Google Play account."
-		_plus_button.text = "Plus active"
-		_plus_button.disabled = true
-	else:
-		_plus_label.text = "Plus%s: ten Designer decks, your deck in quick play, a new skin each month, full stats, and your skins on the whole table in rooms you host." % ((" (%s a month)" % price) if not price.is_empty() else "")
-		_plus_button.text = "Subscribe"
-		_plus_button.disabled = not Purchases.available()
-
-
-func _on_plus() -> void:
-	if plus.is_empty():
-		return
-	_plus_button.disabled = true
-	_status.text = "Opening the store…"
-	if await Purchases.purchase(String(plus.get("productId", ""))):
-		await _sync("Welcome to Plus!")
-	else:
-		_status.text = ""
-	await refresh()
+## True when the server knows the store and this phone has it.
+func _can_sell() -> bool:
+	return _configured and Purchases.available()
 
 
 func refresh() -> void:
@@ -182,37 +264,119 @@ func refresh() -> void:
 	if data.is_empty():
 		_status.text = "Connect to see the shop."
 		return
+	_asking = Purchases.available()
 	apply_catalog(data)
-	if Purchases.available():
-		var ids := PackedStringArray()
-		for r in rows:
-			ids.append(r["product_id"])
-		if not plus.is_empty():
-			ids.append(String(plus.get("productId", "")))
-		prices = await Purchases.prices(ids)
-		_refresh_rows()
-		_apply_plus([plus])
+	if not _can_sell():
+		return
+	var ids := PackedStringArray()
+	for tile in packs:
+		ids.append(tile.product_id)
+	for unlock in [founder, plus]:
+		if not unlock.is_empty():
+			ids.append(String(unlock.get("productId", "")))
+	apply_prices(await Purchases.prices(ids))
 
 
-## Feeds a `store_catalog` result: {configured, skins: [...], owned: [...]}.
+## Feeds a `store_catalog` result (see Net.store_catalog).
 func apply_catalog(data: Dictionary) -> void:
+	_configured = data.get("configured", false)
 	owned = data.get("owned", [])
+	_balance.show_coins(int(data.get("coins", Net.coins)))
+	_apply_packs(data.get("packs", []))
 	for r in rows:
 		r["row"].queue_free()
 	rows.clear()
 	for skin in data.get("skins", []):
 		_add_row(skin)
-	_apply_plus(data.get("unlocks", []) if RemoteConfig.plus_enabled or _owns_plus(data) else [])
-	if not data.get("configured", false):
-		_status.text = "The shop opens soon. Anything you buy later can be restored here."
+	founder = _unlock(data, "founder")
+	plus = _unlock(data, "plus") if RemoteConfig.plus_enabled or owned.has("plus") else {}
+	if not _configured:
+		_status.text = "Buying opens soon. Coins you earn work today."
 	elif not Purchases.available():
-		_status.text = "Buying needs the App Store or Google Play app on a phone."
-	else:
-		_status.text = "Prices are in your local currency."
+		_status.text = NO_STORE
+	elif not _busy:
+		_status.text = ""
+	_refresh_all()
+
+
+static func _unlock(data: Dictionary, id: String) -> Dictionary:
+	for u in data.get("unlocks", []):
+		if u is Dictionary and u.get("id") == id:
+			return u
+	return {}
+
+
+## The tiles stay when the packs did, so a refresh never lifts a finger.
+func _apply_packs(list: Array) -> void:
+	var same := list.size() == packs.size()
+	for i in mini(list.size(), packs.size()):
+		same = same and packs[i].product_id == String(list[i].get("productId", "")) and packs[i].coins == int(list[i].get("coins", 0))
+	if same:
+		return
+	for tile in packs:
+		tile.queue_free()
+	packs.clear()
+	for i in list.size():
+		var tile := CoinPackTile.new()
+		tile.setup(list[i], i)
+		tile.pressed.connect(_on_buy_pack.bind(tile))
+		_grid.add_child(tile)
+		packs.append(tile)
+
+
+## Store prices by product id. WHY no fallback price: a product the store
+## does not know cannot be bought, and a guessed price would be a lie.
+func apply_prices(found: Dictionary) -> void:
+	_asking = false
+	prices = found
+	if found.is_empty() and _can_sell():
+		_status.text = "The store did not answer. Close the shop and open it again in a moment."
+	_refresh_all()
+
+
+func _refresh_all() -> void:
+	for tile in packs:
+		tile.price = String(prices.get(tile.product_id, ""))
+		tile.disabled = _busy or tile.price.is_empty()
+		tile.note = "…" if _asking else ("Soon" if not _configured else "In the app")
+		if _can_sell() and not _asking:
+			tile.note = "Not available"
+	_refresh_founder()
+	_refresh_plus()
 	_refresh_rows()
 
 
-## One skin in a well: its colour, its name over what it is, and Buy or Use.
+func _refresh_founder() -> void:
+	var yours := owned.has("founder")
+	_founder_box.visible = RemoteConfig.companies_enabled
+	_founder_perks.visible = not yours
+	_founder_buy.visible = not yours
+	var price := String(prices.get(String(founder.get("productId", "")), ""))
+	_founder_buy.text = "Get Founder  %s" % price if not price.is_empty() else "Get Founder"
+	_founder_buy.disabled = _busy or price.is_empty()
+	_founder_button.text = "Your companies" if yours else "See how it looks"
+	# Designer is sold as part of Founder; who has it alone keeps its door.
+	_designer_button.visible = RemoteConfig.designer_enabled and (yours or owned.has("designer"))
+
+
+## The Plus row: Subscribe, or active.
+func _refresh_plus() -> void:
+	_plus_box.visible = not plus.is_empty()
+	if plus.is_empty():
+		return
+	var price := String(prices.get(String(plus.get("productId", "")), ""))
+	if owned.has("plus"):
+		_plus_label.text = "Plus is active: ten Designer decks, your deck in quick play, a new skin each month, your stats, and your skins on the whole table in rooms you host. Manage it in your App Store or Google Play account."
+		_plus_button.text = "Plus active"
+		_plus_button.disabled = true
+	else:
+		_plus_label.text = "Plus%s: ten Designer decks, your deck in quick play, a new skin each month, full stats, and your skins on the whole table in rooms you host." % ((" (%s a month)" % price) if not price.is_empty() else "")
+		_plus_button.text = "Subscribe"
+		_plus_button.disabled = _busy or price.is_empty()
+
+
+## One skin in a well: its colour, its name over what it is, and its price
+## in coins or Use.
 func _add_row(skin: Dictionary) -> void:
 	var id := String(skin.get("id", ""))
 	var slot := String(skin.get("slot", ""))
@@ -239,34 +403,48 @@ func _add_row(skin: Dictionary) -> void:
 	kind.autowrap_mode = TextServer.AUTOWRAP_OFF
 	names.add_child(kind)
 	var button := _button("")
-	button.custom_minimum_size.x = UiTheme.dp(84)
+	button.custom_minimum_size.x = UiTheme.dp(96)
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	button.pressed.connect(func() -> void: _on_action(id))
+	button.draw.connect(_draw_price_coin.bind(button))
 	line.add_child(button)
-	rows.append({"id": id, "slot": slot, "product_id": String(skin.get("productId", "")), "button": button, "label": label, "row": row})
+	rows.append({"id": id, "slot": slot, "coins": int(skin.get("coins", 0)), "button": button, "label": label, "row": row})
 
 
 func _current(slot: String) -> String:
 	return Cosmetics.card_back if slot == "cardBack" else Cosmetics.table
 
 
-## Equipped skins read "In use", owned ones "Use", the rest "Buy" with the
-## store price when the plugin gave one (disabled without the plugin).
+## Equipped skins read "In use", owned ones "Use", the rest their price in
+## coins, then "Buy?" after a first tap.
 func _refresh_rows() -> void:
 	for r in rows:
 		var b: Button = r["button"]
 		var id: String = r["id"]
+		b.theme_type_variation = ""
 		if owned.has(id):
 			var in_use := _current(r["slot"]) == id
 			b.text = "In use" if in_use else "Use"
 			b.disabled = in_use
-			b.theme_type_variation = ""
-		else:
-			# Gold marks the one button here that spends money.
+			continue
+		b.disabled = _busy
+		if _confirming == id:
 			b.theme_type_variation = "PrimaryButton"
-			var price := String(prices.get(r["product_id"], ""))
-			b.text = "Buy %s" % price if not price.is_empty() else "Buy"
-			b.disabled = not Purchases.available()
+			b.text = "Buy?"
+		else:
+			b.text = COIN_GAP + CoinPackTile.grouped(r["coins"])
+
+
+## The coin before a price. WHY drawn: a Button pins its icon to the edge,
+## away from the number.
+func _draw_price_coin(b: Button) -> void:
+	if not b.text.begins_with(COIN_GAP):
+		return
+	var u := UiTheme.dp_scale()
+	var w := b.get_theme_font("font").get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, b.get_theme_font_size("font_size")).x
+	var box := b.get_theme_stylebox("normal")
+	var mid := (box.get_margin(SIDE_TOP) + b.size.y - box.get_margin(SIDE_BOTTOM)) / 2.0
+	CapitalChip.coin(b, Vector2((b.size.x - w) / 2.0 + 7.0 * u, mid), 8.0 * u, true)
 
 
 func _row_by_id(id: String) -> Dictionary:
@@ -276,14 +454,46 @@ func _row_by_id(id: String) -> Dictionary:
 	return {}
 
 
+# ---- Buying -------------------------------------------------------------------
+
 func _on_action(id: String) -> void:
 	var r := _row_by_id(id)
 	if r.is_empty():
 		return
 	if owned.has(id):
 		await _use(r)
+	elif Net.coins < int(r["coins"]):
+		_confirming = ""
+		_refresh_rows()
+		_status.text = "%s more coins and %s is yours. Play a game or pick a stack." % [CoinPackTile.grouped(int(r["coins"]) - Net.coins), Cosmetics.name_of(id)]
+		create_tween().tween_property(_scroll, "scroll_vertical", 0, 0.0 if UiTheme.reduce_motion() else 0.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	elif _confirming != id:
+		# WHY a second tap: coins may have cost money, and a finger that
+		# only meant to scroll should not spend them.
+		_confirming = id
+		_refresh_rows()
+		await get_tree().create_timer(CONFIRM_SECONDS).timeout
+		if _confirming == id:
+			_confirming = ""
+			_refresh_rows()
 	else:
-		await _buy(r)
+		await _buy_skin(r)
+
+
+func _buy_skin(r: Dictionary) -> void:
+	var id: String = r["id"]
+	_confirming = ""
+	_set_busy(true)
+	var res: Dictionary = await Net.buy_skin(id)
+	_set_busy(false)
+	if not res.get("ok", false):
+		_status.text = "Not enough coins." if String(res.get("error", "")).contains("not enough coins") else "That didn't go through, and no coins were taken. Try again in a moment."
+		await refresh()
+		return
+	apply_owned(res.get("owned", []))
+	sfx.play("gold")
+	_status.text = "%s is yours." % Cosmetics.name_of(id)
+	await _use(_row_by_id(id))
 
 
 ## Puts an owned skin on at once, then tells the server; a refusal reverts.
@@ -297,57 +507,134 @@ func _use(r: Dictionary) -> void:
 	var res: Dictionary = await Net.equip_cosmetic(slot, id)
 	if not res.is_empty() and not res.get("ok", false):
 		Cosmetics.apply_equipped(res.get("equipped", {}))
-		_status.text = "That skin is not on this account. Try Restore purchases."
+		_status.text = "That one is not on this account. Try Restore purchases."
 		_refresh_rows()
 		cosmetic_changed.emit(slot, _current(slot))
 
 
-func _buy(r: Dictionary) -> void:
-	if not Purchases.available():
-		_status.text = "Buying needs the App Store or Google Play app on a phone."
+func _set_busy(on: bool) -> void:
+	_busy = on
+	_refresh_all()
+
+
+func _on_buy_pack(tile: CoinPackTile) -> void:
+	tile.waiting = true
+	await _pay(tile.product_id, "")
+	if is_instance_valid(tile):
+		tile.waiting = false
+
+
+func _on_buy_founder() -> void:
+	await _pay(String(founder.get("productId", "bb_founder")), "Founder is yours. Welcome!")
+
+
+func _on_plus() -> void:
+	await _pay(String(plus.get("productId", "bb_plus_monthly")), "Welcome to Plus!")
+
+
+## Opens the payment sheet for one product and says how it ended. Coins
+## thank for themselves (`_thank`); `thanks` is for the rest.
+func _pay(product_id: String, thanks: String) -> void:
+	if _busy:
 		return
-	var b: Button = r["button"]
-	b.disabled = true
-	_status.text = "Opening the store…"
-	if not await Purchases.purchase(r["product_id"]):
-		_status.text = "Purchase not completed."
-		_refresh_rows()
-		return
-	await _sync("Thanks! %s is yours." % Cosmetics.name_of(r["id"]))
+	_set_busy(true)
+	_status.text = StoreWords.OPENING
+	var result := await Purchases.purchase(product_id)
+	if result == Purchases.Result.BOUGHT:
+		_status.text = StoreWords.PAID
+		await _sync(thanks, StoreWords.PAID_OFFLINE)
+	else:
+		_status.text = StoreWords.ending(result)
+	_set_busy(false)
 
 
 ## Restore purchases: the store resends past purchases to RevenueCat, then
 ## the server reads them back. Works with or without the plugin, because a
 ## purchase made on another device is already known to RevenueCat.
 func _on_restore() -> void:
+	if _busy:
+		return
+	_set_busy(true)
 	_restore_button.disabled = true
 	_status.text = "Restoring purchases…"
 	if Purchases.available():
 		await Purchases.restore()
-	await _sync("")
+	await _sync("", "Could not reach the store. Try again in a moment.")
 	_restore_button.disabled = false
+	_set_busy(false)
 
 
-func _sync(success_text: String) -> void:
-	var before := owned.size()
+func _sync(thanks: String, offline: String) -> void:
+	var before := owned.duplicate()
 	var res: Dictionary = await Net.sync_purchases()
 	if res.is_empty():
-		_status.text = "Could not reach the store. Try again in a moment."
-		_refresh_rows()
+		_status.text = offline
 		return
 	apply_owned(res.get("owned", []))
 	if not res.get("configured", false):
-		_status.text = "The shop opens soon. Nothing to restore yet."
-	elif not success_text.is_empty():
-		_status.text = success_text
-	elif owned.size() > before:
-		_status.text = "Restored %d purchase%s." % [owned.size(), "" if owned.size() == 1 else "s"]
+		_status.text = "Buying opens soon. Nothing to restore yet."
+	elif _thank(res):
+		return
+	elif not thanks.is_empty():
+		sfx.play("fanfare")
+		_status.text = thanks
+	elif owned.any(func(id: Variant) -> bool: return not before.has(id)):
+		_status.text = "Your purchases are back."
 	else:
 		_status.text = "Your purchases are up to date."
+
+
+## Says which coins a sync brought. True when there were any.
+func _thank(res: Dictionary) -> bool:
+	var coins := 0
+	var test := false
+	for c in res.get("credited", []):
+		coins += int(c.get("coins", 0))
+		test = test or bool(c.get("sandbox", false))
+	if coins == 0:
+		return false
+	sfx.play("gold")
+	_status.text = "+%s coins. %s" % [CoinPackTile.grouped(coins), "A test purchase: no money was charged." if test else "Thank you!"]
+	return true
 
 
 ## Updates ownership from a server answer (a refund removes a skin here too).
 func apply_owned(new_owned: Array) -> void:
 	owned = new_owned
-	_refresh_rows()
+	_refresh_all()
 	cosmetic_changed.emit("table", Cosmetics.table)
+
+
+# ---- Small drawings -----------------------------------------------------------
+
+## The Founder's mark as it shows on an avatar.
+class FounderMedal extends Control:
+	func _init() -> void:
+		custom_minimum_size = Vector2(UiTheme.dp(46), UiTheme.dp(46))
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var r := size.x / 2.0
+		var u := UiTheme.dp_scale()
+		Swag.draw_medal(self, Vector2(r, r), r, u, Swag.FOUNDER, false, 0.0, 0.94)
+
+
+## A line of what Founder brings, after a green tick.
+class PerkLine extends HBoxContainer:
+	func _init(text: String) -> void:
+		add_theme_constant_override("separation", UiTheme.dp(8))
+		var tick := Tick.new()
+		add_child(tick)
+		var words := UiTheme.body(text, UiTheme.dp(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		add_child(words)
+
+
+class Tick extends Control:
+	func _init() -> void:
+		custom_minimum_size = Vector2(UiTheme.dp(14), UiTheme.dp(18))
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var u := UiTheme.dp_scale()
+		draw_polyline(PackedVector2Array([Vector2(1.5, 9.5) * u, Vector2(5.5, 13.5) * u, Vector2(12.5, 5.0) * u]), UiTheme.GREEN_INK, 2.6 * u, true)

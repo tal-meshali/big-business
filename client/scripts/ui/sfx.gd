@@ -40,7 +40,7 @@ var history: Array[String] = []
 
 func _ready() -> void:
 	load_settings()
-	if _streams.is_empty():
+	if not _streams.has("coin"):
 		_build()
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()

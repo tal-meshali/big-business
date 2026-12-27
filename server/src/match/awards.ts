@@ -3,10 +3,11 @@
  * once a game ends, and keeps each player's earnings receipt on the match
  * state for the report the client shows (protocol.ts EarningsMessage).
  */
+import { levelPieces } from './avatar';
 import { unlockedCosmetics } from './cosmetics';
 import { trackActive, trackMilestone } from './metrics';
 import { loadProfile, saveProfile } from './profile';
-import { applyForfeit, applyGameResult, DEFAULT_XP_RATES, SEASON_LEADERBOARD, seasonPointsForGame, xpForGame, type Progress, type XpRates } from './progression';
+import { addCoins, applyForfeit, applyGameResult, coinsForGame, DEFAULT_COIN_RATES, DEFAULT_XP_RATES, SEASON_LEADERBOARD, seasonPointsForGame, xpForGame, type CoinRates, type Progress, type XpRates } from './progression';
 import type { EarningsLine, EarningsMessage, EarningsQuest } from './earnings';
 import { applyGameToQuests, collectQuests, gameStats, openQuests, type GameStats } from './quests';
 import { readRemoteConfig } from './rpc_config';
@@ -14,20 +15,25 @@ import { creditClub } from './rpc_clubs';
 import { recordStats } from './rpc_stats';
 import type { MatchState } from './state';
 
-/** The XP rates in force; the defaults when the config row cannot be read. */
-function xpRates(nk: nkruntime.Nakama, logger: nkruntime.Logger): XpRates {
+/** What a finished game pays by. */
+interface Rates {
+  xp: XpRates;
+  coins: CoinRates;
+}
+
+/** The rates in force; the defaults when the config row cannot be read. */
+function gameRates(nk: nkruntime.Nakama, logger: nkruntime.Logger): Rates {
   try {
     const cfg = readRemoteConfig(nk);
-    return { base: cfg.xpGameBase, perCoin: cfg.xpPerCoin };
+    return { xp: { base: cfg.xpGameBase, perCoin: cfg.xpPerCoin }, coins: { base: cfg.coinsGameBase, perCapital: cfg.coinsPerCapital } };
   } catch (e) {
-    logger.warn('remote config unreadable, default XP rates used: %s', String(e));
-    return DEFAULT_XP_RATES;
+    logger.warn('remote config unreadable, default rates used: %s', String(e));
+    return { xp: DEFAULT_XP_RATES, coins: DEFAULT_COIN_RATES };
   }
 }
 
-/** What a seat a bot finished is paid: the bot earned that capital, not the player. */
-/** Versioned tries at the profile write before the last, unconditional one. */
-const GUARDED_SAVES = 2;
+/** Tries at the profile write, each on a fresh read of the row. */
+const GUARDED_SAVES = 8;
 
 interface Settled {
   progress: Progress;
@@ -37,8 +43,9 @@ interface Settled {
 /**
  * Reads the profile, settles the game on it and writes it back. WHY the
  * version: a daily or gift claim that lands between the read and the write
- * would otherwise be overwritten, and its XP lost. A conflict reads again;
- * the last try writes regardless, because a finished game must be paid.
+ * would otherwise be overwritten, and its XP lost. The row also holds coins,
+ * which may have been bought with money a moment ago, so there is no blind
+ * write at the end either: the last conflict is thrown.
  */
 function settleAndSave(nk: nkruntime.Nakama, userId: string, settle: (current: Progress) => Settled): Settled {
   for (let attempt = 0; ; attempt++) {
@@ -46,14 +53,11 @@ function settleAndSave(nk: nkruntime.Nakama, userId: string, settle: (current: P
     // pre-seeded profile is never carried into the server-owned one.
     const row = loadProfile(nk, userId);
     const settled = settle(row.progress);
-    if (attempt >= GUARDED_SAVES) {
-      saveProfile(nk, userId, settled.progress);
-      return settled;
-    }
     try {
       saveProfile(nk, userId, settled.progress, row.version);
       return settled;
     } catch (e) {
+      if (attempt >= GUARDED_SAVES) throw e;
       // Changed since the read: settle again on the fresh row.
     }
   }
@@ -67,6 +71,8 @@ export interface SeatResult {
   capital: number;
   /** Humans still playing when the game ended. */
   humans: number;
+  /** Coins the game pays (coinsForGame); absent for a game that pays none. */
+  coins?: number;
 }
 
 /**
@@ -77,6 +83,7 @@ export interface SeatResult {
 export function settleGame(before: Progress, r: SeatResult, stats: GameStats | null, rates: XpRates, nowMs: number): { progress: Progress; earnings: EarningsMessage } {
   const game = xpForGame(r.capital, r.humans, rates);
   let next = applyGameResult(before, r.rank, r.capital, r.humans, rates);
+  next = addCoins(next, r.coins || 0);
   const lines: EarningsLine[] = [
     { kind: 'capital', xp: game.capital },
     { kind: 'finish', xp: game.finish },
@@ -108,6 +115,9 @@ export function settleGame(before: Progress, r: SeatResult, stats: GameStats | n
       seasonPoints: seasonPointsForGame(r.rank, r.seats, r.humans),
       quests: open,
       unlocked,
+      coins: next.coins - before.coins,
+      coinsAfter: next.coins,
+      pieces: levelPieces(before.level, next.level),
     },
   };
 }
@@ -128,7 +138,7 @@ export function awardProgress(s: MatchState, nk: nkruntime.Nakama, logger: nkrun
   // idle cannot turn a bot game into a game with people.
   for (const seat of s.game.seats) if (!seat.id.startsWith('bot:') && !s.forfeited[seat.id] && !seat.isBot) humans++;
   const now = Date.now();
-  const rates = xpRates(nk, logger);
+  const rates = gameRates(nk, logger);
   for (const score of s.game.result.scores) {
     const seat = s.game.seats[score.seat];
     // Forfeited players were recorded when they forfeited (awardForfeit).
@@ -148,15 +158,17 @@ export function awardProgress(s: MatchState, nk: nkruntime.Nakama, logger: nkrun
       const game = s.game;
       const earnsQuests = !s.params.tutorial;
       const result: SeatResult = { rank: score.rank, seats: seatCount, capital: score.score, humans };
+      // The tutorial pays no coins either: anyone can replay it.
+      if (earnsQuests) result.coins = coinsForGame(score.score, humans, rates.coins);
       const settled = settleAndSave(nk, seat.id, (current) => {
         if (earnsQuests) {
           try {
-            return settleGame(current, result, gameStats(game, s.log, score.seat, humans), rates, now);
+            return settleGame(current, result, gameStats(game, s.log, score.seat, humans), rates.xp, now);
           } catch (e) {
             logger.warn('quest progress failed for %s: %s', seat.id, String(e));
           }
         }
-        return settleGame(current, result, null, rates, now);
+        return settleGame(current, result, null, rates.xp, now);
       });
       s.earnings[seat.id] = settled.earnings;
       const points = settled.earnings.seasonPoints;
@@ -197,7 +209,17 @@ function trackGame(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: strin
 /** Records a forfeit on the player's profile. Best effort, like awardProgress. */
 export function awardForfeit(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string): void {
   try {
-    saveProfile(nk, userId, applyForfeit(loadProfile(nk, userId).progress));
+    // WHY versioned: the row also holds coins, which may have been bought
+    // with money a moment ago; a blind write could erase them.
+    for (let attempt = 0; ; attempt++) {
+      const row = loadProfile(nk, userId);
+      try {
+        saveProfile(nk, userId, applyForfeit(row.progress), row.version);
+        break;
+      } catch (e) {
+        if (attempt >= GUARDED_SAVES) throw e;
+      }
+    }
   } catch (e) {
     logger.warn('forfeit record failed for %s: %s', userId, String(e));
   }

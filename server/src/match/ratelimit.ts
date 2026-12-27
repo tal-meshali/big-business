@@ -19,6 +19,8 @@ export const RATE_WINDOW_MS = 60_000;
 export const RATE_LIMITS = {
   find_player: 20,
   set_name: 10,
+  avatar_buy: 60,
+  avatar_wear: 120,
   invite_friend: 10,
   report_player: 5,
   create_room: 6,

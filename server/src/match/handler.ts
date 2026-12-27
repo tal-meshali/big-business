@@ -15,7 +15,7 @@ import { handleForfeits } from './forfeit';
 import { botThinkMs, GET_READY_MS, label, lobbyJoinError, lobbyMessage, nowMs, readLobbyMessages, send, type MatchState } from './state';
 import { chooseRoomDeck, sendDeck } from './room_deck';
 import { pushTurnIfAway } from './turn_push';
-import { noteSwag, sendEarnings, sendViews } from './views';
+import { noteOutfit, sendEarnings, sendViews } from './views';
 import { answerSignal, mayWatch, recordPlaying } from './watch';
 
 const TICK_RATE = 4; // ticks per second
@@ -47,7 +47,10 @@ function startGame(s: MatchState, nk: nkruntime.Nakama, logger: nkruntime.Logger
   s.pendingJoins = {};
   for (let i = 0; i < s.game.seats.length; i++) {
     const seat = s.game.seats[i];
-    if (seat && !seat.isBot) s.seatByUser[seat.id] = i;
+    if (!seat || seat.isBot) continue;
+    s.seatByUser[seat.id] = i;
+    // Again, after matchJoin: they may have changed clothes in the lobby.
+    noteOutfit(s, nk, seat.id);
   }
   s.botActAt = firstTurnAt + botThinkMs(s);
   chooseRoomDeck(s, nk, logger);
@@ -143,7 +146,7 @@ export const matchJoin: nkruntime.MatchJoinFunction<MatchState> = (ctx, logger, 
     // server has not noticed yet) takes over: views go to the newest socket.
     state.presences[p.userId] = p;
     delete state.pendingJoins[p.userId];
-    noteSwag(state, nk, p.userId);
+    noteOutfit(state, nk, p.userId);
     if (state.game) {
       const seat = state.seatByUser[p.userId];
       if (seat !== undefined) {

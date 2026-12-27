@@ -115,6 +115,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('claim_gifts', social.guardedClaimGifts);
   initializer.registerRpc('friends_playing', social.guardedFriendsPlaying);
   initializer.registerRpc('watch_friend', social.guardedWatchFriend);
+  initializer.registerRpc('avatar', social.guardedAvatar);
   initializer.registerRpc('send_feedback', feedback.guardedSendFeedback);
   // Server-to-server only (runtime http_key; they refuse player sessions).
   initializer.registerRpc('revenuecat_webhook', guardedRevenueCatWebhook);

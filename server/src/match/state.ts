@@ -1,4 +1,5 @@
 /** Match state shared by the handler and its helper modules. */
+import type { AvatarLook } from './avatar';
 import type { Action, GameState } from '../engine';
 import type { EarningsMessage } from './earnings';
 import { OP_READY, OP_START_NOW, type DeckMessage, type LobbyMessage, type LobbySeat, type MatchParams } from './protocol';
@@ -56,6 +57,8 @@ export interface MatchState {
   customDeck: DeckMessage | null;
   /** Swag tier per user id (swag.ts), read when they join; shown on their seat. */
   swag?: { [userId: string]: string };
+  /** Avatar look per user id (rpc_avatar.ts), read when they join; shown on their seat. */
+  looks?: { [userId: string]: AvatarLook };
   /** The last game showed a look and this one has none: tell the seats to drop it. */
   clearLook?: boolean;
   /** Friends let in to watch (watch.ts): pass expiry in epoch ms by user id. */

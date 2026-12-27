@@ -17,6 +17,7 @@ var _name_label: Label
 var _identity: Control
 var _profile_button: Button
 var _profile_panel: ProfilePanel
+var _avatar_panel: AvatarPanel
 var _name_prompt: NamePrompt
 ## Speed of the lobby settling after the keyboard left, px per second.
 var _lift_speed := 0.0
@@ -41,12 +42,8 @@ var _room_row: HBoxContainer
 var _profile_label: Label
 var _xp_bar: ProgressBar
 var _xp_label: Label
-var _avatar_label: Label
-## The HUD avatar's plain disc, kept to swap back when swag goes away.
-var _avatar_disc: StyleBoxFlat
-## Draws the swag ring under the avatar's initial and the medal over it.
-var _avatar_ring: Control
-var _avatar_medal: Control
+## The player's avatar in the HUD, in its frame.
+var _avatar: AvatarView
 var _daily_button: IconTile
 var _board_button: IconTile
 var _streak_label: Label
@@ -270,6 +267,14 @@ func _build() -> void:
 		else:
 			_on_link_google())
 	add_child(_profile_panel)
+	_avatar_panel = AvatarPanel.new()
+	_avatar_panel.s = _s
+	_avatar_panel.insets = _insets
+	_avatar_panel.coins_wanted.connect(func() -> void:
+		_avatar_panel.close()
+		_on_open_shop())
+	add_child(_avatar_panel)
+	Net.look_changed.connect(_apply_swag)
 
 	_name_prompt = NamePrompt.new()
 	_name_prompt.s = _s
@@ -343,47 +348,17 @@ func _hud() -> Control:
 	avatar.custom_minimum_size = Vector2(_px(48), _px(48))
 	avatar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	who.add_child(avatar)
-	_avatar_label = UiTheme.label("?", _px(19), UiTheme.OUTLINE, true)
-	_avatar_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_avatar_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_avatar_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var disc := StyleBoxFlat.new()
-	disc.bg_color = SeatView.AVATARS[0]
-	disc.border_color = Color.WHITE
-	disc.set_border_width_all(_px(2.5))
-	disc.set_corner_radius_all(_px(24))
-	disc.shadow_color = UiTheme.OUTLINE
-	disc.shadow_size = _px(2)
-	disc.shadow_offset = Vector2(0, _px(2))
-	disc.anti_aliasing = true
-	_avatar_label.add_theme_stylebox_override("normal", disc)
-	_avatar_disc = disc
-	# Swag (Swag.gd): the ring is drawn behind the initial in place of the
-	# plain disc, the medal in front of it.
-	_avatar_ring = Control.new()
-	_avatar_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_avatar_ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_avatar_ring.draw.connect(func() -> void:
-		var c := _avatar_ring.size / 2.0
-		var r := minf(c.x, c.y)
-		_avatar_ring.draw_circle(c + Vector2(0, _px(2)), r, UiTheme.OUTLINE, true, -1.0, true)
-		Swag.draw_disc(_avatar_ring, c, r, UiTheme.dp_scale(), SeatView.AVATARS[0], Net.swag))
-	avatar.add_child(_avatar_ring)
-	avatar.add_child(_avatar_label)
-	_avatar_medal = Control.new()
-	_avatar_medal.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_avatar_medal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_avatar_medal.draw.connect(func() -> void:
-		var c := _avatar_medal.size / 2.0
-		Swag.draw_medal(_avatar_medal, c, minf(c.x, c.y), UiTheme.dp_scale(), Net.swag))
-	avatar.add_child(_avatar_medal)
+	_avatar = AvatarView.new()
+	_avatar.fill = AvatarView.BACKS[0]
+	_avatar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	avatar.add_child(_avatar)
 	_apply_swag()
-	# The level diamond on the avatar's corner.
+	# The level diamond on the avatar's lower left; the medal has the right.
 	var diamond := Control.new()
 	diamond.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	diamond.custom_minimum_size = Vector2(_px(22), _px(22))
 	diamond.size = diamond.custom_minimum_size
-	diamond.position = Vector2(_px(31), _px(29))
+	diamond.position = Vector2(-_px(4), _px(29))
 	diamond.draw.connect(func() -> void:
 		var c := diamond.size / 2.0
 		var k := diamond.size.x * 0.55
@@ -1060,12 +1035,11 @@ func _press_identity(to: Vector2, seconds: float, curve: Tween.TransitionType) -
 	_press_tween.tween_property(_identity, "scale", to, seconds).set_trans(curve).set_ease(Tween.EASE_OUT)
 
 
-## The HUD name and the avatar's initial follow the account's name; an
-## account that has not picked one shows a stand-in, not the random string.
+## The HUD name follows the account's name; an account that has not picked one
+## shows a stand-in, not the random string.
 func _show_name() -> void:
 	var who := Net.display_name.strip_edges() if Net.named else ""
 	_name_label.text = who if not who.is_empty() else "New investor"
-	_avatar_label.text = who.substr(0, 1).to_upper() if not who.is_empty() else "?"
 
 
 func _open_profile() -> void:
@@ -1085,6 +1059,8 @@ func _on_profile_navigate(to: String) -> void:
 		"look":
 			SheetMotion.open(_quests_panel)
 			_quests_panel.select_tab(1, false)
+		"avatar":
+			_avatar_panel.open()
 		"plus":
 			_on_open_shop()
 
@@ -1188,21 +1164,16 @@ func _refresh_profile() -> void:
 	_refresh_quest_badge()
 
 
-## Shows the account's swag (Net.swag, from get_profile) on the HUD avatar
-## and the profile card.
+## Shows the account's avatar (Net.look) and swag (Net.swag), both from
+## get_profile, on the HUD and the profile card.
 func _apply_swag() -> void:
 	var tier := Net.swag
-	if _avatar_label != null:
-		if tier.is_empty():
-			_avatar_label.add_theme_stylebox_override("normal", _avatar_disc)
-		else:
-			_avatar_label.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-		_avatar_ring.visible = not tier.is_empty()
-		_avatar_ring.queue_redraw()
-		_avatar_medal.queue_redraw()
-		_avatar_label.tooltip_text = Swag.title(tier)
+	if _avatar != null:
+		_avatar.tier = tier
+		_avatar.look = Net.my_look()
 	if _profile_panel != null and _profile_panel.card != null:
 		_profile_panel.card.swag = tier
+		_profile_panel.card.look = Net.my_look()
 
 
 func _apply_progress(p: Dictionary, daily_available: bool) -> void:
@@ -1236,7 +1207,8 @@ func _on_claim_daily() -> void:
 		_daily_button.disabled = false
 		return
 	if res.get("claimed", false):
-		_status.text = "+%d XP  (day %d streak)" % [int(res.get("xpAwarded", 0)), int(res.get("progress", {}).get("streak", 1))]
+		var coins := int(res.get("coinsAwarded", 0))
+		_status.text = "+%d XP%s  (day %d streak)" % [int(res.get("xpAwarded", 0)), ", +%d coins" % coins if coins > 0 else "", int(res.get("progress", {}).get("streak", 1))]
 		_float_xp(int(res.get("xpAwarded", 0)))
 	_apply_progress(res.get("progress", {}), false)
 

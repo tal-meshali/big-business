@@ -36,6 +36,12 @@ export interface RemoteConfig {
   xpGameBase: number;
   /** XP per coin of final capital at the end of a game (decision D23). */
   xpPerCoin: number;
+  /** Coins for finishing a game (decision D33); games against only bots pay half. */
+  coinsGameBase: number;
+  /** Coins per coin of final capital at the end of a game (decision D33). */
+  coinsPerCapital: number;
+  /** Avatar prices in percent of the catalog's (avatar.ts priceOf). */
+  avatarPricePercent: number;
 }
 
 export const DEFAULT_CONFIG: RemoteConfig = {
@@ -49,6 +55,9 @@ export const DEFAULT_CONFIG: RemoteConfig = {
   plusEnabled: false,
   xpGameBase: 20,
   xpPerCoin: 2,
+  coinsGameBase: 5,
+  coinsPerCapital: 1,
+  avatarPricePercent: 100,
 };
 
 /** Integer keys and their allowed range; values outside are clamped. */
@@ -57,6 +66,9 @@ const RANGES: { [key: string]: [number, number] } = {
   quickPlayWaitSeconds: [5, 60],
   xpGameBase: [0, 200],
   xpPerCoin: [0, 20],
+  coinsGameBase: [0, 200],
+  coinsPerCapital: [0, 20],
+  avatarPricePercent: [10, 1000],
 };
 
 /**

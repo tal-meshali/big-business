@@ -396,6 +396,7 @@ func _fake_receipt(level_up: bool) -> Dictionary:
 			{"id": "w_win_3", "text": "Win 3 games this week", "progress": 2, "target": 3, "xp": 160, "weekly": true},
 		],
 		"unlocked": ["table_navy"] if level_up else [],
+		"coins": 51 if level_up else 26, "coinsAfter": 1216, "pieces": ["shoes_gold", "frame_silver"] if level_up else [],
 	}
 
 

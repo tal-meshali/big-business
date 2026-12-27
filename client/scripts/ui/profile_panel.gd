@@ -13,7 +13,8 @@ extends Control
 ## tests and screenshots feed it without a server.
 
 ## A row or button that belongs to another screen: "season", "clubs",
-## "look" (the card-back and felt picker) or "plus" (the shop).
+## "look" (the card-back and felt picker), "avatar" (the wardrobe) or "plus"
+## (the shop).
 signal navigate(to: String)
 signal link_requested(provider: String)
 signal rename_requested
@@ -97,6 +98,10 @@ func _ready() -> void:
 	var xp_row := _build_xp()
 	_column.add_child(xp_row)
 
+	var dress := UiTheme.button("Change your avatar", _px(UiTheme.TYPE_HEADING), _px(48), "primary")
+	dress.pressed.connect(func() -> void: navigate.emit("avatar"))
+	_column.add_child(dress)
+
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -115,7 +120,7 @@ func _ready() -> void:
 	_close_button.pressed.connect(close)
 	_column.add_child(_close_button)
 
-	_below = [xp_row, _scroll, _close_button]
+	_below = [xp_row, dress, _scroll, _close_button]
 	SheetMotion.attach(self, self).dim_above()
 	var grabber := Control.new()
 	grabber.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
@@ -188,7 +193,7 @@ func _build_record() -> Control:
 	box.add_child(_rule())
 	_add_row(box, "season", "Season", "season").tooltip_text = "Season standings"
 	_add_row(box, "club", "Club", "clubs").tooltip_text = "Clubs"
-	_add_row(box, "look", "Look", "look").tooltip_text = "Card backs and table felts"
+	_add_row(box, "look", "Cards and table", "look").tooltip_text = "Card backs and table felts"
 	return panel
 
 

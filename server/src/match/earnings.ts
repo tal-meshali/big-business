@@ -54,4 +54,10 @@ export interface EarningsMessage {
   quests: EarningsQuest[];
   /** Track cosmetics this game unlocked (ids from cosmetics.ts). */
   unlocked: string[];
+  /** Coins this game paid, the levels it gained included (decision D33). */
+  coins: number;
+  /** Coins the player has now. */
+  coinsAfter: number;
+  /** Avatar pieces the levels gained unlocked (ids from avatar.ts). */
+  pieces: string[];
 }

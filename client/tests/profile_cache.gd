@@ -90,6 +90,9 @@ func _run() -> void:
 	if main3._profile_label.text != "Level 7" or not main3._showing_saved:
 		return _fail("the saved profile should show before the sign-in")
 	_net.user_id = "user-b"
+	_net._drop_other_account_profile()
+	if _net.coins != 0 or FileAccess.file_exists(_net.PROFILE_CACHE_PATH):
+		return _fail("another account's coins and file should go, got %s" % _net.coins)
 	main3._drop_other_saved()
 	if main3._profile_label.text != "Level 1" or _net.swag != "" or Cosmetics.table != Cosmetics.DEFAULT_TABLE:
 		return _fail("another account's level, swag and table should go, got %s %s %s" % [main3._profile_label.text, _net.swag, Cosmetics.table])

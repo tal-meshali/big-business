@@ -298,11 +298,7 @@ func _make_client() -> void:
 ## device-id and social sign-ins so they behave identically after auth.
 func _open_socket() -> bool:
 	user_id = session.user_id
-	# Signed in to another account than the saved profile's: it goes, and
-	# so does its swag (the lobby then shows this account's own, or none).
-	if FileAccess.file_exists(PROFILE_CACHE_PATH) and _read_profile().is_empty():
-		forget_profile()
-		swag = ""
+	_drop_other_account_profile()
 	# WHY: an existing account keeps its own name whatever the saved one
 	# says, and this is the name every other player sees. A stale token
 	# still carries the name from before the last change.
@@ -856,6 +852,16 @@ func _patch_profile(key: String, value: Variant, who: String) -> void:
 		value = merged
 	saved[key] = value
 	_save_profile(saved, who)
+
+
+## Signed in to another account than the saved profile's: it goes, and so
+## do the swag and coins it put up (the lobby then waits for this account's).
+## WHY coins after the forget: set_coins patches the file it would delete.
+func _drop_other_account_profile() -> void:
+	if FileAccess.file_exists(PROFILE_CACHE_PATH) and _read_profile().is_empty():
+		forget_profile()
+		swag = ""
+		set_coins(0)
 
 
 ## Forgets the saved profile (another account signed in). WHY not on

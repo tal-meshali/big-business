@@ -18,7 +18,7 @@ const SETTINGS_PATH := "user://settings.cfg"
 const MIX_RATE := 22050
 const VOICES := 6
 ## Names every caller may play; `play` ignores anything else.
-const NAMES := ["deal", "place", "coin", "gold", "turn", "tick", "fanfare"]
+const NAMES := ["deal", "place", "coin", "gold", "turn", "tick", "fanfare", "gavel"]
 ## Sounds whose pitch drifts a little on each play. The bells (turn, gold,
 ## fanfare) and the countdown tick stay in tune.
 const DRIFT := {"deal": 0.04, "place": 0.03, "coin": 0.02}
@@ -167,6 +167,12 @@ static func _build() -> void:
 	# Countdown: a woody tock. Short, so it needs more level than the rest
 	# to be noticed (table.gd plays it at -4 dB).
 	_streams["tick"] = [_wav(_mix([_tone(659.0, 0.06, 50.0, 0.3, MARIMBA), _slide(0.03, 0.06, 1100.0, 700.0, 3)]))]
+	# Dividend day's gavel: two soft knocks of wood on wood, the first the
+	# louder one.
+	_streams["gavel"] = [_wav(_mix([
+		_thump(300.0, 170.0, 0.22, 0.26),
+		_seq([[440.0, 0.13], [392.0, 0.0]], 0.09, 30.0, MARIMBA),
+		_slide(0.05, 0.14, 1600.0, 700.0, 41)]))]
 	_streams["fanfare"] = [_wav(_seq([[523.0, 0.15], [659.0, 0.15], [784.0, 0.15], [1047.0, 0.0]], 0.13, 4.5, BELL))]
 
 

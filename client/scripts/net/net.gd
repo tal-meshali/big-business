@@ -30,6 +30,10 @@ signal account_switched(provider_name: String)
 signal remote_config_updated
 ## The room's custom deck (CardArt.room_deck) or its pictures changed; cards redraw.
 signal custom_deck_changed
+## The account's coin balance (`coins`) changed.
+signal coins_changed(coins: int)
+## The account's avatar (`look`) changed.
+signal look_changed
 
 ## Reconnect attempts made quietly before the lobby says it is offline.
 ## WHY: a socket dropped while the phone sits idle usually comes back on the
@@ -97,6 +101,13 @@ var named: bool = false
 ## The account's swag tier (SwagTier.FOUNDER, SwagTier.DESIGNER or ""), from
 ## get_profile. Kept for the session only: the server is the source.
 var swag: String = ""
+## Coins the account can spend, as the server last said. Set through set_coins.
+var coins := 0
+## Counts what AvatarApi writes, at the sending and at the answer.
+var avatar_writes := 0
+## What the account's avatar wears (AvatarLook). Kept in the settings, so
+## the lobby shows it before the server has answered and while offline.
+var look: Dictionary = {}
 ## True while the current match is the tutorial (coach overlay on).
 var tutorial_mode: bool = false
 ## True while the current match is a game against bots (play_bots), so Play
@@ -199,6 +210,7 @@ func _load_settings() -> void:
 		for id in cfg.get_value("social", "muted", PackedStringArray()):
 			muted[String(id)] = true
 		provider = String(cfg.get_value("player", "provider", ""))
+		look = AvatarLook.normalize(cfg.get_value("player", "look", {}))
 		var bots: Variant = cfg.get_value("play", "bots", DEFAULT_BOTS)
 		if bots is int or bots is float:
 			bot_count = clampi(int(bots), MIN_BOTS, MAX_BOTS)
@@ -213,6 +225,7 @@ func save_settings() -> void:
 	cfg.set_value("player", "name", display_name)
 	cfg.set_value("player", "named", named)
 	cfg.set_value("player", "provider", provider)
+	cfg.set_value("player", "look", look)
 	cfg.set_value("social", "muted", PackedStringArray(muted.keys()))
 	cfg.set_value("play", "bots", bot_count)
 	cfg.save(SETTINGS_PATH)
@@ -733,7 +746,10 @@ func _join_match(id: String, code: String = "", watch: bool = false, leaves: int
 	# WHY before the join: the game's first view can come before its answer,
 	# and clearing it then left the table empty until somebody moved.
 	last_view = {}
-	last_earnings = {}
+	# WHY not on a rejoin: a connection lost while dividend day plays would take
+	# the receipt with it, and a finished match may be gone and never resend it.
+	if id != match_id:
+		last_earnings = {}
 	var metadata = {"code": code} if not code.is_empty() else null
 	if watch:
 		metadata = {"watch": "1"}
@@ -837,12 +853,16 @@ func send_emote(emote_id: String) -> void:
 ## Progression: {progress: {...}, dailyAvailable: bool, quests, trackXp,
 ## unlocked, equipped, track}, or {} on failure. Applies the equipped cosmetics.
 func get_profile() -> Dictionary:
+	var writes := avatar_writes
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "get_profile", "{}")
 	if rpc.is_exception():
 		return {}
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	Cosmetics.apply_equipped(data.get("equipped", {}))
 	swag = SwagTier.normalize(String(data.get("swag", "")))
+	# Read before a purchase or a new outfit, answered after it: old news.
+	if writes == avatar_writes:
+		_take_progress(data)
 	return data
 
 
@@ -851,7 +871,44 @@ func claim_daily() -> Dictionary:
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "claim_daily", "{}")
 	if rpc.is_exception():
 		return {}
-	return JSON.parse_string(rpc.payload)
+	var data: Dictionary = JSON.parse_string(rpc.payload)
+	_take_progress(data)
+	return data
+
+
+## The coins and the avatar in an answer that carries `progress`.
+func _take_progress(data: Dictionary) -> void:
+	var p: Dictionary = data.get("progress", {})
+	# A server from before avatars sends neither.
+	if not p.has("coins"):
+		return
+	set_coins(int(p["coins"]))
+	set_look(p.get("look"))
+
+
+## What the player's avatar wears, known or not yet.
+func my_look() -> Dictionary:
+	return look if not look.is_empty() else AvatarLook.starter(user_id)
+
+
+func set_coins(value: int) -> void:
+	if value == coins:
+		return
+	coins = value
+	coins_changed.emit(coins)
+
+
+## `raw` is the look the server holds, null for a player who never dressed:
+## they get the starter look everybody else sees them in.
+func set_look(raw: Variant) -> void:
+	var fresh := AvatarLook.normalize(raw)
+	if fresh.is_empty():
+		fresh = AvatarLook.starter(user_id)
+	if fresh == look:
+		return
+	look = fresh
+	save_settings()
+	look_changed.emit()
 
 
 ## Top season records plus the caller's own. Returns [] on failure.
@@ -931,6 +988,8 @@ func _on_match_state(state: NakamaRTAPI.MatchData) -> void:
 		Protocol.OP_EARNINGS:
 			if data is Dictionary:
 				last_earnings = data
+				if data.has("coinsAfter"):
+					set_coins(int(data["coinsAfter"]))
 				earnings_received.emit(data)
 		Protocol.OP_DECK:
 			# A Plus member's deck in quick play shows only to players who opted in.
@@ -1283,7 +1342,7 @@ func list_friends() -> Array:
 			continue
 		# WHY the username only: Nakama fills display_name from an Apple or
 		# Google profile, which the name rules never saw.
-		rows.append({"userId": f.user.id, "name": f.user.username, "online": f.user.online, "state": int(f.state), "swag": SwagTier.from_metadata(f.user.metadata)})
+		rows.append({"userId": f.user.id, "name": f.user.username, "online": f.user.online, "state": int(f.state), "swag": SwagTier.from_metadata(f.user.metadata), "look": AvatarLook.from_metadata(f.user.metadata, f.user.id)})
 	return rows
 
 
@@ -1393,7 +1452,9 @@ func claim_quest(id: String) -> Dictionary:
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "claim_quest", JSON.stringify({"id": id}))
 	if rpc.is_exception():
 		return {}
-	return JSON.parse_string(rpc.payload)
+	var data: Dictionary = JSON.parse_string(rpc.payload)
+	_take_progress(data)
+	return data
 
 
 ## Equips an unlocked cosmetic ("cardBack" or "table"): {ok, equipped}, or {} on failure.
@@ -1562,6 +1623,8 @@ func _switch_to_social(name: String, token: String) -> bool:
 	# Another account: whether it has a name is not known until it says.
 	named = false
 	swag = ""
+	set_coins(0)
+	look = {}
 	provider = name
 	save_settings()
 	if not await _open_socket():

@@ -80,17 +80,18 @@ static func draw_disc(ci: CanvasItem, c: Vector2, r: float, u: float, fill: Colo
 	return inner2 - line
 
 
-## The medal on the avatar's upper right: the crown or the paint brush on
+## The medal on the avatar's lower right, on the shoulder, where it hides
+## neither the face nor the hat: the crown or the paint brush on
 ## an enamel disc in the ring's colour. Nothing for no tier. `dim` greys
 ## every colour in it, as draw_disc does for an away seat. `reach` is how
 ## far out its centre sits and `scale` its radius, both as parts of `r`:
 ## seats pull it in (SEAT_REACH, SEAT_SCALE) to stay inside the timer.
-static func draw_medal(ci: CanvasItem, c: Vector2, r: float, u: float, tier: String, dim := false, reach := 0.9, scale := 0.48) -> void:
+static func draw_medal(ci: CanvasItem, c: Vector2, r: float, u: float, tier: String, dim := false, reach := 0.92, scale := 0.42) -> void:
 	if tier.is_empty():
 		return
 	var cols := ring_colors(tier)
-	var m := maxf(r * scale, 6.5 * u)
-	var at := c + Vector2.from_angle(-PI / 4.0) * r * reach
+	var m := maxf(r * scale, 6.0 * u)
+	var at := c + Vector2.from_angle(PI / 4.0) * r * reach
 	var edge := maxf(1.0, 1.1 * u)
 	var ink := UiTheme.OUTLINE
 	# A drop of ink below, like the coins, so the medal sits on the avatar.
@@ -112,8 +113,8 @@ static func draw_medal(ci: CanvasItem, c: Vector2, r: float, u: float, tier: Str
 ## Where seats put the medal: closer in and a little smaller, so the turn
 ## timer around the avatar (r + 1.3 to r + 5.7 points) covers at most its
 ## rim, never the crown or brush.
-const SEAT_REACH := 0.75
-const SEAT_SCALE := 0.42
+const SEAT_REACH := 0.78
+const SEAT_SCALE := 0.36
 
 
 static func _tone(col: Color, dim: bool) -> Color:

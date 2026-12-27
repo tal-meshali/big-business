@@ -54,10 +54,13 @@ export function fakeNk(visionAnswer: unknown = null) {
   const nk = {
     storageRead: (reqs: nkruntime.StorageReadRequest[]) => reqs.map((r) => rows.get(id(r.collection, r.key, r.userId || ''))).filter((o): o is nkruntime.StorageObject => !!o),
     storageWrite: (reqs: nkruntime.StorageWriteRequest[]) => {
+      // All or nothing, like Nakama: every version is checked before any row is written.
       for (const r of reqs) {
         const prev = rows.get(id(r.collection, r.key, r.userId || ''));
         if (r.version === '*' && prev) throw new Error('version conflict');
         if (r.version && r.version !== '*' && (!prev || prev.version !== r.version)) throw new Error('version conflict');
+      }
+      for (const r of reqs) {
         rows.set(id(r.collection, r.key, r.userId || ''), {
           collection: r.collection, key: r.key, userId: r.userId || '', value: JSON.parse(JSON.stringify(r.value)), version: String(++serial),
           permissionRead: r.permissionRead ?? 1, permissionWrite: r.permissionWrite ?? 1, createTime: 0, updateTime: 0,

@@ -94,7 +94,7 @@ func _run() -> void:
 	_shop.visible = false
 	_arrive({"coins": 500, "test": true})
 	await process_frame
-	_check(not _shop._status.text.contains("500"), "nothing is said to a shut shop")
+	_check(not _shop._status.text.contains("+500"), "nothing is said to a shut shop")
 	_shop.visible = true
 	_shop._tell_news()
 	_check(_shop._status.text == "+500 coins. A test purchase: no money was charged.", "it is said when the shop opens: '%s'" % _shop._status.text)

@@ -29,6 +29,9 @@ var _join_error := ""
 # Matches ROOM_CODE_RE in server/src/match/input.ts.
 const ROOM_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 var _status: Label
+var _offline_note: Label
+var _bots_button: Button
+var _bots_hint: Label
 var _lobby_label: Label
 var _buttons: Array[Button] = []
 var _ready_button: Button
@@ -107,6 +110,9 @@ var keyboard_override := -1.0
 const LOBBY_SHEET := &"lobby_sheet"
 ## The lobby's line while the connection is down and Net keeps trying.
 const OFFLINE_TEXT := "Could not reach the server. Trying again…"
+const OFFLINE_NOTE := "Offline: bot games are practice, no XP or quests."
+const BOTS_HINT := "Tap a table size to start. More bots, fewer turns for you."
+const BOTS_HINT_OFFLINE := "Practice game: no XP or quests. More bots, fewer turns for you."
 
 
 func _ready() -> void:
@@ -117,6 +123,8 @@ func _ready() -> void:
 	var saved := Net.cached_profile()
 	_showing_saved = not saved.is_empty()
 	_apply_profile(saved, true)
+	# Back from a game while the server is still out of reach.
+	_sync_offline()
 	Net.connected.connect(_on_connected)
 	Net.connection_failed.connect(_on_failed)
 	Net.lobby_updated.connect(_on_lobby)
@@ -125,6 +133,8 @@ func _ready() -> void:
 	Net.account_switched.connect(_on_account_switched)
 	Net.remote_config_updated.connect(_apply_remote_config)
 	Net.offline_changed.connect(_on_offline_changed)
+	# Back online: the note goes and Bots waits for the account, as before.
+	Net.connected.connect(_sync_offline)
 	# WHY: a Connect press while offline says "Connecting to…"; the next
 	# attempt that fails puts the offline line back.
 	Net.reconnecting.connect(func(_a: int) -> void:
@@ -197,6 +207,13 @@ func _build() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.max_lines_visible = 2
 	box.add_child(_status)
+	# Said once while there is no server: what still works, and that it is
+	# practice (D31). Hidden online.
+	_offline_note = UiTheme.body(OFFLINE_NOTE, _px(UiTheme.TYPE_LABEL), UiTheme.LILAC)
+	_offline_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_offline_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_offline_note.visible = false
+	box.add_child(_offline_note)
 
 	_play_box = VBoxContainer.new()
 	_play_box.add_theme_constant_override("separation", _px(10))
@@ -213,6 +230,7 @@ func _build() -> void:
 	lead.size_flags_stretch_ratio = 1.15
 	hand.add_child(lead)
 	var bots := _add_button(hand, "Bots", _open_bots_sheet)
+	_bots_button = bots
 	var rules := _add_button(hand, "Learn", _on_how_to_play, true)
 	Hand.decorate(bots, 1, _s)
 	Hand.decorate(rules, 2, _s)
@@ -757,7 +775,8 @@ func _build_bots_sheet() -> void:
 	var sheet := _sheet("Play against bots")
 	_bots_sheet = sheet["root"]
 	var body: VBoxContainer = sheet["body"]
-	body.add_child(UiTheme.body("Tap a table size to start. More bots, fewer turns for you.", _px(UiTheme.TYPE_BODY), UiTheme.OUTLINE))
+	_bots_hint = UiTheme.body(BOTS_HINT, _px(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
+	body.add_child(_bots_hint)
 	var sizes := _row(body)
 	_bot_buttons.clear()
 	for n in range(Net.MIN_BOTS, Net.MAX_BOTS + 1):
@@ -779,6 +798,7 @@ func _build_bots_sheet() -> void:
 
 
 func _open_bots_sheet() -> void:
+	_bots_hint.text = BOTS_HINT_OFFLINE if _plays_offline() else BOTS_HINT
 	for b in _bot_buttons:
 		b.theme_type_variation = "PrimaryButton" if int(b.get_meta("bots")) == Net.bot_count else ""
 	SheetMotion.open(_bots_sheet)
@@ -1098,6 +1118,27 @@ func _set_online_buttons(enabled: bool) -> void:
 	for b in _buttons:
 		b.disabled = not enabled
 	_sync_join()
+	_sync_offline()
+
+
+## With no server, bot games and the tutorial run on the phone instead
+## (Net.play_offline): their buttons stay on and the note says so.
+func _sync_offline() -> void:
+	var local := _plays_offline()
+	if local != _offline_note.visible:
+		_offline_note.visible = local
+		if local:
+			# A short fade, so the line arriving does not just pop in.
+			_offline_note.modulate.a = 0.0
+			_offline_note.create_tween().tween_property(_offline_note, "modulate:a", 1.0, 0.15).set_ease(Tween.EASE_OUT)
+	_bots_button.disabled = not (local or _online_actions_ready)
+	for b in _bot_buttons:
+		b.disabled = _bots_button.disabled
+
+
+## True when a game started now would be played on this phone.
+func _plays_offline() -> bool:
+	return not _online_actions_ready and Net.unreachable
 
 
 func _on_ready_pressed() -> void:
@@ -1479,6 +1520,10 @@ func _on_play_bots(count: int) -> void:
 		_in_lobby = false
 		_room_code = ""
 		_friends_panel.room_code = ""
+	if _plays_offline():
+		_status.text = "Starting an offline game…"
+		_in_lobby = await Net.play_offline(count)
+		return
 	_status.text = "Starting a game against bots…"
 	_in_lobby = await Net.play_bots(count)
 
@@ -1489,10 +1534,14 @@ func _on_help() -> void:
 		HelpScreen.open_over(self)
 
 
-# The guided match needs a server. The illustrated rules work immediately.
+# The guided match, on the server or (with none to reach) on the phone.
+# While it is still connecting, the illustrated rules open at once instead.
 func _on_how_to_play() -> void:
 	if _online_actions_ready:
 		_on_tutorial()
+	elif _plays_offline():
+		_status.text = "Starting the tutorial…"
+		_in_lobby = await Net.start_offline_tutorial()
 	else:
 		_on_help()
 

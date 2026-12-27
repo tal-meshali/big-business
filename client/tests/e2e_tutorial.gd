@@ -4,6 +4,8 @@ extends SceneTree
 ## card, then plays a sensible move (the coached one while the first turns
 ## are restricted), until dividend day.
 ## Run: godot --headless --path client --script res://tests/e2e_tutorial.gd
+## With `-- --offline` it plays the tutorial on the phone (Net.start_offline_tutorial)
+## with no server, its bots sped up; the coach must see the same game.
 
 
 func _init() -> void:
@@ -12,24 +14,42 @@ func _init() -> void:
 
 func _run() -> void:
 	var net: Node = root.get_node("Net")
-	net.host = "127.0.0.1"
-	if not await net.connect_to_server():
-		print("E2E TUTORIAL FAILED: could not connect")
-		quit(1)
-		return
-	if not await net.start_tutorial():
-		print("E2E TUTORIAL FAILED: start_tutorial")
-		quit(1)
-		return
+	var offline := OS.get_cmdline_user_args().has("--offline")
+	if offline:
+		net.local_overrides = {"speed": 20.0}
+		if not await net.start_offline_tutorial():
+			print("E2E TUTORIAL FAILED: start_offline_tutorial")
+			quit(1)
+			return
+	else:
+		net.host = "127.0.0.1"
+		if not await net.connect_to_server():
+			print("E2E TUTORIAL FAILED: could not connect")
+			quit(1)
+			return
+		if not await net.start_tutorial():
+			print("E2E TUTORIAL FAILED: start_tutorial")
+			quit(1)
+			return
 	var table = load("res://scenes/table.tscn").instantiate()
 	root.add_child(table)
-	await process_frame
 	if table.coach == null:
 		print("E2E TUTORIAL FAILED: coach not attached in tutorial mode")
 		quit(1)
 		return
+	# Listening before the first view, which offline comes on the next frame.
 	var shown: Array = []
 	table.coach.step_shown.connect(func(id: String) -> void: shown.append(id))
+	await process_frame
+	if offline:
+		# The server's deal of TUTORIAL_SEED with the learner rotated first
+		# (createGame in server/src/engine, handler.ts startGame).
+		var first: Dictionary = net.last_view
+		var hand: Array = first["seats"][0].get("hand", []).map(func(c: Dictionary) -> int: return int(c["id"]))
+		if int(first["you"]) != 0 or int(first["active"]) != 0 or hand != [24, 7, 27]:
+			print("E2E TUTORIAL FAILED: not the server's tutorial deal: you=%s active=%s hand=%s" % [first["you"], first["active"], hand])
+			quit(1)
+			return
 	var errors := 0
 	net.server_error.connect(func(m: String) -> void:
 		errors += 1

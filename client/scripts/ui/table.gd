@@ -24,6 +24,9 @@ extends Control
 ## confirmation, dividend day, the wait for the next game, reconnecting, and the close-up of a held card.
 
 const FLY_TIME := 0.35
+## Under the standings when there is no earnings report to show.
+const AWAY_TEXT := "You were away, so a bot finished this game for you. It paid no XP."
+const PRACTICE_TEXT := "Practice game: no XP or quests."
 const COIN_TIME := 0.3
 ## Height of the bottom bar's buttons (before _px).
 const BUTTON_H := 50
@@ -654,7 +657,7 @@ func _build_result_panel() -> void:
 	_result_label = UiTheme.body("", _px(UiTheme.TYPE_LABEL), UiTheme.INK_SOFT)
 	result_box.add_child(_result_label)
 	# Why there is no earnings report: said once, plainly (see _render_result).
-	_result_away = UiTheme.body("You were away, so a bot finished this game for you. It paid no XP.", _px(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
+	_result_away = UiTheme.body(AWAY_TEXT, _px(UiTheme.TYPE_LABEL), UiTheme.OUTLINE)
 	_result_away.visible = false
 	result_box.add_child(_result_away)
 	var result_buttons := HBoxContainer.new()
@@ -1260,6 +1263,10 @@ func _on_seat_menu(id: int) -> void:
 ## a game it tries until the network is back (Net._try_reconnect).
 ## On the results the standings stay in view: there is no game to rejoin.
 func _on_reconnecting(_attempt: int) -> void:
+	# The lobby's background retries go on during an offline game; they
+	# have nothing to do with its moves.
+	if Net.is_local_game():
+		return
 	# A play sent into the dropped connection may never have arrived.
 	_drag.give_up()
 	# WHY the match check: a reconnect with no match to rejoin is the
@@ -1276,6 +1283,9 @@ func _is_over() -> bool:
 
 
 func _on_reconnected() -> void:
+	# An offline game never had a connection to lose (Net.is_local_game).
+	if Net.is_local_game():
+		return
 	# A "Start with bots" sent into the dropped connection never arrived.
 	if _next_game == NextGame.LOBBY:
 		_wait_start.disabled = false
@@ -1289,7 +1299,7 @@ func _on_reconnected() -> void:
 func _on_connection_failed(_reason: String) -> void:
 	# WHY: a failure while a reconnect runs is that reconnect's business;
 	# in a game it keeps trying until the network is back.
-	if Net.is_reconnecting() or _is_over():
+	if Net.is_reconnecting() or _is_over() or Net.is_local_game():
 		return
 	_show_reconnect("Could not reach the server.", true)
 
@@ -1443,8 +1453,9 @@ func _on_leave() -> void:
 
 
 ## True while you hold a seat in a real game that is not over yet.
+## Offline nothing is counted and nobody plays on, so Leave just leaves.
 func _can_forfeit() -> bool:
-	return not Net.tutorial_mode and _my_seat >= 0 and not view.is_empty() and view.get("phase") != "ended"
+	return not Net.tutorial_mode and not Net.is_local_game() and _my_seat >= 0 and not view.is_empty() and view.get("phase") != "ended"
 
 
 func _on_leave_pressed() -> void:
@@ -2325,7 +2336,13 @@ func _render_result(seats: Array) -> void:
 	# A seat left to time out is finished by a bot and paid nothing (the
 	# server's awards.ts); the standings say so in place of the report.
 	var mine: Dictionary = seats[_my_seat] if _my_seat >= 0 and _my_seat < seats.size() else {}
-	_result_away.visible = bool(mine.get("isBot", false)) and not Net.tutorial_mode
+	# Offline the note says why there is no report at all (D31).
+	if Net.is_local_game() and not Net.tutorial_mode:
+		_result_away.text = PRACTICE_TEXT
+		_result_away.visible = true
+	else:
+		_result_away.text = AWAY_TEXT
+		_result_away.visible = bool(mine.get("isBot", false)) and not Net.tutorial_mode
 	for child in _result_rows.get_children():
 		_result_rows.remove_child(child)
 		child.queue_free()

@@ -33,14 +33,19 @@ var tagline := "Independent investor":
 		tagline = v
 		queue_redraw()
 ## The player's swag (Swag.FOUNDER / Swag.DESIGNER, "" for none): the ring
-## and medal on the avatar, and the role on the footer.
+## (in a plain frame) and medal on the avatar, and the role on the footer.
 var swag := "":
 	set(v):
 		swag = Swag.normalize(v)
 		queue_redraw()
 var face_up := true
+## The player's avatar (AvatarLook).
+var look := {}:
+	set(v):
+		look = v
+		queue_redraw()
 ## Fill of the avatar disc (the local player's colour at the table).
-var avatar_color := SeatView.AVATARS[0]
+var avatar_color := AvatarView.BACKS[0]
 
 var _back: CardView
 ## The back is drawn in CardView's own 120 x 168 units; this viewport
@@ -217,27 +222,19 @@ func _draw() -> void:
 		_draw_sheen(u)
 
 
-## A gold sunburst with the avatar disc and the player's initial on it.
+## A gold sunburst with the player's avatar on it.
 func _draw_avatar(c: Vector2, r: float, u: float) -> void:
 	var rays := 12
 	for i in rays:
 		var a := TAU * i / rays - PI / 2.0
 		var w := TAU / rays * 0.25
 		draw_colored_polygon(PackedVector2Array([c, c + Vector2.from_angle(a - w) * r, c + Vector2.from_angle(a + w) * r]), Color(UiTheme.GOLD, 0.55))
-	var disc := r * 0.62
+	var disc := r * 0.76
 	draw_circle(c + Vector2(0, 2 * u), disc + 2.2 * u, Companies.INK, true, -1.0, true)
-	if swag.is_empty():
-		draw_circle(c, disc + 2.2 * u, Companies.INK, true, -1.0, true)
-		draw_circle(c, disc + 1.0 * u, Color.WHITE, true, -1.0, true)
-		draw_circle(c, disc - 1.2 * u, avatar_color, true, -1.0, true)
-	else:
-		Swag.draw_disc(self, c, disc + 2.2 * u, u, avatar_color, swag)
-	var initial := player_name.strip_edges().substr(0, 1).to_upper() if not player_name.strip_edges().is_empty() else "?"
-	var font := UiTheme.display_font()
-	var px := int(disc * 1.05)
-	var w := font.get_string_size(initial, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	draw_string(font, c + Vector2(-w / 2.0, px * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.OUTLINE)
-	Swag.draw_medal(self, c, disc + 2.2 * u, u, swag)
+	if look.is_empty():
+		draw_circle(c, disc + 2.2 * u, avatar_color, true, -1.0, true)
+		return
+	AvatarView.portrait(self, c, disc + 2.2 * u, u, look, avatar_color, swag)
 
 
 ## A slanted streak of light inside the card's border.

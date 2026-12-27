@@ -104,12 +104,18 @@ func show_report(e: Dictionary) -> void:
 		note.add_child(_text("Games with other people pay double.", UiTheme.TYPE_LABEL, UiTheme.INK_SOFT))
 		paid.add_child(note)
 	paid.add_child(_level_plate())
+	if int(e.get("coins", 0)) > 0:
+		paid.add_child(_coins_row(int(e["coins"]), int(e.get("coinsAfter", 0))))
 	var moved := _group()
 	if int(e.get("seasonPoints", 0)) > 0:
 		moved.add_child(_season_row(int(e.get("seasonPoints", 0))))
 	var unlocked: Array = e.get("unlocked", [])
 	if not unlocked.is_empty():
 		moved.add_child(_unlock_row(unlocked))
+	# Pieces this build cannot draw are left for the update that can.
+	var pieces: Array = e.get("pieces", []).filter(func(id: String) -> bool: return not AvatarLook.slot_of(id).is_empty())
+	if not pieces.is_empty():
+		moved.add_child(_pieces_row(pieces))
 	# One quest, the one the server lists first: the nearest thing to aim at.
 	var open: Array = e.get("quests", [])
 	if not open.is_empty():
@@ -440,6 +446,48 @@ func _unlock_row(ids: Array) -> Control:
 	what.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(what)
 	col.add_child(_text("%s in Quests, on the Looks tab." % ("Choose it" if one else "Choose one"), UiTheme.TYPE_LABEL, UiTheme.INK_SOFT))
+	return well
+
+
+## Coins to spend on the avatar (gold ones: capital is copper).
+func _coins_row(coins: int, after: int) -> Control:
+	var well := UiTheme.well()
+	var h := _row(10)
+	well.add_child(h)
+	var coin := Control.new()
+	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coin.custom_minimum_size = Vector2(_px(30), _px(26))
+	coin.draw.connect(func() -> void: CapitalChip.coin(coin, coin.size / 2.0, _px(12), true))
+	h.add_child(coin)
+	var what := _text("Coins", UiTheme.TYPE_BODY, UiTheme.OUTLINE)
+	what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(what)
+	h.add_child(_text("%s in all" % grouped(after), UiTheme.TYPE_LABEL, UiTheme.INK_SOFT))
+	h.add_child(_text("+%d" % coins, UiTheme.TYPE_HEADING, UiTheme.OUTLINE, true))
+	return well
+
+
+## Avatar pieces a new level brought, on the player's own avatar.
+func _pieces_row(ids: Array) -> Control:
+	var one := ids.size() == 1
+	var well := UiTheme.well()
+	var h := _row(10)
+	well.add_child(h)
+	for id: String in ids.slice(0, 2):
+		var slot := AvatarLook.slot_of(id)
+		var tile := AvatarTile.make({"id": id, "slot": slot, "owned": true}, UiTheme.dp_scale() * 0.7)
+		tile.focus_mode = Control.FOCUS_NONE
+		tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.custom_minimum_size = Vector2(_px(48), _px(54))
+		tile.look = Net.my_look().merged({slot: id}, true)
+		h.add_child(tile)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(col)
+	col.add_child(_text("New for your avatar" if one else "%d new for your avatar" % ids.size(), UiTheme.TYPE_BODY, UiTheme.OUTLINE))
+	col.add_child(_text("Put %s on in your profile." % ("it" if one else "them"), UiTheme.TYPE_LABEL, UiTheme.INK_SOFT))
 	return well
 
 

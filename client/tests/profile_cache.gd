@@ -19,7 +19,7 @@ func _run() -> void:
 	# Nothing listens on port 9: no answer will come.
 	_net.set_server_address("127.0.0.1:9")
 	var profile := {
-		"progress": {"level": 7, "xp": Leveling.span(7).x + 50, "streak": 5, "gamesPlayed": 40, "wins": 12},
+		"progress": {"level": 7, "xp": Leveling.span(7).x + 50, "streak": 5, "gamesPlayed": 40, "wins": 12, "coins": 345, "look": {"kind": "giraffe"}},
 		"dailyAvailable": true,
 		"swag": "founder",
 		"equipped": {},
@@ -37,8 +37,10 @@ func _run() -> void:
 		return _fail("the saved streak should show at once, got '%s'" % main._streak_label.text)
 	if int(main._xp_bar.value) != Leveling.span(7).x + 50:
 		return _fail("the saved XP should fill the bar, got %s" % main._xp_bar.value)
-	if _net.swag != "founder" or not main._avatar_ring.visible:
+	if _net.swag != "founder" or main._avatar.tier != "founder":
 		return _fail("the saved swag should be on the avatar")
+	if _net.coins != 345 or main._avatar.look.get("kind") != "giraffe":
+		return _fail("the saved coins and look should show, got %s %s" % [_net.coins, main._avatar.look.get("kind")])
 	if not main._daily_button.disabled:
 		return _fail("a saved daily gift may be stale: it waits for the server")
 	main.queue_free()
@@ -57,6 +59,10 @@ func _run() -> void:
 	Cosmetics.set_slot("table", "table_burgundy")
 	if _net._read_profile()["equipped"].get("table") != "table_navy" or Cosmetics.table != "table_burgundy":
 		return _fail("patching should save, and a plain read should not apply it")
+	# Coins and look keep the file up to date, the rest of progress stays.
+	_net.set_coins(500)
+	if int(_net._read_profile()["progress"].get("coins", 0)) != 500 or int(_net._read_profile()["progress"].get("level", 0)) != 7:
+		return _fail("new coins should be saved without losing the level")
 	_net._patch_profile("progress", {"level": 9}, "user-b")
 	if int(_net._read_profile()["progress"].get("level", 0)) != 7:
 		return _fail("an answer for another account must not patch this one's file")
@@ -64,7 +70,7 @@ func _run() -> void:
 	# A damaged file: wrong types are dropped, numbers kept in range.
 	var bad := FileAccess.open(_net.PROFILE_CACHE_PATH, FileAccess.WRITE)
 	bad.store_string(JSON.stringify({"user": "user-a", "profile": {
-		"progress": {"level": -3, "xp": [1], "streak": "x"}, "swag": 5, "equipped": [1, 2]}}))
+		"progress": {"level": -3, "xp": [1], "streak": "x", "coins": "lots", "look": 4}, "swag": 5, "equipped": [1, 2]}}))
 	bad.close()
 	var cleaned: Dictionary = _net.cached_profile()
 	if cleaned.get("progress") != {"level": 1} or cleaned.get("swag") != "" or cleaned.get("equipped") != {}:

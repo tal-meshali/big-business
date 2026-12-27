@@ -16,8 +16,6 @@ const W := 220.0
 const H := 104.0
 ## Design points between the capital and gold chips.
 const CHIP_GAP := 6.0
-## Avatar fills, by seat order from the local player.
-const AVATARS := [Color("#FFD98A"), Color("#9ED9B5"), Color("#A9C5F5"), Color("#F5B8A0"), Color("#D9C2F0"), Color("#F7C6D9"), Color("#BFE3F0")]
 
 var seat_index: int = -1
 var data: Dictionary = {}
@@ -31,7 +29,9 @@ var s: float = 1.85
 var strip := false
 ## Wide plates (one or two opponents) spell out "capital".
 var wide := false
-var avatar_color := AVATARS[1]
+var avatar_color := AvatarView.BACKS[1]
+## The seat's avatar (AvatarLook).
+var look: Dictionary = {}
 ## Capital pop: 0 to 1 per coin kind while a count that just changed
 ## ticks (swells and flashes gold). One "+3"/"-2" per kind shows right
 ## after its count where there is room, holds, then fades.
@@ -77,6 +77,7 @@ func _gui_input(event: InputEvent) -> void:
 func update(p_index: int, p_data: Dictionary, p_active: bool, p_me: bool, p_deadline: float, p_step_seconds: float) -> void:
 	seat_index = p_index
 	data = p_data
+	look = AvatarLook.of_seat(data)
 	is_active = p_active
 	is_me = p_me
 	deadline_ms = p_deadline
@@ -173,8 +174,8 @@ func capital_center(kind := "bronze") -> Vector2:
 
 func _avatar_local() -> Vector2:
 	if strip:
-		return Vector2(13 * s, size.y / 2.0)
-	return Vector2((8 + 15) * s, (6 + 15) * s + _lift())
+		return Vector2(16 * s, size.y / 2.0)
+	return Vector2((8 + 16) * s, (6 + 16) * s + _lift())
 
 
 func _lift() -> float:
@@ -202,27 +203,17 @@ func _draw() -> void:
 	var text := UiTheme.ui_font()
 	var display := UiTheme.display_font()
 	var c := _avatar_local()
-	var r := (13.0 if strip else 15.0) * s
-	var fill: Color = avatar_color if connected else avatar_color.lerp(Color.GRAY, 0.6)
-	# Ink edge, the ring (white, or the player's swag), then the avatar's
-	# own colour, as in the lobby.
-	var tier := Swag.normalize(String(data.get("swag", "")))
-	var inner := Swag.draw_disc(self, c, r, s, fill, tier, Color.WHITE if connected else UiTheme.LILAC, not connected)
-	var name_text := "You" if is_me else String(data.get("name", "?"))
-	var initial := name_text.substr(0, 1).to_upper()
-	# The initial keeps its size against the plain disc and shrinks with a
-	# swag ring's smaller fill, so it never touches the ring.
-	var ipx := int((12.0 if strip else 14.0) * s * minf(1.0, inner / (r - 2.6 * s)))
-	var iw := display.get_string_size(initial, HORIZONTAL_ALIGNMENT_LEFT, -1, ipx).x
-	draw_string(display, c + Vector2(-iw / 2.0, ipx * 0.36), initial, HORIZONTAL_ALIGNMENT_LEFT, -1, ipx, UiTheme.OUTLINE)
+	var r := (15.0 if strip else 16.0) * s
+	# The avatar in its frame, the role's medal on its shoulder.
 	# WHY before the timer arc: swag never covers the timer (engagement
-	# plan section 10); the arc runs over the medal's edge. Plates pull the
-	# medal in so the arc leaves the crown whole; the strip's smaller avatar
-	# keeps it out, where it would otherwise hide the initial.
+	# plan section 10); the arc runs over the medal's edge, and the plates
+	# pull the medal in so that it leaves the crown whole.
+	var tier := Swag.normalize(String(data.get("swag", "")))
+	var name_text := "You" if is_me else String(data.get("name", "?"))
 	if strip:
-		Swag.draw_medal(self, c, r, s, tier, not connected)
+		AvatarView.portrait(self, c, r, s, look, avatar_color, tier, not connected)
 	else:
-		Swag.draw_medal(self, c, r, s, tier, not connected, Swag.SEAT_REACH, Swag.SEAT_SCALE)
+		AvatarView.portrait(self, c, r, s, look, avatar_color, tier, not connected, Swag.SEAT_REACH, Swag.SEAT_SCALE)
 
 	# Timer arc around the avatar.
 	if is_active and deadline_ms > 0 and step_ms > 0:
@@ -273,7 +264,7 @@ func _draw() -> void:
 
 func _draw_strip(text: Font, c: Vector2, r: float, name_text: String, bronze: int, gold: int) -> void:
 	var px := int(13 * s)
-	var x := c.x + r + 8 * s
+	var x := c.x + r + 10 * s
 	var base := size.y / 2.0 + px * 0.36
 	draw_string(text, Vector2(x, base), name_text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.OUTLINE)
 	x += text.get_string_size(name_text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + 10 * s

@@ -9,7 +9,7 @@
  */
 import { trackMilestone } from './metrics';
 import { publishSwag } from './swag';
-import { activeOwned, entitlementsFromSubscriber, isKnownProduct, newlyOwned, normalizeOwned, PURCHASE_COLLECTION, PURCHASE_KEY, type OwnedRow } from './store';
+import { activeOwned, ALL_UNLOCKS, entitlementsFromSubscriber, isKnownProduct, newlyOwned, normalizeOwned, PURCHASE_COLLECTION, PURCHASE_KEY, type OwnedRow } from './store';
 
 const REVENUECAT_API = 'https://api.revenuecat.com/v1/subscribers/';
 const HTTP_TIMEOUT_MS = 5000;
@@ -25,6 +25,11 @@ export function readOwned(nk: nkruntime.Nakama, userId: string): OwnedRow {
   if (!row || row.permissionWrite !== 0) return normalizeOwned(null);
   const stored = normalizeOwned(row.value);
   return { ...stored, owned: activeOwned(stored, Date.now()) };
+}
+
+/** True for an account granted "all" (the owner's and the team's): it may use anything, avatar pieces included. */
+export function ownsEverything(nk: nkruntime.Nakama, userId: string): boolean {
+  return readOwned(nk, userId).granted.indexOf(ALL_UNLOCKS) >= 0;
 }
 
 export interface SyncResult {

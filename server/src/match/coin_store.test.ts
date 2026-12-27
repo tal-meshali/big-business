@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { COIN_PACKS, coinPurchases, coinRefund } from './coin_packs';
+import { COIN_PACKS, coinPurchases, coinRefund, packByProduct } from './coin_packs';
 import { COIN_PURCHASE_COLLECTION } from './store';
 import { loadProfile, saveProfile } from './profile';
 import { START_COINS } from './progression';
@@ -48,18 +48,21 @@ describe('coin packs', () => {
   });
 });
 
+const POCKET = packByProduct('bb_coins_pocket')!.coins;
+const STACK = packByProduct('bb_coins_stack')!.coins;
+
 describe('buying coins', () => {
   it('pays each purchase once, however often it is synced', () => {
     const s = shop();
     s.store.packs['bb_coins_stack'] = [{ id: 'a', sandbox: true }];
-    expect(s.sync()).toMatchObject({ configured: true, coins: 700, credited: [{ productId: 'bb_coins_stack', coins: 600, sandbox: true }] });
-    expect(s.sync().coins).toBe(700);
+    expect(s.sync()).toMatchObject({ configured: true, coins: START_COINS + STACK, credited: [{ productId: 'bb_coins_stack', coins: STACK, sandbox: true }] });
+    expect(s.sync().coins).toBe(START_COINS + STACK);
     s.hook({ type: 'NON_RENEWING_PURCHASE', app_user_id: ALICE });
-    expect(s.coins()).toBe(700);
+    expect(s.coins()).toBe(START_COINS + STACK);
     // The same pack bought again is a new purchase.
     s.store.packs['bb_coins_stack']!.push({ id: 'b' });
     s.store.packs['bb_coins_pocket'] = [{ id: 'c' }];
-    expect(s.sync().coins).toBe(START_COINS + 600 * 2 + 200);
+    expect(s.sync().coins).toBe(START_COINS + STACK * 2 + POCKET);
   });
 
   it('never pays one purchase to a second account', () => {
@@ -73,18 +76,18 @@ describe('buying coins', () => {
     const s = shop();
     s.store.packs['bb_coins_stack'] = [{ id: 'a' }];
     s.store.during = () => { s.store.during = () => {}; syncOwned(s.nk, logger, ENV, ALICE); };
-    expect(s.sync()).toMatchObject({ coins: 700, credited: [{ coins: 600 }] });
-    expect(s.coins()).toBe(700);
+    expect(s.sync()).toMatchObject({ coins: START_COINS + STACK, credited: [{ coins: STACK }] });
+    expect(s.coins()).toBe(START_COINS + STACK);
   });
 
   it('tells the app of coins the webhook paid while it was away, for a minute in case an answer is lost', () => {
     const s = shop();
     s.store.packs['bb_coins_stack'] = [{ id: 'a', sandbox: true }];
     s.hook({ type: 'NON_RENEWING_PURCHASE', app_user_id: ALICE });
-    expect(s.sync()).toMatchObject({ coins: 700, credited: [{ productId: 'bb_coins_stack', coins: 600, sandbox: true }] });
+    expect(s.sync()).toMatchObject({ coins: START_COINS + STACK, credited: [{ productId: 'bb_coins_stack', coins: STACK, sandbox: true }] });
     expect(s.sync().credited).toMatchObject([{ id: 'a' }]);
     const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61 * 1000);
-    expect(s.sync()).toMatchObject({ coins: 700, credited: [] });
+    expect(s.sync()).toMatchObject({ coins: START_COINS + STACK, credited: [] });
     later.mockRestore();
   });
 
@@ -97,7 +100,7 @@ describe('buying coins', () => {
     expect(s.sync()).toMatchObject({ coins: 100, credited: [], waiting: 1 });
     expect(() => s.hook({ type: 'NON_RENEWING_PURCHASE', app_user_id: ALICE })).toThrow('try again');
     n.storageWrite = write;
-    expect(s.sync()).toMatchObject({ coins: 700, waiting: 0 });
+    expect(s.sync()).toMatchObject({ coins: START_COINS + STACK, waiting: 0 });
   });
 
   it('accepts the answer for a player RevenueCat had not seen, and no answer without a player in it', () => {
@@ -105,7 +108,7 @@ describe('buying coins', () => {
     s.store.packs['bb_coins_stack'] = [{ id: 'a' }];
     s.store.entitlements = { founder: { expires_date: null, product_identifier: 'bb_founder' } };
     s.store.code = 201;
-    expect(s.sync()).toMatchObject({ coins: 700 });
+    expect(s.sync()).toMatchObject({ coins: START_COINS + STACK });
     s.store.raw = { message: 'odd' };
     expect(() => s.sync()).toThrow('store unavailable');
     expect(readOwned(s.nk, ALICE).owned).toContain('founder');
@@ -129,7 +132,7 @@ describe('buying coins', () => {
     s.store.entitlements = { founder: { expires_date: null, product_identifier: 'bb_founder' } };
     expect(s.sync()).toMatchObject({ coins: 100, credited: [], owned: [] });
     const open = { ...ENV, REVENUECAT_ALLOW_TEST_STORE: 'true' };
-    expect(call(rpcSyncPurchases, userCtx(ALICE, open), s.nk, {})).toMatchObject({ coins: 700 });
+    expect(call(rpcSyncPurchases, userCtx(ALICE, open), s.nk, {})).toMatchObject({ coins: START_COINS + STACK });
     expect(readOwned(s.nk, ALICE).owned).toContain('founder');
   });
 
@@ -146,7 +149,7 @@ describe('buying coins', () => {
     s.store.packs['bb_coins_stack'] = [{ id: 'a' }];
     s.sync();
     expect(() => saveProfile(s.nk, ALICE, row.progress, row.version)).toThrow();
-    expect(s.coins()).toBe(700);
+    expect(s.coins()).toBe(START_COINS + STACK);
   });
 
   it('a store outage changes nothing and asks RevenueCat to send the event again', () => {
@@ -158,7 +161,7 @@ describe('buying coins', () => {
     expect(s.coins()).toBe(100);
     s.store.code = 200;
     s.hook({ type: 'NON_RENEWING_PURCHASE', app_user_id: ALICE });
-    expect(s.coins()).toBe(700);
+    expect(s.coins()).toBe(START_COINS + STACK);
   });
 
   it('without the RevenueCat key nothing is sold or paid', () => {
@@ -180,12 +183,12 @@ describe('coin refunds', () => {
     const s = shop();
     s.store.packs['bb_coins_stack'] = [{ id: 'a', tx: 'T1' }, { id: 'b', tx: 'T2' }];
     s.sync();
-    expect(changeCoins(s.nk, ALICE, -1000)).toBe(true);
+    expect(changeCoins(s.nk, ALICE, 200 - STACK * 2)).toBe(true);
     s.hook(refund({ transaction_id: 'T1' }));
     s.hook(refund({ transaction_id: 'T1' }));
-    expect(s.coins()).toBe(300 - 600);
+    expect(s.coins()).toBe(300 - STACK);
     // The purchase still listed by RevenueCat is not paid again.
-    expect(s.sync()).toMatchObject({ coins: -300, credited: [{ id: 'b' }] });
+    expect(s.sync()).toMatchObject({ coins: 300 - STACK, credited: [{ id: 'b' }] });
   });
 
   it('find the purchase by its time when RevenueCat gave no store id', () => {
@@ -193,11 +196,11 @@ describe('coin refunds', () => {
     s.store.packs['bb_coins_stack'] = [{ id: 'a', at: '2026-12-26T10:00:00Z' }, { id: 'b', at: '2026-12-26T11:00:00Z' }];
     s.sync();
     s.hook(refund({ transaction_id: 'T9', purchased_at_ms: Date.parse('2026-12-26T11:00:00Z') + 321 }));
-    expect(s.coins()).toBe(700);
+    expect(s.coins()).toBe(START_COINS + STACK);
     s.hook(refund({ transaction_id: 'T9', purchased_at_ms: Date.parse('2026-12-26T11:00:00Z') }));
     // Nothing on record fits: asked for again, in case it overtook its purchase.
     expect(() => s.hook(refund({ transaction_id: 'T8', purchased_at_ms: Date.parse('2026-12-01T11:00:00Z') }))).toThrow('try again');
-    expect(s.coins()).toBe(700);
+    expect(s.coins()).toBe(START_COINS + STACK);
   });
 
   it('two alike bought in one second are refunded one by one, and only this player\'s', () => {
@@ -209,11 +212,11 @@ describe('coin refunds', () => {
     const at = Date.parse('2026-12-26T10:00:00Z');
     s.hook(refund({ transaction_id: 'T1', purchased_at_ms: at }));
     s.hook(refund({ transaction_id: 'T1', purchased_at_ms: at }));
-    expect(s.coins()).toBe(700);
+    expect(s.coins()).toBe(START_COINS + STACK);
     s.hook(refund({ transaction_id: 'T2', purchased_at_ms: at }));
     expect(s.coins()).toBe(100);
     expect(() => s.hook(refund({ transaction_id: 'T3', purchased_at_ms: at }))).toThrow('try again');
-    expect([s.coins(), s.coins(BOB)]).toEqual([100, 700]);
+    expect([s.coins(), s.coins(BOB)]).toEqual([100, START_COINS + STACK]);
   });
 
   it('matches by time when the event carries another id than the list did', () => {
@@ -235,7 +238,7 @@ describe('coin refunds', () => {
     s.hook(undone);
     s.hook(undone);
     s.hook(refund({ id: 'e1', transaction_id: 'T1' }));
-    expect(s.coins()).toBe(700);
+    expect(s.coins()).toBe(START_COINS + STACK);
     // Refunded once more, for good.
     s.hook(refund({ id: 'e2', transaction_id: 'T1' }));
     s.hook(refund({ id: 'e2', transaction_id: 'T1' }));
@@ -248,7 +251,7 @@ describe('coin refunds', () => {
     s.sync();
     (s.nk as unknown as { usersGetId: () => unknown[] }).usersGetId = () => [];
     expect(s.hook(refund({ transaction_id: 'T1' }))).toMatchObject({ ok: true });
-    expect(s.coins()).toBe(700);
+    expect(s.coins()).toBe(START_COINS + STACK);
   });
 });
 

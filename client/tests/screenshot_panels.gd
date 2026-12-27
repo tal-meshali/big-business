@@ -57,10 +57,10 @@ func _run() -> void:
 	shop.apply_catalog({
 		"configured": true, "coins": 340, "owned": ["table_walnut"],
 		"packs": [
-			{"productId": "bb_coins_pocket", "name": "Pocket money", "coins": 200},
-			{"productId": "bb_coins_stack", "name": "Coin stack", "coins": 600},
-			{"productId": "bb_coins_briefcase", "name": "Briefcase", "coins": 1500},
-			{"productId": "bb_coins_vault", "name": "Vault", "coins": 4000},
+			{"productId": "bb_coins_pocket", "name": "Pocket money", "coins": 500},
+			{"productId": "bb_coins_stack", "name": "Coin stack", "coins": 1500},
+			{"productId": "bb_coins_briefcase", "name": "Briefcase", "coins": 4000},
+			{"productId": "bb_coins_vault", "name": "Vault", "coins": 12000},
 		],
 		"skins": [
 			{"id": "back_gilded", "slot": "cardBack", "name": "Gilded", "coins": 400, "owned": false},

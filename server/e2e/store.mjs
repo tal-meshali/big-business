@@ -62,7 +62,7 @@ const coins = async (p) => (await p.call('store_catalog')).coins;
 const a = await player('Buyer');
 const cat = await a.call('store_catalog');
 same(cat.configured, true, 'the store is set up (is Nakama started with the stand-in?)');
-same(cat.packs.map((x) => x.coins), [200, 600, 1500, 4000], 'packs');
+same(cat.packs.map((x) => x.coins), [500, 1500, 4000, 12000], 'packs');
 const start = cat.coins;
 
 // 1. Once, whoever asks.
@@ -73,7 +73,7 @@ const answers = await Promise.all([
   webhook({ type: 'NON_RENEWING_PURCHASE', app_user_id: a.id, product_id: 'bb_coins_stack' }),
 ].map((x) => x.catch((e) => e)));
 same(answers.slice(3), [200, 200], 'webhooks');
-same(await coins(a), start + 600, 'one purchase, asked for five times');
+same(await coins(a), start + 1500, 'one purchase, asked for five times');
 const paid = answers.slice(0, 3).flatMap((x) => x.credited || []);
 paid.push(...(await a.call('sync_purchases')).credited);
 same([...new Set(paid.map((c) => c.id))].length, 1, 'purchases the player was told of');
@@ -82,13 +82,13 @@ log('a stack is paid once under parallel requests');
 // 2. The same stack again.
 await buy(a, 'bb_coins_stack', false);
 const again = await a.call('sync_purchases');
-same(again.credited.filter((c) => !paid.some((x) => x.id === c.id)).map(({ id, ...c }) => c), [{ productId: 'bb_coins_stack', coins: 600, sandbox: false }], 'second purchase');
-same(again.coins, start + 1200, 'coins after the second');
+same(again.credited.filter((c) => !paid.some((x) => x.id === c.id)).map(({ id, ...c }) => c), [{ productId: 'bb_coins_stack', coins: 1500, sandbox: false }], 'second purchase');
+same(again.coins, start + 3000, 'coins after the second');
 log('bought again, paid again');
 
 // 3. Coins buy looks.
 const skin = await a.call('buy_skin', { id: 'back_gilded', price: 400 });
-same([skin.coins, skin.owned], [start + 800, ['back_gilded']], 'buy_skin');
+same([skin.coins, skin.owned], [start + 2600, ['back_gilded']], 'buy_skin');
 same(await refused(a, 'buy_skin', { id: 'back_gilded', price: 400 }, 'a second gilded back'), 'already yours', 'bought twice');
 same((await a.call('equip_cosmetic', { slot: 'cardBack', id: 'back_gilded' })).ok, true, 'equip');
 same((await a.call('sync_purchases')).owned, ['back_gilded'], 'a sync keeps what coins bought');
@@ -106,12 +106,13 @@ log('Founder brings Designer and every skin');
 // 5. Refunds, on real Postgres. Spend first, so the balance goes below zero.
 await a.call('buy_skin', { id: 'back_blueprint', price: 300 });
 await a.call('buy_skin', { id: 'table_walnut', price: 350 });
+await a.call('avatar', { do: 'buy', id: 'top_space', price: 900 });
 const before = await coins(a);
 same(await refund(a, 'bb_coins_stack', first), 200, 'refund webhook');
-same(await coins(a), before - 600, 'a refund takes the coins');
+same(await coins(a), before - 1500, 'a refund takes the coins');
 await refund(a, 'bb_coins_stack', first);
-same(await coins(a), before - 600, 'a refund sent twice takes them once');
-if (before - 600 >= 0) fail('the test meant to go below zero');
+same(await coins(a), before - 1500, 'a refund sent twice takes them once');
+if (before - 1500 >= 0) fail('the test meant to go below zero');
 same((await a.call('sync_purchases')).credited.length, 1, 'a refunded stack is neither paid nor told again');
 same((await a.call('store_catalog')).owned.length, 3, 'what the coins bought stays');
 const r = await player('Refund');
@@ -122,7 +123,7 @@ same(await coins(r), start, 'two alike without store ids, both refunded, one tol
 const undo = { type: 'REFUND_REVERSED', app_user_id: r.id, product_id: 'bb_coins_stack', transaction_id: twins[0].storeTx, purchased_at_ms: twins[0].at };
 await webhook(undo);
 await webhook(undo);
-same(await coins(r), start + 600, 'a refund undone returns the coins once');
+same(await coins(r), start + 1500, 'a refund undone returns the coins once');
 same(await webhook({ type: 'NON_RENEWING_PURCHASE', app_user_id: '00000000-1111-4222-8333-444444444444' }), 200, 'webhook for an account that is gone');
 log('a refund takes the coins back once');
 

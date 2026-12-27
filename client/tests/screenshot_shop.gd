@@ -25,10 +25,10 @@ static func catalog(owned := [], coins := 340, configured := true) -> Dictionary
 	return {
 		"configured": configured, "coins": coins, "owned": owned,
 		"packs": [
-			{"productId": "bb_coins_pocket", "name": "Pocket money", "coins": 200},
-			{"productId": "bb_coins_stack", "name": "Coin stack", "coins": 600},
-			{"productId": "bb_coins_briefcase", "name": "Briefcase", "coins": 1500},
-			{"productId": "bb_coins_vault", "name": "Vault", "coins": 4000},
+			{"productId": "bb_coins_pocket", "name": "Pocket money", "coins": 500},
+			{"productId": "bb_coins_stack", "name": "Coin stack", "coins": 1500},
+			{"productId": "bb_coins_briefcase", "name": "Briefcase", "coins": 4000},
+			{"productId": "bb_coins_vault", "name": "Vault", "coins": 12000},
 		],
 		"skins": [
 			{"id": "back_gilded", "slot": "cardBack", "coins": 400},
@@ -100,8 +100,8 @@ func _run() -> void:
 	await _shot("shop_opening")
 	_shop.packs[1].waiting = false
 	_shop._set_busy(false)
-	net.set_coins(940)
-	_shop._status.text = StoreWords.thanks({"coins": 600, "test": true})
+	net.set_coins(1840)
+	_shop._status.text = StoreWords.thanks({"coins": 1500, "test": true})
 	await create_timer(1.2).timeout
 	await _shot("shop_bought")
 	_shop.apply_owned(["founder", "designer", "back_gilded", "back_blueprint", "table_walnut"])

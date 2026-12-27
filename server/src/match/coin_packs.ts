@@ -18,17 +18,17 @@ export interface CoinPack {
 }
 
 /**
- * Smallest first, against avatar pieces of 40 to 400 coins and about 20 coins
+ * Smallest first, against avatar pieces of 40 to 900 coins and about 20 coins
  * a game; each step gives more coins for the money. The store holds
  * the price; suggested prices are in docs/store-setup.md.
  * WHY no amount in the ids: a product id can never be reused, and the amount
  * may have to change.
  */
 export const COIN_PACKS: ReadonlyArray<CoinPack> = [
-  { productId: 'bb_coins_pocket', name: 'Pocket money', coins: 200 },
-  { productId: 'bb_coins_stack', name: 'Coin stack', coins: 600 },
-  { productId: 'bb_coins_briefcase', name: 'Briefcase', coins: 1500 },
-  { productId: 'bb_coins_vault', name: 'Vault', coins: 4000 },
+  { productId: 'bb_coins_pocket', name: 'Pocket money', coins: 500 },
+  { productId: 'bb_coins_stack', name: 'Coin stack', coins: 1500 },
+  { productId: 'bb_coins_briefcase', name: 'Briefcase', coins: 4000 },
+  { productId: 'bb_coins_vault', name: 'Vault', coins: 12000 },
 ];
 
 export function packByProduct(productId: string): CoinPack | null {

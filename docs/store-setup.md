@@ -12,10 +12,10 @@ The same product ids in both stores. An id can never be used again once deleted,
 
 | Product id | Type | What the player gets | Suggested price |
 |---|---|---|---|
-| `bb_coins_pocket` | Consumable | 200 coins | $0.99 |
-| `bb_coins_stack` | Consumable | 600 coins | $2.49 |
-| `bb_coins_briefcase` | Consumable | 1,500 coins | $5.99 |
-| `bb_coins_vault` | Consumable | 4,000 coins | $14.99 |
+| `bb_coins_pocket` | Consumable | 500 coins | $0.99 |
+| `bb_coins_stack` | Consumable | 1,500 coins | $2.49 |
+| `bb_coins_briefcase` | Consumable | 4,000 coins | $5.99 |
+| `bb_coins_vault` | Consumable | 12,000 coins | $14.99 |
 | `bb_founder` | Non-consumable | Founder, with Designer and every card back and table sold in the shop | $4.99 |
 
 The app shows whatever price the store has, in the player's currency, so a price can change without a new build. The coin amounts are in `server/src/match/coin_packs.ts`.

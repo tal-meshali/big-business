@@ -58,19 +58,19 @@ func _run() -> void:
 	var start: int = _net.coins
 
 	await _shop._on_buy_pack(_shop.packs[1])
-	_check(_net.coins == start + 600, "600 coins arrive (%d to %d)" % [start, _net.coins])
-	_check(_shop._status.text == "+600 coins. A test purchase: no money was charged.", "the shop says it: '%s'" % _shop._status.text)
+	_check(_net.coins == start + 1500, "1,500 coins arrive (%d to %d)" % [start, _net.coins])
+	_check(_shop._status.text == "+1,500 coins. A test purchase: no money was charged.", "the shop says it: '%s'" % _shop._status.text)
 	_check(Purchases.awaited.is_empty(), "nothing left to wait for")
 
 	_shop._on_action("back_blueprint")
 	await create_timer(_shop.CONFIRM_GUARD_MSEC / 1000.0 + 0.1).timeout
 	await _shop._on_action("back_blueprint")
-	_check(_net.coins == start + 300 and _shop.owned.has("back_blueprint"), "300 coins buy the blueprint back")
+	_check(_net.coins == start + 1200 and _shop.owned.has("back_blueprint"), "300 coins buy the blueprint back")
 	_check(_shop._row_by_id("back_blueprint")["button"].text == "In use" and Cosmetics.card_back == "back_blueprint", "and it is put on")
 
 	await _shop._on_buy_founder()
 	_check(_shop.owned.has("founder") and _shop.owned.has("designer") and not _shop._founder_buy.visible, "Founder is owned: '%s'" % _shop._status.text)
-	_check(_net.coins == start + 300, "Founder costs no coins")
+	_check(_net.coins == start + 1200, "Founder costs no coins")
 	await _shop._on_restore()
 	_check(_shop._status.text == "Your purchases are up to date.", "restore: '%s'" % _shop._status.text)
 
@@ -81,7 +81,7 @@ func _run() -> void:
 	await create_timer(3.5).timeout
 	await _tell_revenuecat("bb_coins_pocket")
 	await create_timer(6.5).timeout
-	_check(_net.coins == start + 500 and _shop._status.text.begins_with("+200 coins"), "its coins are followed and thanked for: '%s'" % _shop._status.text)
+	_check(_net.coins == start + 1700 and _shop._status.text.begins_with("+500 coins"), "its coins are followed and thanked for: '%s'" % _shop._status.text)
 	_store.paid = _tell_revenuecat
 
 	# A payment approved later arrives with the shop open and nobody asking.
@@ -89,7 +89,7 @@ func _run() -> void:
 	await _shop._on_buy_pack(_shop.packs[0])
 	await _tell_revenuecat("bb_coins_pocket")
 	await create_timer(4.5).timeout
-	_check(_net.coins == start + 700 and _shop._status.text.begins_with("+200 coins"), "an approval arrives by itself: '%s'" % _shop._status.text)
+	_check(_net.coins == start + 2200 and _shop._status.text.begins_with("+500 coins"), "an approval arrives by itself: '%s'" % _shop._status.text)
 	_store.next = "bought"
 	_store.refuse_restore = true
 	await _shop._on_restore()
@@ -98,9 +98,9 @@ func _run() -> void:
 	# Paid, and the app was shut before the server heard of it.
 	await _tell_revenuecat("bb_coins_pocket")
 	await _shop.open()
-	_check(_net.coins == start + 900, "a payment missed last time lands when the shop opens")
+	_check(_net.coins == start + 2700, "a payment missed last time lands when the shop opens")
 	await create_timer(0.5).timeout
-	_check(_shop._status.text.begins_with("+200 coins"), "and the thanks stay: '%s'" % _shop._status.text)
+	_check(_shop._status.text.begins_with("+500 coins"), "and the thanks stay: '%s'" % _shop._status.text)
 
 	Purchases.plugin_override = null
 	print("SHOP E2E OK" if _failures == 0 else "SHOP E2E FAILED (%d)" % _failures)

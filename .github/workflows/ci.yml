@@ -65,6 +65,15 @@ jobs:
             echo "::error::The golden-games test hit a script error (see the log above)."
             exit 1
           fi
+      - name: The lobby shows the saved profile before any answer
+        timeout-minutes: 3
+        run: |
+          set -o pipefail
+          ./godot --headless --path client --script res://tests/profile_cache.gd 2>&1 | tee profile.log
+          if grep -q "SCRIPT ERROR" profile.log; then
+            echo "::error::The profile cache test hit a script error (see the log above)."
+            exit 1
+          fi
       - name: Offline bot game and offline tutorial, with no server
         timeout-minutes: 8
         # docs/design/offline-play.md slice 3: the lobby with no server, a

@@ -62,6 +62,8 @@ const SIGN_IN_REFUSED_TEXT := "Could not sign in. Try again later."
 ## The heartbeat's answer time in use (tests shorten it).
 var heartbeat_timeout := HEARTBEAT_TIMEOUT
 const SETTINGS_PATH := "user://net.cfg"
+## The last get_profile answer, with the account it belongs to (cached_profile).
+const PROFILE_CACHE_PATH := "user://profile.json"
 ## A bot game seats the player with 2 to 4 bots (server quick_play botCount).
 const MIN_BOTS := 2
 const MAX_BOTS := 4
@@ -99,7 +101,7 @@ var display_name: String = ""
 ## the next launch and an offline one know it too.
 var named: bool = false
 ## The account's swag tier (SwagTier.FOUNDER, SwagTier.DESIGNER or ""), from
-## get_profile. Kept for the session only: the server is the source.
+## get_profile, and from the saved profile until it answers (cached_profile).
 var swag: String = ""
 ## Coins the account can spend, as the server last said. Set through set_coins.
 var coins := 0
@@ -315,6 +317,7 @@ func _make_client() -> void:
 ## device-id and social sign-ins so they behave identically after auth.
 func _open_socket() -> bool:
 	user_id = session.user_id
+	_drop_other_account_profile()
 	# WHY: an existing account keeps its own name whatever the saved one
 	# says, and this is the name every other player sees. A stale token
 	# still carries the name from before the last change.
@@ -853,6 +856,9 @@ func send_emote(emote_id: String) -> void:
 ## Progression: {progress: {...}, dailyAvailable: bool, quests, trackXp,
 ## unlocked, equipped, track}, or {} on failure. Applies the equipped cosmetics.
 func get_profile() -> Dictionary:
+	# WHY `who`: the answer belongs to the account that asked; a switch
+	# while it was on its way must not save it as the new one's.
+	var who := user_id
 	var writes := avatar_writes
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "get_profile", "{}")
 	if rpc.is_exception():
@@ -863,16 +869,139 @@ func get_profile() -> Dictionary:
 	# Read before a purchase or a new outfit, answered after it: old news.
 	if writes == avatar_writes:
 		_take_progress(data)
+		if who == user_id:
+			_save_profile(data, who)
 	return data
+
+
+## The last profile the server sent, kept on the phone so the lobby shows
+## the player's level, XP, streak and look at once, before (or without) an
+## answer. {} when there is none, or it belongs to another account than the
+## one signed in. Applies its equipped cosmetics and swag like get_profile.
+func cached_profile() -> Dictionary:
+	var data := _read_profile()
+	if data.is_empty():
+		return {}
+	Cosmetics.apply_equipped(data["equipped"])
+	swag = SwagTier.normalize(data["swag"])
+	var p: Dictionary = data["progress"]
+	if p.has("coins"):
+		set_coins(p["coins"])
+	# WHY not set_look: before the sign-in there is no user id for a
+	# starter look, and net.cfg already holds this one.
+	if p.get("look") is Dictionary:
+		var saved_look := AvatarLook.normalize(p["look"])
+		if not saved_look.is_empty():
+			look = saved_look
+	return data
+
+
+## Whether this account has a saved profile (no side effects).
+func has_saved_profile() -> bool:
+	return not _read_profile().is_empty()
+
+
+## The saved profile, checked and cleaned, with no side effects; {} when
+## there is none or it is another account's.
+## WHY its own file, not net.cfg: it belongs to one account, net.cfg to the
+## phone. WHY only these keys: they are what shows before the server
+## answers; the rest (quests, daily gift) goes stale and waits for it.
+func _read_profile() -> Dictionary:
+	if not FileAccess.file_exists(PROFILE_CACHE_PATH):
+		return {}
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(PROFILE_CACHE_PATH))
+	if not (parsed is Dictionary) or not (parsed.get("profile") is Dictionary):
+		return {}
+	# WHY the id: before the sign-in answers there is no user_id yet, and the
+	# file is this phone's last account; after it, another account's profile
+	# must not show.
+	if not user_id.is_empty() and str(parsed.get("user", "")) != user_id:
+		return {}
+	return _clean_profile(parsed["profile"])
+
+
+## The keys the lobby reads, of the right types, from a get_profile answer.
+static func _clean_profile(raw: Dictionary) -> Dictionary:
+	var p: Dictionary = raw.get("progress") if raw.get("progress") is Dictionary else {}
+	var progress := {}
+	for key in ["level", "xp", "streak", "gamesPlayed", "wins", "bestRank", "coins"]:
+		var v = p.get(key)
+		if v is float or v is int:
+			progress[key] = maxi(1 if key == "level" else 0, int(v))
+	if p.get("look") is Dictionary:
+		progress["look"] = p["look"]
+	var equipped := {}
+	if raw.get("equipped") is Dictionary:
+		for slot in raw["equipped"]:
+			if raw["equipped"][slot] is String:
+				equipped[str(slot)] = raw["equipped"][slot]
+	return {
+		"progress": progress,
+		"swag": raw["swag"] if raw.get("swag") is String else "",
+		"equipped": equipped,
+	}
+
+
+## Saves `data` (a get_profile answer) as account `who`'s profile.
+func _save_profile(data: Dictionary, who: String) -> void:
+	if who.is_empty():
+		return
+	var tmp := PROFILE_CACHE_PATH + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify({"user": who, "profile": _clean_profile(data)}))
+	f.close()
+	# WHY write then rename: a write cut short leaves the old file whole.
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(PROFILE_CACHE_PATH)) != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+
+
+## Changes one part of the saved profile ("progress" or "equipped") after an
+## answer that carries it, so the file keeps up between get_profile calls.
+func _patch_profile(key: String, value: Variant, who: String) -> void:
+	if not (value is Dictionary) or who != user_id:
+		return
+	var saved := _read_profile()
+	if saved.is_empty():
+		return
+	if key == "progress":
+		# An answer may carry only part of it (coins, look).
+		var merged: Dictionary = saved["progress"].duplicate()
+		merged.merge(value, true)
+		value = merged
+	saved[key] = value
+	_save_profile(saved, who)
+
+
+## Signed in to another account than the saved profile's: it goes, and so
+## do the swag and coins it put up (the lobby then waits for this account's).
+## WHY coins after the forget: set_coins patches the file it would delete.
+func _drop_other_account_profile() -> void:
+	if FileAccess.file_exists(PROFILE_CACHE_PATH) and _read_profile().is_empty():
+		forget_profile()
+		swag = ""
+		set_coins(0)
+
+
+## Forgets the saved profile (another account signed in). WHY not on
+## unlinking Apple or Google: the account stays the same.
+func forget_profile() -> void:
+	for path in [PROFILE_CACHE_PATH, PROFILE_CACHE_PATH + ".tmp"]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 ## Daily bonus: {claimed: bool, xpAwarded: int, progress: {...}}, or {} on failure.
 func claim_daily() -> Dictionary:
+	var who := user_id
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "claim_daily", "{}")
 	if rpc.is_exception():
 		return {}
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	_take_progress(data)
+	# The saved profile keeps the new XP and streak too.
+	_patch_profile("progress", data.get("progress"), who)
 	return data
 
 
@@ -895,6 +1024,7 @@ func set_coins(value: int) -> void:
 	if value == coins:
 		return
 	coins = value
+	_patch_profile("progress", {"coins": value}, user_id)
 	coins_changed.emit(coins)
 
 
@@ -908,6 +1038,7 @@ func set_look(raw: Variant) -> void:
 		return
 	look = fresh
 	save_settings()
+	_patch_profile("progress", {"look": fresh}, user_id)
 	look_changed.emit()
 
 
@@ -1449,11 +1580,14 @@ func _fetch_pending_invites() -> void:
 func claim_quest(id: String) -> Dictionary:
 	if client == null or session == null:
 		return {}
+	var who := user_id
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "claim_quest", JSON.stringify({"id": id}))
 	if rpc.is_exception():
 		return {}
-	var data: Dictionary = JSON.parse_string(rpc.payload)
-	_take_progress(data)
+	var data = JSON.parse_string(rpc.payload)
+	if data is Dictionary:
+		_take_progress(data)
+		_patch_profile("progress", data.get("progress"), who)
 	return data
 
 
@@ -1461,12 +1595,14 @@ func claim_quest(id: String) -> Dictionary:
 func equip_cosmetic(slot: String, id: String) -> Dictionary:
 	if client == null or session == null:
 		return {}
+	var who := user_id
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "equip_cosmetic", JSON.stringify({"slot": slot, "id": id}))
 	if rpc.is_exception():
 		return {}
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	if data.get("ok", false):
 		Cosmetics.apply_equipped(data.get("equipped", {}))
+		_patch_profile("equipped", data.get("equipped"), who)
 	return data
 
 
@@ -1623,6 +1759,7 @@ func _switch_to_social(name: String, token: String) -> bool:
 	# Another account: whether it has a name is not known until it says.
 	named = false
 	swag = ""
+	forget_profile()
 	set_coins(0)
 	look = {}
 	provider = name

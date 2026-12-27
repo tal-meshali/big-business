@@ -1,9 +1,10 @@
 extends SceneTree
-## Dividend day's cut scene and the standings after it: every kind of shot,
+## Dividend day's cut scenes and the standings after it: every kind of shot,
 ## taps and Skip, results with nothing to show, and the way through the
 ## real table. No server needed.
 ## Run: godot --headless --path client --script res://tests/dividend_show.gd
 
+const Rare := preload("res://tests/screenshot_ideas.gd")
 const Fixture := preload("res://tests/screenshot_dividends.gd")
 
 var _failures := 0
@@ -31,6 +32,8 @@ func _run() -> void:
 	await _run_checks()
 	_settle_checks()
 	await _tap_checks()
+	await _scene_checks()
+	_turn_checks()
 	await _table_checks()
 	print("DIVIDEND SHOW OK" if _failures == 0 else "DIVIDEND SHOW FAILED: %d" % _failures)
 	quit(0 if _failures == 0 else 1)
@@ -123,6 +126,100 @@ func _settle_checks() -> void:
 	_check(DividendShow.settled(owed, [9, 9, 9]) == owed["companies"], "an outcome that is not the server's is not used")
 
 
+## Every scene in the turn draws every kind of shot, with few and many players.
+func _scene_checks() -> void:
+	for id in CutScenes.SCENES:
+		for last in [{"result": _mixed(), "seats": Fixture.ended(3)["seats"]}, Rare.crowd()]:
+			var show := CutScenes.open(id)
+			_check(show != null, "%s opens" % id)
+			show.setup(last["result"], last["seats"], 0)
+			root.add_child(show)
+			await process_frame
+			for still in [false, true]:
+				show.still = still
+				for i in show._shots.size():
+					show._start_shot(i)
+					_check(show._cues(show._shots[i]).all(func(cue: Array) -> bool: return cue[1] in Sfx.NAMES), "%s has its sounds" % id)
+					for k in 2 if still else 6:
+						show._t = float(show._shots[i]["seconds"]) * (k + 0.5) / (2.0 if still else 6.0)
+						show._pose()
+						await process_frame
+					if still and show._shots[i].has("company"):
+						_shot_checks(show, show._shots[i], id)
+			await _way_through(show, id)
+	_check(CutScenes.SCENES.size() == 17, "all the picked scenes are in the turn")
+
+
+## After the still of a shot's outcome: its word shows, and in the drawn
+## scenes every payer stands and every coin lands on the screen.
+func _shot_checks(show: DividendShow, shot: Dictionary, id: String) -> void:
+	_check(show._word.visible and show._word.modulate.a == 1.0, "%s says what happened (%s)" % [id, shot["kind"]])
+	var scene := show as IdeaShow
+	if scene == null:
+		return
+	_check(scene._feet.size() == shot["side"].size(), "%s has everyone at the side (%s)" % [id, shot["kind"]])
+	var stage := Rect2(0, scene._card_bottom(), scene.size.x, scene._plate_top() - scene._card_bottom())
+	for i in scene._feet:
+		_check(stage.has_point(scene._feet[i]), "%s has player %d on the screen" % [id, i])
+	for k in int(shot["total"]):
+		_check(stage.has_point(scene._land(k, shot["total"])), "%s has coin %d land on the screen" % [id, k])
+		for i in scene._feet:
+			_check(scene._land(k, shot["total"]).distance_to(scene._feet[i]) > 30.0, "%s does not pay a payer" % id)
+
+
+## Two taps a shot lead to the end, once; Skip after that does nothing.
+func _way_through(show: DividendShow, id: String) -> void:
+	show.still = false
+	var ends := [0]
+	show.finished.connect(func() -> void: ends[0] += 1)
+	show.play()
+	var tap := InputEventMouseButton.new()
+	tap.button_index = MOUSE_BUTTON_LEFT
+	tap.pressed = true
+	for i in show._shots.size():
+		_check(show._shot == i and ends[0] == 0, "%s goes on with a tap" % id)
+		show._t = 1.0
+		show._gui_input(tap)
+		if i + 1 < show._shots.size():
+			show._gui_input(tap)
+	show._skip.pressed.emit()
+	_check(ends[0] == 1, "%s ends once" % id)
+	show.queue_free()
+	await process_frame
+
+
+## All scenes come by before one repeats, also over a restart of the app.
+func _turn_checks() -> void:
+	var before := FileAccess.get_file_as_bytes(CutScenes.SETTINGS_PATH)
+	DirAccess.remove_absolute(CutScenes.SETTINGS_PATH)
+	CutScenes._read = false
+	var last := ""
+	for lap in 5:
+		var seen := {}
+		for i in CutScenes.SCENES.size():
+			# As if the app had been closed after every other game.
+			CutScenes._read = i % 2 == 1
+			var id := CutScenes._draw()
+			_check(id != last, "no scene plays twice in a row")
+			last = id
+			seen[id] = true
+		_check(seen.size() == CutScenes.SCENES.size(), "every scene has its turn")
+	for i in 200:
+		CutScenes._left = []
+		CutScenes._last = "rocket"
+		_check(CutScenes._draw() != "rocket", "a new round does not open with the last scene")
+	for left in [["gone", "rocket"], "nonsense", ["gone"]]:
+		var cfg := ConfigFile.new()
+		cfg.set_value("scenes", "left", left)
+		cfg.save(CutScenes.SETTINGS_PATH)
+		CutScenes._read = false
+		_check(CutScenes._draw() in CutScenes.SCENES, "a scene that is gone is passed over")
+	DirAccess.remove_absolute(CutScenes.SETTINGS_PATH)
+	if not before.is_empty():
+		FileAccess.open(CutScenes.SETTINGS_PATH, FileAccess.WRITE).store_buffer(before)
+	CutScenes._read = false
+
+
 func _tap_checks() -> void:
 	var show := await _open(_mixed())
 	var ends := [0]
@@ -157,6 +254,7 @@ func _tap_checks() -> void:
 
 
 func _table_checks() -> void:
+	CutScenes.only = CutScenes.MEETING
 	var table = load("res://scenes/table.tscn").instantiate()
 	root.add_child(table)
 	await process_frame

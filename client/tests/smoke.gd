@@ -2226,8 +2226,9 @@ func _account_checks() -> int:
 	return failures
 
 
-## Shop: rows from a fake catalog, Buy disabled without the store plugin,
-## Use / In use for owned skins, Restore purchases always offered, paid
+## Shop: rows from a fake catalog with prices in coins, coin stacks and
+## Founder off without the store plugin (payments: tests/shop_flow.gd),
+## Use / In use for owned skins, Restore purchases beside Founder, paid
 ## skins labelled in the quests picker, and Remote Config hiding the shop.
 func _shop_checks() -> int:
 	var failures := 0
@@ -2238,12 +2239,18 @@ func _shop_checks() -> int:
 		failures += 1
 	var catalog := {
 		"configured": true,
+		"coins": 120,
 		"owned": ["table_walnut"],
-		"skins": [
-			{"id": "back_gilded", "slot": "cardBack", "name": "Gilded", "productId": "bb_skin_back_gilded", "owned": false},
-			{"id": "back_blueprint", "slot": "cardBack", "name": "Blueprint", "productId": "bb_skin_back_blueprint", "owned": false},
-			{"id": "table_walnut", "slot": "table", "name": "Walnut", "productId": "bb_skin_table_walnut", "owned": true},
+		"packs": [
+			{"productId": "bb_coins_pocket", "name": "Pocket money", "coins": 500},
+			{"productId": "bb_coins_stack", "name": "Coin stack", "coins": 1500},
 		],
+		"skins": [
+			{"id": "back_gilded", "slot": "cardBack", "name": "Gilded", "coins": 400, "owned": false},
+			{"id": "back_blueprint", "slot": "cardBack", "name": "Blueprint", "coins": 300, "owned": false},
+			{"id": "table_walnut", "slot": "table", "name": "Walnut", "coins": 350, "owned": true},
+		],
+		"unlocks": [{"id": "founder", "name": "Founder", "productId": "bb_founder", "owned": false}],
 	}
 	var main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
@@ -2260,14 +2267,17 @@ func _shop_checks() -> int:
 		failures += 1
 	var gilded: Button = shop._row_by_id("back_gilded")["button"]
 	var walnut: Button = shop._row_by_id("table_walnut")["button"]
-	if not gilded.text.begins_with("Buy") or not gilded.disabled:
-		push_error("without the store plugin Buy is shown disabled (got '%s', disabled %s)" % [gilded.text, gilded.disabled])
+	if gilded.text.strip_edges() != "400" or gilded.disabled:
+		push_error("a skin shows its price in coins (got '%s', disabled %s)" % [gilded.text, gilded.disabled])
+		failures += 1
+	if shop.packs.size() != 2 or not shop.packs.all(func(t): return t.disabled) or not shop._founder_buy.visible or not shop._founder_buy.disabled:
+		push_error("without the store plugin stacks and Founder are shown but cannot be bought")
 		failures += 1
 	if walnut.text != "Use" or walnut.disabled:
 		push_error("an owned skin offers Use (got '%s')" % walnut.text)
 		failures += 1
 	if not shop._restore_button.visible or shop._restore_button.disabled:
-		push_error("Restore purchases must always be offered")
+		push_error("Restore purchases must be offered where Founder is sold")
 		failures += 1
 	# Using an owned skin applies at once (the server call fails offline and keeps it).
 	await shop._use(shop._row_by_id("table_walnut"))
@@ -2279,9 +2289,9 @@ func _shop_checks() -> int:
 		push_error("the lobby felt should follow a shop felt")
 		failures += 1
 	failures += _check_button_sizes(shop, "shop")
-	# A refund (server answer without the skin) turns Use back into Buy.
+	# A server answer without the skin turns Use back into its price.
 	shop.apply_owned([])
-	if not walnut.text.begins_with("Buy"):
+	if walnut.text.strip_edges() != "350":
 		push_error("a skin no longer owned should be offered for sale again")
 		failures += 1
 	# The quests picker labels paid skins instead of showing a points cost.
@@ -2423,8 +2433,12 @@ func _designer_checks() -> int:
 	var shop = load("res://scripts/ui/shop_panel.gd").new()
 	root.add_child(shop)
 	await process_frame
+	if shop._designer_button.visible:
+		push_error("Designer comes with Founder; it has no door of its own before")
+		failures += 1
+	shop.apply_owned(["designer"])
 	if not shop._designer_button.visible:
-		push_error("the shop offers Designer by default")
+		push_error("who owns Designer can open it from the shop")
 		failures += 1
 	await shop._on_open_designer()
 	await create_timer(0.6).timeout

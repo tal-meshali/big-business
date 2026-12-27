@@ -54,6 +54,14 @@ jobs:
         run: |
           pipx install scons
           tools/ios-photo-picker.sh
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/ios_store/sdk-device
+            build/ios_store/sdk-simulator
+          key: revenuecat-${{ hashFiles('tools/ios-store.sh', 'client/export_presets.cfg') }}
+      - name: Build the store plugin with RevenueCat's SDK
+        run: tools/ios-store.sh
       - name: Export the Xcode project
         run: |
           "$GODOT" --headless --path client --import

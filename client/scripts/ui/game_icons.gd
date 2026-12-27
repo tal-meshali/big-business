@@ -61,6 +61,9 @@ static func draw(ci: CanvasItem, kind: String, c: Vector2, k: float, fill := Col
 			# A gold coin on a bronze one: capital.
 			coin_face(ci, c + Vector2(-k * 0.28, k * 0.28), k * 0.58, Companies.BRONZE, o)
 			coin_face(ci, c + Vector2(k * 0.26, -k * 0.22), k * 0.58, UiTheme.GOLD, o)
+		"crown":
+			# Founder's mark, the same coin that sits on an avatar.
+			Swag.draw_medal(ci, c, k, k / 11.0, Swag.FOUNDER, false, 0.0, 1.0)
 		"gear":
 			var teeth := PackedVector2Array()
 			for i in 32:

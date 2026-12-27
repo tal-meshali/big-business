@@ -107,6 +107,8 @@ var _swallow_press: bool = false
 var shadow: bool = true
 ## Designer preview: pictures shown instead of the room's (null: use the room's).
 var preview_back: Texture2D
+## Draws this card back instead of the one in use (the shop's pictures).
+var back_id := ""
 var preview_art: Texture2D
 ## Founder screen preview: draws this company look instead of the room's
 ## ({name, color: palette id, logo, picture: Texture2D or null}); {} for none.
@@ -370,11 +372,11 @@ func _draw_seal(art: Rect2, look: Dictionary, color: Color) -> void:
 func _draw_back() -> void:
 	var inner := Rect2(INSET, INSET, size.x - INSET * 2, size.y - INSET * 2)
 	var custom := preview_back if preview_back != null else CardArt.back_texture()
-	if custom != null:
+	if custom != null and back_id.is_empty():
 		draw_texture_rect(custom, inner, false)
 		draw_rect(inner, Companies.INK, false, 1.5)
 		return
-	match Cosmetics.shown_card_back():
+	match back_id if not back_id.is_empty() else Cosmetics.shown_card_back():
 		"back_midnight":
 			_draw_back_midnight(inner)
 		"back_sunrise":
@@ -500,7 +502,7 @@ func _draw_back_ticker(inner: Rect2) -> void:
 func _draw_monogram(color: Color) -> void:
 	var display := UiTheme.display_font()
 	_draw_centered_text("BIG", Vector2(size.x / 2.0, size.y / 2.0 - 11), 21, color, display)
-	_draw_centered_text("BUSINESS", Vector2(size.x / 2.0, size.y / 2.0 + 12), 19, color, display)
+	_draw_centered_text("BUSINESS", Vector2(size.x / 2.0, size.y / 2.0 + 11), 16, color, display)
 
 
 ## What this card shows for its company: the Founder preview, else the

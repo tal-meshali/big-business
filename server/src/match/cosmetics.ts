@@ -1,10 +1,9 @@
 /**
  * Cosmetics: card backs and table felts. Most are unlocked by XP on
- * the free track; a few curated skins are sold a la carte for real money
- * through the stores (store.ts maps them to RevenueCat entitlements). Ids are
- * shared with the client (client/scripts/game/cosmetics.gd). No virtual
- * currency, no loot boxes (decision D5); the free track keeps paid skins
- * optional.
+ * the free track; a few curated skins cost coins in the shop (store.ts
+ * SKIN_COINS, decision D34). Ids are shared with the client
+ * (client/scripts/game/cosmetics.gd). No loot boxes (decision D5); the free
+ * track keeps paid skins optional.
  */
 
 export type CosmeticSlot = 'cardBack' | 'table';
@@ -13,7 +12,7 @@ export interface Cosmetic {
   id: string;
   slot: CosmeticSlot;
   name: string;
-  /** Sold in the shop; owned only through a purchase, never through the track. */
+  /** Sold in the shop for coins; never reached through the track. */
   paid?: boolean;
   /** Plus collection: usable while Plus is active, from this UTC month (YYYY-MM) on. */
   plusSince?: string;

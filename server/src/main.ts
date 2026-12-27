@@ -13,17 +13,6 @@ import { createLeaderboards } from './match/boards';
 import { MATCH_MODULE } from './match/protocol';
 import { beforeAddFriends, beforeDeleteStorageObjects, beforeWriteStorageObjects } from './match/reports';
 import {
-  guardedAnalyticsReport,
-  guardedGetRemoteConfig,
-  guardedGrantUnlock,
-  guardedRegisterPushToken,
-  guardedRevenueCatWebhook,
-  guardedSetRemoteConfig,
-  guardedStoreCatalog,
-  guardedSyncPurchases,
-  guardedUnregisterPushToken,
-} from './match/guarded_services';
-import {
   guardedCreateRoom,
   guardedJoinRoom,
   guardedQuickPlay,
@@ -56,6 +45,7 @@ import {
 // dependency instead of one per RPC, keeping main.ts under the god-node limit.
 import * as social from './match/guarded_social';
 import * as founder from './match/guarded_founder';
+import * as services from './match/guarded_services';
 import { beforeChannelJoin, beforeGroupChange } from './match/rpc_clubs';
 import * as names from './match/rpc_names';
 import * as feedback from './match/guarded_feedback';
@@ -85,11 +75,12 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('invite_friend', guardedInviteFriend);
   initializer.registerRpc('account_links', guardedAccountLinks);
   initializer.registerRpc('set_name', guardedSetName);
-  initializer.registerRpc('store_catalog', guardedStoreCatalog);
-  initializer.registerRpc('sync_purchases', guardedSyncPurchases);
-  initializer.registerRpc('get_remote_config', guardedGetRemoteConfig);
-  initializer.registerRpc('register_push_token', guardedRegisterPushToken);
-  initializer.registerRpc('unregister_push_token', guardedUnregisterPushToken);
+  initializer.registerRpc('store_catalog', services.guardedStoreCatalog);
+  initializer.registerRpc('buy_skin', services.guardedBuySkin);
+  initializer.registerRpc('sync_purchases', services.guardedSyncPurchases);
+  initializer.registerRpc('get_remote_config', services.guardedGetRemoteConfig);
+  initializer.registerRpc('register_push_token', services.guardedRegisterPushToken);
+  initializer.registerRpc('unregister_push_token', services.guardedUnregisterPushToken);
   initializer.registerRpc('designer_state', guardedDesignerState);
   initializer.registerRpc('set_age_bracket', guardedSetAgeBracket);
   initializer.registerRpc('upload_card_art', guardedUploadCardArt);
@@ -118,10 +109,10 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('avatar', social.guardedAvatar);
   initializer.registerRpc('send_feedback', feedback.guardedSendFeedback);
   // Server-to-server only (runtime http_key; they refuse player sessions).
-  initializer.registerRpc('revenuecat_webhook', guardedRevenueCatWebhook);
-  initializer.registerRpc('set_remote_config', guardedSetRemoteConfig);
-  initializer.registerRpc('grant_unlock', guardedGrantUnlock);
-  initializer.registerRpc('analytics_report', guardedAnalyticsReport);
+  initializer.registerRpc('revenuecat_webhook', services.guardedRevenueCatWebhook);
+  initializer.registerRpc('set_remote_config', services.guardedSetRemoteConfig);
+  initializer.registerRpc('grant_unlock', services.guardedGrantUnlock);
+  initializer.registerRpc('analytics_report', services.guardedAnalyticsReport);
   initializer.registerRpc('moderation_queue', guardedModerationQueue);
   initializer.registerRpc('moderate_card_art', guardedModerateCardArt);
   initializer.registerRpc('reset_age', guardedResetAge);

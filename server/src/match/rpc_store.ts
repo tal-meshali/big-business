@@ -1,13 +1,16 @@
 /**
  * Skin shop RPCs. The purchase itself happens on the device through the
  * store plugin; these only read and refresh what the server believes the
- * player owns (store.ts, purchases.ts).
+ * player owns (store.ts, purchases.ts). Their answers carry `at`, the
+ * server's time, because a slow one can reach the app after a newer one.
  */
+import { COIN_PACKS, coinRefund } from './coin_packs';
+import { refundCoinPurchase } from './coin_purchases';
 import { availableCosmetics, dropUnavailable } from './cosmetics';
 import { isClientError, isUserId, parseBody, readString, refuse, reject, requireServer, requireUser } from './input';
-import { loadProfile, saveProfile } from './profile';
+import { loadProfile, readProgress, saveProfile } from './profile';
+import { buySkin, readOwned, revenueCatKey, setGranted, syncOwned } from './purchases';
 import { fitLook } from './rpc_avatar';
-import { readOwned, revenueCatKey, setGranted, syncOwned } from './purchases';
 import { checkRate } from './ratelimit';
 import { readRemoteConfig } from './rpc_config';
 import { catalog, isKnownProduct, PLUS, unlockCatalog, webhookUserIds } from './store';
@@ -33,7 +36,7 @@ function unequipLost(nk: nkruntime.Nakama, userId: string, owned: string[]): { c
   return equipped;
 }
 
-/** RPC store_catalog: the skins and unlocks on sale and which ones the caller owns. */
+/** RPC store_catalog: coin stacks, unlocks and skins on sale, the caller's coins and what they own. */
 export const rpcStoreCatalog: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   void logger; void payload;
   const userId = requireUser(ctx);
@@ -41,7 +44,18 @@ export const rpcStoreCatalog: nkruntime.RpcFunction = (ctx, logger, nk, payload)
   // Plus is listed only while it is offered; members always see it as owned.
   const plusOffered = readRemoteConfig(nk).plusEnabled;
   const unlocks = unlockCatalog(owned).filter((u) => u.id !== PLUS || plusOffered || u.owned);
-  return JSON.stringify({ configured: revenueCatKey(ctx.env) !== '', skins: catalog(owned), unlocks, owned });
+  return JSON.stringify({ at: Date.now(), configured: revenueCatKey(ctx.env) !== '', coins: readProgress(nk, userId).coins, packs: COIN_PACKS, skins: catalog(owned), unlocks, owned });
+};
+
+/** RPC buy_skin {id, price}: buys a card back or table felt with coins, at the price the player was shown. */
+export const rpcBuySkin: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
+  const userId = requireUser(ctx);
+  checkRate(nk, userId, 'buy_skin', Date.now());
+  const req = parseBody(payload);
+  refuse(buySkin(nk, logger, userId, readString(req, 'id', 64), req['price']));
+  const owned = readOwned(nk, userId).owned;
+  const p = readProgress(nk, userId);
+  return JSON.stringify({ at: Date.now(), ok: true, coins: p.coins, owned, unlocked: availableCosmetics(p.trackXp, owned) });
 };
 
 /**
@@ -55,7 +69,7 @@ export const rpcSyncPurchases: nkruntime.RpcFunction = (ctx, logger, nk, payload
   checkRate(nk, userId, 'sync_purchases', Date.now());
   let result;
   try {
-    result = syncOwned(nk, logger, ctx.env, userId);
+    result = syncOwned(nk, logger, ctx.env, userId, true);
   } catch (e) {
     if (isClientError(e)) throw e;
     logger.warn('purchase sync failed for %s: %s', userId, String(e));
@@ -63,7 +77,7 @@ export const rpcSyncPurchases: nkruntime.RpcFunction = (ctx, logger, nk, payload
   }
   const equipped = unequipLost(nk, userId, result.owned);
   const p = loadProfile(nk, userId).progress;
-  return JSON.stringify({ configured: result.configured, owned: result.owned, equipped, unlocked: availableCosmetics(p.trackXp, result.owned) });
+  return JSON.stringify({ at: Date.now(), configured: result.configured, owned: result.owned, credited: result.credited, waiting: result.waiting, coins: p.coins, equipped, unlocked: availableCosmetics(p.trackXp, result.owned) });
 };
 
 function header(ctx: nkruntime.Context, name: string): string {
@@ -85,6 +99,9 @@ function header(ctx: nkruntime.Context, name: string): string {
  * WHY the event body is not trusted: the Authorization header proves the
  * caller knows REVENUECAT_WEBHOOK_AUTH, but entitlements are still read back
  * from RevenueCat's API, so a replayed or forged event can only trigger a sync.
+ * The one thing taken from the body is a coin stack's refund, because the API
+ * does not say it of a consumable; it can only take back coins of a
+ * purchase we have on record, once.
  */
 export const rpcRevenueCatWebhook: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   requireServer(ctx);
@@ -97,14 +114,26 @@ export const rpcRevenueCatWebhook: nkruntime.RpcFunction = (ctx, logger, nk, pay
   } catch (e) {
     reject('bad payload');
   }
-  const users = webhookUserIds(body, isUserId);
+  const refund = coinRefund(body);
+  // Synced first, so a refund that comes soon after its purchase finds the row.
+  const named = webhookUserIds(body, isUserId);
+  // WHY: an account deleted here still lives in RevenueCat; failing on it
+  // would only make RevenueCat send the event again.
+  const users = named.length > 0 ? (nk.usersGetId(named) || []).map((u) => u.userId) : [];
+  let failed = 0;
   for (const userId of users) {
     try {
-      unequipLost(nk, userId, syncOwned(nk, logger, ctx.env, userId).owned);
+      const result = syncOwned(nk, logger, ctx.env, userId);
+      unequipLost(nk, userId, result.owned);
+      if (result.waiting > 0) failed++;
     } catch (e) {
+      failed++;
       logger.warn('webhook sync failed for %s: %s', userId, String(e));
     }
   }
+  if (refund && !refundCoinPurchase(nk, logger, refund, named, Date.now())) failed++;
+  // An error answer makes RevenueCat send the event again, five times in about 80 minutes.
+  if (failed > 0) reject('try again');
   return JSON.stringify({ ok: true, synced: users.length });
 };
 

@@ -294,6 +294,7 @@ func _build() -> void:
 	_avatar_panel = AvatarPanel.new()
 	_avatar_panel.s = _s
 	_avatar_panel.insets = _insets
+	_avatar_panel.sells_coins = RemoteConfig.shop_enabled
 	_avatar_panel.coins_wanted.connect(func() -> void:
 		_avatar_panel.close()
 		_on_open_shop())
@@ -1338,6 +1339,7 @@ func _on_open_shop() -> void:
 ## Remote Config arrived: the shop can be switched off without a release.
 func _apply_remote_config() -> void:
 	_shop_button.visible = RemoteConfig.shop_enabled
+	_avatar_panel.sells_coins = RemoteConfig.shop_enabled
 	if not RemoteConfig.shop_enabled:
 		_shop_panel.visible = false
 

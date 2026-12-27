@@ -1,14 +1,19 @@
 class_name TabStrip
 extends Control
 ## A row of tabs on a lavender track, for screens split into pages
-## instead of one long scroll (the rules, the quests). The picked tab sits
-## on a gold pill that slides to the next pick; the others are
+## instead of one long scroll (the rules, the quests, the shop). The picked
+## tab sits on a pill, gold by default, that slides to the next pick; the others are
 ## quieter and their icons dimmed. Each tab has a caption and, optionally, a
 ## GameIcons icon above it. Tap a tab, or use left / right when the strip
 ## has keyboard focus.
 
 ## Emitted when the player picks a tab (tap or keys), not when code calls select().
 signal tab_selected(index: int)
+
+## The finger holds the pill at `at`, for pages that move along with it; and
+## it let go, bound for `index` (perhaps the tab it came from).
+signal slid(at: float)
+signal dropped(index: int)
 
 ## Pill slide, seconds. Short, ease-out: it answers a tap.
 const SLIDE := 0.22
@@ -20,10 +25,13 @@ var tabs: Array = []
 ## Design point size (px per dp).
 var s := 1.85
 ## The picked tab's pill. Gold where the strip leads the screen (rules,
-## quests); cream inside a form, so the form's gold button stays the only
-## gold (docs/design/theme.md, Type). Set before setup().
+## quests); cream inside a form or the shop, so the gold button there stays
+## the only gold (docs/design/theme.md, Type). Set before setup().
 var pill_color := UiTheme.GOLD
-var current := 0
+var current := 0:
+	set(v):
+		current = v
+		_describe()
 ## Where the pill is drawn, in tab units (animated between whole numbers).
 var _pill_at := 0.0
 var _tween: Tween
@@ -82,6 +90,13 @@ func setup(p_tabs: Array, p_s: float) -> void:
 		add_child(c)
 		_icons.append(c)
 	_layout_icons()
+	_describe()
+
+
+## What a screen reader says of the strip.
+func _describe() -> void:
+	if current < tabs.size():
+		accessibility_name = "%s, tab %d of %d" % [tabs[current]["label"], current + 1, tabs.size()]
 
 
 func _has_icons() -> bool:
@@ -107,6 +122,17 @@ func select(i: int, animate := true) -> void:
 		_tween.tween_method(_set_pill, _pill_at, float(i), SLIDE)
 	else:
 		_set_pill(float(i))
+
+
+## Puts the pill where pages that move under a finger are (see SwipePages);
+## `picked` is the page they are heading for. A pill the finger holds stays.
+func follow(at: float, picked: int) -> void:
+	if _sliding:
+		return
+	current = picked
+	if _tween != null:
+		_tween.kill()
+	_set_pill(clampf(at, 0.0, tabs.size() - 1.0))
 
 
 ## A pick by the player: moves the pill and tells the screen.
@@ -186,7 +212,8 @@ func _gui_input(event: InputEvent) -> void:
 
 
 ## The pill follows a finger that started on it, as in the system's own
-## segmented controls; the page changes when the finger lifts.
+## segmented controls. The pick is made when the finger lifts; pages may
+## move along through `slid`.
 func _slide(x: float) -> void:
 	if not _sliding:
 		if _pressed_tab != current or absf(x - _press_x) < UiTheme.dp(6):
@@ -202,6 +229,7 @@ func _slide(x: float) -> void:
 	var before := roundi(_pill_at)
 	_set_pill(clampf(at, 0.0, tabs.size() - 1.0))
 	_pressed_tab = current
+	slid.emit(_pill_at)
 	if roundi(_pill_at) != before:
 		Sfx.tick()
 
@@ -215,6 +243,7 @@ func _drop() -> void:
 		select(to)
 	else:
 		_pick(to)
+	dropped.emit(to)
 
 
 func _draw() -> void:
@@ -258,6 +287,11 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED or what == NOTIFICATION_LAYOUT_DIRECTION_CHANGED:
 		_layout_icons()
 		queue_redraw()
+	elif what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree() and _track != null:
+		# Hidden under the finger, which will not be seen to lift.
+		_sliding = false
+		_pressed_tab = -1
+		select(current, false)
 	elif what == NOTIFICATION_SCROLL_BEGIN:
 		# The sheet or a list took the finger over: no tab was tapped.
 		if _sliding:

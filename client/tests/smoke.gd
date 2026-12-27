@@ -661,6 +661,8 @@ func _feedback_checks() -> int:
 	root.add_child(table)
 	await process_frame
 	for sound_name in Sfx.NAMES:
+		# The cut scenes' sounds are made when first asked for.
+		Sfx.prepare(sound_name)
 		var entry = Sfx._streams.get(sound_name, [])
 		var takes: Array = entry if entry is Array else [entry]
 		if takes.is_empty() or takes.any(func(st): return not st is AudioStreamWAV or st.data.size() < 200):

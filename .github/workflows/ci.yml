@@ -120,6 +120,14 @@ jobs:
             echo "::error::The sheet, button or field test hit a script error (see the log above)."
             exit 1
           fi
+      - name: The shop, with a stand-in for the store plugin
+        run: |
+          set -o pipefail
+          ./godot --headless --path client --fixed-fps 60 --script res://tests/shop_flow.gd 2>&1 | tee shop.log
+          if grep -q "SCRIPT ERROR" shop.log; then
+            echo "::error::The shop test hit a script error (see the log above)."
+            exit 1
+          fi
       - name: Founder and Designer sheets scroll by touch, names empty, pictures load
         run: |
           set -o pipefail
@@ -185,6 +193,8 @@ jobs:
           ./godot --headless --path client --script res://tests/e2e_founder.gd
           ./godot --headless --path client --script res://tests/reconnect.gd
           ./godot --headless --path client --script res://tests/play_again.gd
+      - name: Purchases, with stand-ins for the store and RevenueCat
+        run: NAKAMA="$PWD/nakama/nakama" GODOT="$PWD/godot" tools/store-e2e.sh
       - name: Nakama log on failure
         if: failure()
         run: tail -n 200 nakama.log

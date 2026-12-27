@@ -32,6 +32,9 @@ signal remote_config_updated
 signal custom_deck_changed
 ## The account's coin balance (`coins`) changed.
 signal coins_changed(coins: int)
+## A purchase arrived and take_purchase_news() has it. Whichever page the
+## player is looking at takes it and thanks them.
+signal purchases_arrived
 ## The account's avatar (`look`) changed.
 signal look_changed
 
@@ -55,6 +58,13 @@ const HEARTBEAT_SECONDS := 20.0
 const HEARTBEAT_TIMEOUT := 8.0
 ## Seconds a socket may take to open before the attempt counts as failed.
 const SOCKET_CONNECT_TIMEOUT := 8.0
+## Seconds a purchase sync may take. WHY longer than Nakama's 3: the server
+## asks RevenueCat first and gives it 5.
+const STORE_TIMEOUT := 12
+## The store products behind the unlocks sold for money.
+const UNLOCK_PRODUCTS := {"founder": "bb_founder", "plus": "bb_plus_monthly"}
+## Waits before asking again about a payment that may still arrive.
+const FOLLOW_SECONDS := [3.0, 6.0, 12.0, 30.0, 60.0, 120.0, 300.0]
 ## What a tap that needs the server hears when it cannot be reached.
 const UNREACHABLE_TEXT := "Could not reach the server. Try again in a moment."
 ## What the player sees when the server refuses the sign-in itself.
@@ -78,6 +88,8 @@ var scheme: String = "http"
 var server_key: String = "defaultkey"
 
 var client: NakamaClient
+## The same server with STORE_TIMEOUT.
+var _store_client: NakamaClient
 var session: NakamaSession
 var socket: NakamaSocket
 var match_id: String = ""
@@ -105,6 +117,19 @@ var named: bool = false
 var swag: String = ""
 ## Coins the account can spend, as the server last said. Set through set_coins.
 var coins := 0
+## What the account owned at the last answer from the store RPCs; null before one.
+var _owned = null
+var _news := {}
+## Coin purchases already in the news, by purchase id: the server repeats
+## them for a minute in case an answer got lost.
+var _told := {}
+## The server's time of the newest store answer: a slow, older one must not
+## bring back what was.
+var _store_at := 0.0
+## Counts sign-ins to another account, whose answers are not for this one.
+var _account_no := 0
+## Counts the runs of _follow_purchases; only the newest goes on.
+var _follow_no := 0
 ## Counts what AvatarApi writes, at the sending and at the answer.
 var avatar_writes := 0
 ## What the account's avatar wears (AvatarLook). Kept in the settings, so
@@ -292,11 +317,19 @@ func _make_client() -> void:
 	# timeout just closes the connection.
 	Nakama.get_client_adapter().use_threads = false
 	client = Nakama.create_client(key, host, port, scheme, Nakama.DEFAULT_TIMEOUT, NakamaLogger.LOG_LEVEL.WARNING)
+	_store_client = Nakama.create_client(key, host, port, scheme, STORE_TIMEOUT, NakamaLogger.LOG_LEVEL.WARNING)
 
 
 ## Adopts `session` and opens the realtime socket on it. Shared by the
 ## device-id and social sign-ins so they behave identically after auth.
 func _open_socket() -> bool:
+	if session.user_id != user_id:
+		# What was bought or awaited belongs to the account before.
+		Purchases.awaited.clear()
+		_account_no += 1
+		_store_at = 0.0
+		_owned = null
+		_news = {}
 	user_id = session.user_id
 	_drop_other_account_profile()
 	# WHY: an existing account keeps its own name whatever the saved one
@@ -1068,6 +1101,9 @@ func _notification(what: int) -> void:
 		check_connection()
 		# A socket that slept may read as open and be dead: ask it now.
 		_beat(heartbeat_timeout / 2.0)
+	# Back from a bank app, or after a parent's approval.
+	if what == NOTIFICATION_APPLICATION_RESUMED and not Purchases.awaited.is_empty():
+		sync_purchases()
 
 
 ## True while a reconnect is under way (the lobby waits for it rather than
@@ -1672,11 +1708,13 @@ func connect_preferred() -> bool:
 # --- Shop, Remote Config and push ----------------------------------------------
 # WHY the server decides: purchases are read from RevenueCat on the server
 # (decision D5), Remote Config lives in Nakama storage, and push tokens are
-# server-only rows. The device-side plugins are stubs until TODO-local G.
+# server-only rows. The device-side push plugin is a stub until TODO-local G.
 
 ## After every sign-in: switches, the purchase plugin's user, the push token.
 func _on_connected_services() -> void:
 	Purchases.configure(user_id)
+	if not Purchases.awaited.is_empty():
+		sync_purchases()
 	await get_remote_config()
 	await register_push_token()
 
@@ -1696,32 +1734,126 @@ func get_remote_config() -> Dictionary:
 	return data
 
 
-## Skins on sale: {configured, skins: [{id, slot, name, productId, owned}],
-## owned}, or {} when offline or on failure.
-func store_catalog() -> Dictionary:
+## Calls a store RPC for the signed-in account: its answer, {} when offline
+## or on failure, or {error} when the server refused. An answer that comes
+## after another account signed in is dropped: it is about the old one.
+func _store_rpc(id: String, body := {}) -> Dictionary:
 	if client == null or session == null:
-		return {}
-	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "store_catalog", "{}")
+		return {"error": "offline"}
+	var account := _account_no
+	var rpc: NakamaAPI.ApiRpc = await _store_client.rpc_async(session, id, JSON.stringify(body))
 	if rpc.is_exception():
-		return {}
+		return {"error": rpc.get_exception().message}
 	var data = JSON.parse_string(rpc.payload)
-	return data if data is Dictionary else {}
+	if not data is Dictionary or account != _account_no:
+		return {"error": "no answer"}
+	var at := float(data.get("at", _store_at))
+	if at < _store_at:
+		data["coins"] = coins
+		data["owned"] = _owned
+		return data
+	_store_at = at
+	set_coins(int(data.get("coins", coins)))
+	_note_owned(data.get("owned", []))
+	return data
+
+
+## Takes over what the account owns, and puts an unlock that is new in the
+## news. WHY for every store answer: whichever comes first brings it.
+func _note_owned(now: Array) -> void:
+	var before = _owned
+	_owned = now
+	if before == null:
+		return
+	var fresh := false
+	for id in UNLOCK_PRODUCTS:
+		if now.has(id) and not before.has(id):
+			_news[id] = true
+			Purchases.awaited.erase(UNLOCK_PRODUCTS[id])
+			fresh = true
+	if fresh:
+		purchases_arrived.emit()
+
+
+## What the shop sells: {configured, coins, packs: [{productId, name, coins}],
+## unlocks: [{id, name, productId, owned}], skins: [{id, slot, name, coins,
+## owned}], owned}, or {} when offline or on failure.
+func store_catalog() -> Dictionary:
+	var data := await _store_rpc("store_catalog")
+	return {} if data.has("error") else data
 
 
 ## Asks the server to re-read this account's purchases from RevenueCat:
-## {configured, owned, equipped, unlocked}, or {} on failure. Applies the
-## equipped cosmetics (a refunded skin falls back to the default).
+## {configured, owned, coins, credited: [{id, productId, coins, sandbox}],
+## waiting, equipped, unlocked}, or {} on failure. Applies the equipped
+## cosmetics (a refunded skin falls back to the default). What arrived goes
+## to take_purchase_news().
 func sync_purchases() -> Dictionary:
-	if client == null or session == null:
-		return {}
-	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "sync_purchases", "{}")
-	if rpc.is_exception():
-		return {}
-	var data = JSON.parse_string(rpc.payload)
-	if not data is Dictionary:
+	var data := await _store_rpc("sync_purchases")
+	if data.has("error"):
 		return {}
 	Cosmetics.apply_equipped(data.get("equipped", {}))
+	var fresh := false
+	for c in data.get("credited", []):
+		if _told.has(c.get("id")):
+			continue
+		_told[c.get("id")] = true
+		_news["coins"] = int(_news.get("coins", 0)) + int(c.get("coins", 0))
+		_news["test"] = _news.get("test", false) or c.get("sandbox", false)
+		Purchases.awaited.erase(String(c.get("productId", "")))
+		fresh = true
+	if fresh:
+		purchases_arrived.emit()
 	return data
+
+
+## What was paid for and arrived since the last call: {coins, test, founder,
+## plus}, each only when there is some.
+func take_purchase_news() -> Dictionary:
+	var news := _news
+	_news = {}
+	return news
+
+
+## Opens the payment sheet for one product. The caller syncs for its own
+## answer; whatever that misses is asked for again in the background.
+func buy(product_id: String) -> Purchases.Result:
+	var result := await Purchases.purchase(product_id)
+	if result != Purchases.Result.CANCELLED and result != Purchases.Result.BUSY:
+		_follow_purchases()
+	return result
+
+
+## Restore purchases: the store resends past purchases to RevenueCat, then
+## the server reads them back. Works without the plugin too, because a
+## purchase made on another device is already known to RevenueCat. Answers
+## as sync_purchases, with `restored` false when the store refused.
+func restore_purchases() -> Dictionary:
+	var restored := true
+	if Purchases.available():
+		restored = await Purchases.restore()
+	var res := await sync_purchases()
+	if not res.is_empty():
+		res["restored"] = restored
+	return res
+
+
+## Asks the server again, further and further apart, while a payment may
+## still be on its way. A newer payment starts the waits over.
+func _follow_purchases() -> void:
+	_follow_no += 1
+	var run := _follow_no
+	for seconds in FOLLOW_SECONDS:
+		await get_tree().create_timer(seconds).timeout
+		if run != _follow_no or Purchases.awaited.is_empty():
+			return
+		await sync_purchases()
+
+
+## Buys a card back or table felt with coins at the price shown: {ok, coins,
+## owned, unlocked}, or {error} with the reason.
+func buy_skin(id: String, price: int) -> Dictionary:
+	return await _store_rpc("buy_skin", {"id": id, "price": price})
 
 
 ## Sends this device's FCM token to the server when there is one. True when

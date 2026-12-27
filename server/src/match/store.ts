@@ -1,7 +1,7 @@
 /**
- * Curated skins sold a la carte: the mapping from a paid cosmetic to its
- * store product and RevenueCat entitlement, and the pure parsing of
- * RevenueCat's subscriber record into the skins a player owns.
+ * What the shop sells besides coin stacks (coin_packs.ts): the unlocks sold
+ * for real money, the skins sold for coins, and the pure parsing of
+ * RevenueCat's subscriber record into what a player owns.
  *
  * WHY entitlements are read on the server (decision D5): the client is
  * untrusted, so it never says what it bought. It buys through the store
@@ -11,6 +11,8 @@
 import { COSMETICS, PLUS_OWNED_ID, type CosmeticSlot } from './cosmetics';
 
 export const PURCHASE_COLLECTION = 'purchases';
+/** The ledger of paid-out coin stacks (coin_purchases.ts). */
+export const COIN_PURCHASE_COLLECTION = 'coin_purchases';
 export const PURCHASE_KEY = 'owned';
 
 export interface Skin {
@@ -18,17 +20,35 @@ export interface Skin {
   id: string;
   slot: CosmeticSlot;
   name: string;
+  /** Price in coins. */
+  coins: number;
   /** App Store / Play product id; the same id in both stores. */
   productId: string;
   /** RevenueCat entitlement that the product grants. */
   entitlement: string;
 }
 
-/** Product ids are `bb_skin_<cosmetic id>`, entitlements `skin_<cosmetic id>`. */
+/**
+ * Coin price of each paid skin (decision D34: real money buys coins and
+ * Founder, coins buy looks).
+ */
+const SKIN_COINS: { [id: string]: number } = {
+  back_gilded: 400,
+  back_blueprint: 300,
+  table_walnut: 350,
+};
+
+/**
+ * WHY skins keep a product and an entitlement although the app sells them
+ * for coins now: an operator can still give or sell one through RevenueCat,
+ * and an entitlement someone has keeps working.
+ *
+ * Product ids are `bb_skin_<cosmetic id>`, entitlements `skin_<cosmetic id>`. */
 export const SKINS: ReadonlyArray<Skin> = COSMETICS.filter((c) => c.paid).map((c) => ({
   id: c.id,
   slot: c.slot,
   name: c.name,
+  coins: SKIN_COINS[c.id] || 0,
   productId: 'bb_skin_' + c.id,
   entitlement: 'skin_' + c.id,
 }));
@@ -77,17 +97,19 @@ function isProductId(id: string): boolean {
   return false;
 }
 
-/** The stored purchase row. */
 /**
  * Granted id meaning "every skin and unlock, now and later": the owner's
  * own account and the team (grant_unlock with id "all").
  */
 export const ALL_UNLOCKS = 'all';
 
+/** The stored purchase row. */
 export interface OwnedRow {
   owned: string[];
   /** Epoch ms of the last successful sync with RevenueCat; 0 when never. */
   syncedAt: number;
+  /** RevenueCat's own time of the answer `owned` came from, so an older answer that arrives late is dropped. */
+  asOf: number;
   /** Expiry (epoch ms) of owned ids that expire, such as Plus; lifetime ids are absent. */
   expires: { [id: string]: number };
   /**
@@ -96,22 +118,28 @@ export interface OwnedRow {
    * touches them, and they never expire.
    */
   granted: string[];
+  /** Skins bought with coins. Like `granted`, a RevenueCat sync leaves them alone. */
+  coinBought: string[];
 }
 
 /** Keeps only known skin and unlock ids, once each; anything else in a stored row is dropped. */
 export function normalizeOwned(raw: unknown): OwnedRow {
-  const obj = (typeof raw === 'object' && raw !== null ? raw : {}) as { owned?: unknown; syncedAt?: unknown; expires?: unknown; granted?: unknown };
+  const obj = (typeof raw === 'object' && raw !== null ? raw : {}) as { owned?: unknown; syncedAt?: unknown; asOf?: unknown; expires?: unknown; granted?: unknown; coinBought?: unknown };
   const owned = knownIds(obj.owned);
   const granted = knownIds(obj.granted);
   if (Array.isArray(obj.granted) && obj.granted.indexOf(ALL_UNLOCKS) >= 0) granted.push(ALL_UNLOCKS);
-  const syncedAt = typeof obj.syncedAt === 'number' && isFinite(obj.syncedAt) && obj.syncedAt > 0 ? obj.syncedAt : 0;
+  const syncedAt = epoch(obj.syncedAt);
   const expires: { [id: string]: number } = {};
   const rawExpires = (typeof obj.expires === 'object' && obj.expires !== null ? obj.expires : {}) as { [id: string]: unknown };
   for (const id of owned) {
     const t = rawExpires[id];
     if (typeof t === 'number' && isFinite(t)) expires[id] = t;
   }
-  return { owned, syncedAt, expires, granted };
+  return { owned, syncedAt, asOf: epoch(obj.asOf), expires, granted, coinBought: knownIds(obj.coinBought).filter((id) => skinById(id) !== null) };
+}
+
+function epoch(v: unknown): number {
+  return typeof v === 'number' && isFinite(v) && v > 0 ? v : 0;
 }
 
 function knownIds(raw: unknown): string[] {
@@ -141,7 +169,7 @@ export function founderIncludes(): string[] {
 export function activeOwned(row: OwnedRow, nowMs: number): string[] {
   const active = row.owned.filter((id) => !(id in row.expires) || (row.expires[id] as number) > nowMs);
   const gifts = row.granted.indexOf(ALL_UNLOCKS) >= 0 ? PRODUCTS.map((p) => p.id) : row.granted;
-  for (const id of gifts) if (active.indexOf(id) < 0) active.push(id);
+  for (const id of gifts.concat(row.coinBought)) if (active.indexOf(id) < 0) active.push(id);
   if (active.indexOf(FOUNDER) >= 0) {
     for (const id of founderIncludes()) if (active.indexOf(id) < 0) active.push(id);
   }
@@ -177,8 +205,29 @@ export function ownedFromSubscriber(body: unknown, nowMs: number): string[] {
   return entitlementsFromSubscriber(body, nowMs).owned;
 }
 
-/** Like ownedFromSubscriber, with the expiry of every owned id that has one. */
-export function entitlementsFromSubscriber(body: unknown, nowMs: number): { owned: string[]; expires: { [id: string]: number } } {
+/** RevenueCat's store name for its pretend shop, whose key ships in debug builds. */
+export const TEST_STORE = 'test_store';
+
+/**
+ * True when `productId` was only ever bought in RevenueCat's Test Store.
+ * WHY it matters: anyone who reads that key out of a debug build could "buy"
+ * for free, unlike Apple's and Google's test modes, which only testers reach.
+ */
+function onlyTestStore(sub: { [k: string]: unknown }, productId: unknown): boolean {
+  if (typeof productId !== 'string') return false;
+  const bought: unknown[] = [];
+  const once = ((sub['non_subscriptions'] || {}) as { [id: string]: unknown })[productId];
+  if (Array.isArray(once)) for (const p of once) bought.push(p);
+  const plan = ((sub['subscriptions'] || {}) as { [id: string]: unknown })[productId];
+  if (plan) bought.push(plan);
+  return bought.length > 0 && bought.every((p) => typeof p === 'object' && p !== null && (p as { store?: unknown }).store === TEST_STORE);
+}
+
+/**
+ * Like ownedFromSubscriber, with the expiry of every owned id that has one.
+ * Test Store purchases count only with `testStore`.
+ */
+export function entitlementsFromSubscriber(body: unknown, nowMs: number, testStore = false): { owned: string[]; expires: { [id: string]: number } } {
   const root = (typeof body === 'object' && body !== null ? body : {}) as { subscriber?: unknown };
   const sub = (typeof root.subscriber === 'object' && root.subscriber !== null ? root.subscriber : {}) as { entitlements?: unknown };
   const ents = (typeof sub.entitlements === 'object' && sub.entitlements !== null ? sub.entitlements : {}) as { [id: string]: unknown };
@@ -187,6 +236,7 @@ export function entitlementsFromSubscriber(body: unknown, nowMs: number): { owne
   for (const product of PRODUCTS) {
     const e = ents[product.entitlement];
     if (typeof e !== 'object' || e === null) continue;
+    if (!testStore && onlyTestStore(sub as { [k: string]: unknown }, (e as { product_identifier?: unknown }).product_identifier)) continue;
     const expires = (e as { expires_date?: unknown }).expires_date;
     if (expires === null || expires === undefined) {
       owned.push(product.id);
@@ -206,17 +256,18 @@ export function newlyOwned(prev: ReadonlyArray<string>, next: ReadonlyArray<stri
   return next.filter((id) => prev.indexOf(id) < 0);
 }
 
-/** One shop row for the client. Prices come from the store plugin, not from here. */
+/** One skin row for the client. */
 export interface CatalogRow {
   id: string;
   slot: CosmeticSlot;
   name: string;
-  productId: string;
+  /** Price in coins. */
+  coins: number;
   owned: boolean;
 }
 
 export function catalog(owned: ReadonlyArray<string>): CatalogRow[] {
-  return SKINS.map((s) => ({ id: s.id, slot: s.slot, name: s.name, productId: s.productId, owned: owned.indexOf(s.id) >= 0 }));
+  return SKINS.map((s) => ({ id: s.id, slot: s.slot, name: s.name, coins: s.coins, owned: owned.indexOf(s.id) >= 0 }));
 }
 
 /** The unlocks on sale, for the client; prices come from the store plugin. */

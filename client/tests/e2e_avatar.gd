@@ -31,7 +31,7 @@ func _run() -> void:
 	var state: Dictionary = await api.state()
 	if state.has("error") or net.coins != 100 or net.look != AvatarLook.starter(net.user_id):
 		return _fail("a new player has 100 coins and the starter look, got %d %s" % [net.coins, state.get("error", "")])
-	var refused: Dictionary = await api.buy("top_space", 400)
+	var refused: Dictionary = await api.buy("top_space", 900)
 	if refused.get("error", "") != "not enough coins":
 		return _fail("a piece beyond the coins should be refused, got '%s'" % refused.get("error", ""))
 	refused = await api.buy("hat_beanie", 1)

@@ -27,6 +27,8 @@ node e2e/play.mjs                       # Node client: private room + quick play
 godot --headless --path ../client --script res://tests/e2e_client.gd   # real Godot client vs bots
 ```
 
+Purchases have their own run, `tools/store-e2e.sh` in the repo root: `e2e/store.mjs` and the client's `tests/e2e_shop.gd` against a Nakama it starts itself beside a stand-in for RevenueCat (`e2e/fake_revenuecat.mjs`).
+
 `e2e/play.mjs` verifies room codes, ready gating, hidden information, illegal and malformed action rejection (the match survives), timeout auto-move, leave and rejoin, coin conservation on every state, dividend day, friend requests with room invites delivered as notifications (and refused for strangers), bad RPC payloads and the report rate limit, quick play filling with bots after the lobby wait, and the shop, Remote Config, push-token and analytics RPCs (including the server-to-server ones over the http_key). Both scripts exit non-zero on failure.
 
 ## Production
@@ -60,8 +62,9 @@ Payloads are JSON strings.
 | `claim_daily` | `{}` | `{claimed, xpAwarded, progress}`; once per UTC day, streak grows on consecutive days |
 | `claim_quest` | `{id}` | `{ok, progress, trackXp, unlocked}`; pays a completed quest's XP, once. Quests are normally collected when the game that finishes them ends; this is for a leftover (a concurrent claim or daily claim of the same row fails with `try again`) |
 | `equip_cosmetic` | `{slot, id}` | `{ok, equipped}`; `slot` is `cardBack` or `table`, `id` must be unlocked on the track or an owned shop skin |
-| `store_catalog` | `{}` | `{configured, skins: [{id, slot, name, productId, owned}], owned}`; `configured` is false until `REVENUECAT_API_KEY` is set. Prices come from the store plugin on the device |
-| `sync_purchases` | `{}` | `{configured, owned, equipped, unlocked}`; re-reads the caller's RevenueCat entitlements (after a purchase, and for Restore Purchases), stores them in the server-only `purchases/owned` row and puts a refunded skin that was equipped back to the default; 6 per minute per user; `store unavailable, try again` when RevenueCat cannot be reached |
+| `store_catalog` | `{}` | `{configured, coins, packs: [{productId, name, coins}], skins: [{id, slot, name, coins, owned}], unlocks, owned}`; `configured` is false until `REVENUECAT_API_KEY` is set. Money prices come from the store plugin on the device, skins cost `coins` |
+| `buy_skin` | `{id, price}` | `{ok, coins, owned, unlocked}`; pays a card back or table felt with coins; errors `not enough coins`, `already yours`, `unknown item`, `price changed`; 20 per minute per user |
+| `sync_purchases` | `{}` | `{configured, owned, credited: [{id, productId, coins, sandbox}], waiting, coins, equipped, unlocked}`; re-reads the caller's RevenueCat purchases, pays out coin stacks not paid yet (`credited` repeats each for a minute, by `id`, in case an answer got lost, `waiting` counts those to ask for again; after a purchase, and for Restore Purchases), stores them in the server-only `purchases/owned` row and puts a refunded skin that was equipped back to the default; 12 per minute per user; `store unavailable, try again` when RevenueCat cannot be reached |
 | `get_remote_config` | `{}` | `{shopEnabled, pushEnabled, pushCooldownMinutes, tutorialAutoRoute, quickPlayWaitSeconds}` |
 | `register_push_token` | `{token, platform}` | `{ok}`; an FCM registration token, `platform` `android` or `ios`; keeps the 3 newest devices; 6 per minute per user |
 | `unregister_push_token` | `{token}` | `{ok}` |
@@ -72,7 +75,7 @@ Server-to-server RPCs refuse player sessions; call them with `?http_key=<runtime
 |---|---|---|
 | `set_remote_config` | any subset of the Remote Config keys | the whole config; unknown keys dropped, numbers clamped |
 | `analytics_report` | `{days?}` (1..60, default 14) | `{cohorts: [{day, installs, d1, d7, d1Rate, d7Rate, tutorial, firstGame, peopleGame, purchase}]}`, newest install day first |
-| `revenuecat_webhook` | a RevenueCat webhook body | `{ok, synced}`; needs the `REVENUECAT_WEBHOOK_AUTH` value as the Authorization header, then re-syncs every Nakama user id the event names |
+| `revenuecat_webhook` | a RevenueCat webhook body | `{ok, synced}`; needs the `REVENUECAT_WEBHOOK_AUTH` value as the Authorization header, then re-syncs every Nakama user id the event names; a coin stack's refund takes its coins back and an undone refund returns them |
 | `report_player` | `{userId, reason, matchId?, note?}` | `{ok}`; `userId` must be an existing user other than the caller, `note` is cut to 200 characters; written to the `reports` storage collection (system user, console-only) as one row per UTC day, reporter and reported player with a `count` and the first 10 reports' `{reason, matchId, note, at}` in `entries`; 5 per minute per user |
 | `find_player` | `{name}` | `{userId, username}`; username match in any letter case (the exact spelling first), never the caller; error `not found` otherwise; 20 per minute per user |
 | `invite_friend` | `{userId, code}` | `{ok}`; caller and target must be mutual friends (Nakama friend state 0), the target must not have blocked the caller, and the code must be a live room. Sends a persistent in-app notification, code 100 (`INVITE_CODE`), subject `Room invite`, content `{code, fromName, fromUserId}` where `fromName` is the caller's server-side username cut to 32 characters; 10 per minute per user |

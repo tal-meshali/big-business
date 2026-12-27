@@ -719,14 +719,14 @@ func _show_foot() -> void:
 	elif Net.coins >= price:
 		# With the pieces out of reach there is nothing to buy: Try again is.
 		_action.visible = not _retry.visible
-		_action.text = "Buying…" if _order.get("it", {}).get("id", "") == _trying["id"] else "Buy for %d coins" % price
-		line = "%s: %d of your %d coins" % [title, price, Net.coins]
+		_action.text = "Buying…" if _order.get("it", {}).get("id", "") == _trying["id"] else "Buy for %s coins" % CoinPackTile.grouped(price)
+		line = "%s: %s of your %s coins" % [title, CoinPackTile.grouped(price), CoinPackTile.grouped(Net.coins)]
 	elif sells_coins:
 		_action.visible = true
 		_action.text = "Get coins"
-		line = "%s costs %d coins. You need %d more." % [title, price, price - Net.coins]
+		line = "%s costs %s coins. You need %s more." % [title, CoinPackTile.grouped(price), CoinPackTile.grouped(price - Net.coins)]
 	else:
-		line = "%s costs %d coins. You need %d more, and every game pays some." % [title, price, price - Net.coins]
+		line = "%s costs %s coins. You need %s more, and every game pays some." % [title, CoinPackTile.grouped(price), CoinPackTile.grouped(price - Net.coins)]
 	_say(_notice if not _notice.is_empty() and _notice_for in ["", _trying["id"]] else line)
 
 
@@ -855,7 +855,7 @@ func _on_action() -> void:
 func _show_coins() -> void:
 	_coins.disabled = not sells_coins
 	_coins.focus_mode = Control.FOCUS_ALL if sells_coins else Control.FOCUS_NONE
-	_coins.tooltip_text = "%d coins" % Net.coins
+	_coins.tooltip_text = "%s coins" % CoinPackTile.grouped(Net.coins)
 	_coins.accessibility_name = _coins.tooltip_text
 	var font := UiTheme.display_font()
 	var w := font.get_string_size(ProfilePanel.thousands(Net.coins), HORIZONTAL_ALIGNMENT_LEFT, -1, _px(UiTheme.TYPE_HEADING)).x

@@ -19,6 +19,16 @@ const SERVER_ADDRESS := "https://big-business-server.fly.dev"
 const SERVER_KEY := "35bd519ec107d4960bf69ce4042b98e83d5d125cd146ce9dbacc29638de1cfed"
 
 
+## RevenueCat's public app keys (docs/store-setup.md): "appl_...", "goog_..."
+## and the Test Store's "test_...". Public by design: they can only start a
+## purchase. The secret key (sk_...) belongs to the server and never here.
+## Empty means the shop shows but cannot sell on that platform.
+const REVENUECAT_APPLE_KEY := ""
+const REVENUECAT_GOOGLE_KEY := ""
+## Debug builds only: pretend purchases without any store account.
+const REVENUECAT_TEST_KEY := ""
+
+
 static func version() -> String:
 	return String(ProjectSettings.get_setting("application/config/version", "dev"))
 

@@ -10,9 +10,10 @@
 import { guarded } from './input';
 import { rpcAnalyticsReport, rpcGetRemoteConfig, rpcSetRemoteConfig } from './rpc_config';
 import { rpcRegisterPushToken, rpcUnregisterPushToken } from './rpc_push';
-import { rpcGrantUnlock, rpcRevenueCatWebhook, rpcStoreCatalog, rpcSyncPurchases } from './rpc_store';
+import { rpcBuySkin, rpcGrantUnlock, rpcRevenueCatWebhook, rpcStoreCatalog, rpcSyncPurchases } from './rpc_store';
 
 export const guardedStoreCatalog: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcStoreCatalog, ctx, logger, nk, payload);
+export const guardedBuySkin: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcBuySkin, ctx, logger, nk, payload);
 export const guardedSyncPurchases: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcSyncPurchases, ctx, logger, nk, payload);
 export const guardedRevenueCatWebhook: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcRevenueCatWebhook, ctx, logger, nk, payload);
 export const guardedGetRemoteConfig: nkruntime.RpcFunction = (ctx, logger, nk, payload) => guarded(rpcGetRemoteConfig, ctx, logger, nk, payload);

@@ -40,7 +40,7 @@ In `client/export_presets.cfg`, preset "iOS" (`[preset.1.options]`):
    tools/ios-release.sh
    ```
 
-   Before the first export (and after `ios/photo_picker/src` changes), run `tools/ios-photo-picker.sh` once: it builds the Photos picker that Founder and Designer open for pictures (`ios/photo_picker/README.md`). Without it iOS shows Godot's own file browser instead.
+   Before the first export (and after `ios/photo_picker/src` changes), run `tools/ios-photo-picker.sh` once: it builds the Photos picker that Founder and Designer open for pictures (`ios/photo_picker/README.md`). Without it iOS shows Godot's own file browser instead. Run `tools/ios-store.sh` once too: it builds the store plugin, without which the shop cannot sell (`docs/store-setup.md`).
 
    It bumps the build number (section 3), exports the "iOS" preset with `--export-release` into a fresh `build/ios-release/` (`tools/ios-export.sh` stays for debug runs on your phone and the simulator: it uses the debug engine and the x86_64 simulator edit), and stops with a list if something App Store Connect would reject is wrong: an iOS target below 15, a Photos picker plugin that is out of date, an empty privacy usage description, an encryption key that is missing or not false, an empty team id, a version that differs from `config/version`, an empty server address or privacy URL. With `export_project_only=true` Godot writes the Xcode project, not an `.ipa`. Set `GODOT=/path/to/Godot` if Godot is not at `~/Applications/Godot.app`.
 2. **Open** `build/ios-release/BigBusiness.xcodeproj` in Xcode.
@@ -68,7 +68,7 @@ Apple asks whether the app uses encryption. Big Business only uses HTTPS and WSS
 
 Apple asks two things about data, and the answers must match `site/privacy/index.html`.
 
-1. **Privacy manifest** (in the build): the iOS preset's `privacy/collected_data/*` options make Godot write `PrivacyInfo.xcprivacy` with the data the game collects, none of it used for tracking. Change them when the game starts collecting something new (sign-in, push, purchases) and update the policy at the same time.
+1. **Privacy manifest** (in the build): the iOS preset's `privacy/collected_data/*` options make Godot write `PrivacyInfo.xcprivacy` with the data the game collects, none of it used for tracking. Change them when the game starts collecting something new (sign-in, push) and update the policy at the same time.
 2. **App Privacy in App Store Connect** (your app, App Privacy; needed before the App Store, and for external TestFlight it does no harm to fill it now). Answer "Yes, we collect data", none of it used for tracking, all of it linked to the player's account:
 
    | Category, type | Why (Apple's purpose) | Where it comes from |
@@ -79,13 +79,14 @@ Apple asks two things about data, and the answers must match `site/privacy/index
    | User Content, Gameplay Content | App Functionality | progress, game results, stats |
    | User Content, Customer Support | App Functionality | feedback messages |
    | User Content, Other User Content | App Functionality | Founder company names, report reasons |
+   | Purchases, Purchase History | App Functionality | coin stacks and Founder, read from RevenueCat |
    | Identifiers, User ID | App Functionality | the game account id |
    | Identifiers, Device ID | App Functionality | the guest login (identifier for vendor) |
    | Usage Data, Product Interaction | Analytics | first-30-day active days and first-session steps, on our own server |
    | Diagnostics, Other Diagnostic Data | App Functionality | optional device details in feedback |
    | Other Data, Other Data Types | App Functionality | age range and country code, for the upload age rules |
 
-   Not collected today: location, contacts, browsing, purchases (add Purchase History when RevenueCat is live), crash data, advertising data. Age rating: answer the questionnaire with no objectionable content; the app has no chat and no web browsing, but does have user-generated pictures and names that are reviewed and can be reported.
+   Not collected today: location, contacts, browsing, payment details (Apple keeps those), crash data, advertising data. Age rating: answer the questionnaire with no objectionable content; the app has no chat and no web browsing, but does have user-generated pictures and names that are reviewed and can be reported.
 3. **Account deletion**: Apple's guideline 5.1.1(v) asks apps that create accounts to let players delete them inside the app. The guest account is created automatically, so this applies before the App Store release (internal TestFlight does not check it, and Beta App Review usually does not). Until there is an in-app button, the policy and the support page tell players to ask through feedback. To delete by hand: in the Nakama console find the account and delete it (this removes its own storage, friends and leaderboard records), then run `home\feedback.ps1 -Player <user id>` for its feedback; rows the server keeps under the system user (reports, whose key contains the reporter and reported user ids, and the card art and company queues) can be found by the user id and removed in the console's Storage view. An in-app "Delete my account" button backed by a server RPC that does all of this is the proper fix before the App Store.
 
 ## 7. TestFlight

@@ -1,8 +1,8 @@
 class_name DesignerPanel
 extends PanelContainer
-## Designer unlock (decision D5): the player's own card art for private
-## rooms. Opened from the shop. Shows, in order of what is missing: the
-## unlock (Buy and Restore), the neutral age question (decision D4), then
+## Designer (decision D5): the player's own card art for private rooms. It
+## comes with Founder, which the shop sells (decision D34). Opened from the shop. Shows, in order of what is missing: the
+## unlock (Restore, or where to get it), the neutral age question (decision D4), then
 ## its deck slots (three, or ten with Plus) with a row per part (card back and six art windows).
 ## Picking a picture opens the crop editor: the picture is framed at the
 ## part's fixed aspect with zoom and drag, previewed on a real card, then
@@ -30,7 +30,6 @@ var state: Dictionary = {}
 var slot: int = 0
 var _status: Label
 var _unlock_box: VBoxContainer
-var _buy_button: Button
 var _age_box: VBoxContainer
 var _blocked_label: Label
 var _deck_box: VBoxContainer
@@ -78,8 +77,6 @@ func _init() -> void:
 	_unlock_box = VBoxContainer.new()
 	_unlock_box.add_theme_constant_override("separation", UiTheme.dp(6))
 	column.add_child(_unlock_box)
-	_buy_button = _button("Unlock Designer", _on_buy, "primary")
-	_unlock_box.add_child(_buy_button)
 	_unlock_box.add_child(_button("Restore purchases", _on_restore))
 
 	_age_box = VBoxContainer.new()
@@ -217,7 +214,6 @@ func apply_state(data: Dictionary) -> void:
 	state = data
 	var blocker := String(data.get("blocker", "offline" if data.is_empty() else ""))
 	_unlock_box.visible = blocker == "not_owned"
-	_buy_button.disabled = not Purchases.available()
 	_age_box.visible = blocker == "age_unknown"
 	_blocked_label.visible = blocker == "too_young" or blocker == "banned"
 	_blocked_label.text = "Uploading pictures is not available at your age. You can still play with custom cards in private rooms." if blocker == "too_young" else "Uploads are switched off for this account because pictures broke the rules."
@@ -226,7 +222,7 @@ func apply_state(data: Dictionary) -> void:
 		_deck_box.visible = false
 		_status.text = "Designer is taking a short break. Your decks are safe."
 	elif blocker == "not_owned":
-		_status.text = "A one-time unlock. Custom cards show in private rooms you host." if Purchases.available() else "Unlocking needs the App Store or Google Play app on a phone."
+		_status.text = "Your own card art comes with Founder, in the shop."
 	else:
 		_status.text = ""
 	slot = clampi(slot, 0, maxi(0, int(data.get("slots", 1)) - 1))
@@ -335,20 +331,15 @@ func _on_age(bracket: String) -> void:
 	await refresh()
 
 
-func _on_buy() -> void:
-	var product := String(state.get("productId", "bb_designer"))
-	_status.text = "Opening the store…"
-	if await Purchases.purchase(product):
-		await Net.sync_purchases()
-	await refresh()
-
-
 func _on_restore() -> void:
-	_status.text = "Restoring purchases…"
-	if Purchases.available():
-		await Purchases.restore()
-	await Net.sync_purchases()
+	_status.text = StoreWords.RESTORING
+	var res := await Net.restore_purchases()
 	await refresh()
+	if not state.get("owned", false):
+		_status.text = StoreWords.restored(res, false)
+	var news := StoreWords.thanks(Net.take_purchase_news())
+	if not news.is_empty():
+		_status.text = news
 
 
 func _on_clear(part: String) -> void:

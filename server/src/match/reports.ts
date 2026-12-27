@@ -7,7 +7,7 @@ import { ANALYTICS_COLLECTION, COHORT_COLLECTION } from './analytics';
 import { PUSH_COLLECTION } from './push';
 import { CONFIG_COLLECTION } from './remote_config';
 import { ROOM_COLLECTION, SYSTEM_USER } from './rooms';
-import { PURCHASE_COLLECTION } from './store';
+import { COIN_PURCHASE_COLLECTION, PURCHASE_COLLECTION } from './store';
 import { DESIGNER_COLLECTIONS } from './designer_store';
 import { STATS_COLLECTION } from './stats';
 import { GIFT_COLLECTION } from './gifts';
@@ -107,6 +107,7 @@ export const SERVER_COLLECTIONS = [
   ROOM_COLLECTION,
   REPORT_COLLECTION,
   PURCHASE_COLLECTION,
+  COIN_PURCHASE_COLLECTION,
   ANALYTICS_COLLECTION,
   COHORT_COLLECTION,
   CONFIG_COLLECTION,

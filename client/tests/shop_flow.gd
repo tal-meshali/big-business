@@ -88,21 +88,21 @@ func _run() -> void:
 
 	# A payment that arrives later: with the shop open, shut, and under the
 	# Founder page. Whoever the player is looking at says it, once.
-	_arrive({"coins": 600})
+	_arrive({"coins": 1500})
 	await process_frame
-	_check(_shop._status.text == "+600 coins. Thank you!", "a late payment is thanked for: '%s'" % _shop._status.text)
+	_check(_shop._status.text == "+1,500 coins. Thank you!", "a late payment is thanked for: '%s'" % _shop._status.text)
 	_shop.visible = false
-	_arrive({"coins": 200, "test": true})
+	_arrive({"coins": 500, "test": true})
 	await process_frame
-	_check(not _shop._status.text.contains("200"), "nothing is said to a shut shop")
+	_check(not _shop._status.text.contains("500"), "nothing is said to a shut shop")
 	_shop.visible = true
 	_shop._tell_news()
-	_check(_shop._status.text == "+200 coins. A test purchase: no money was charged.", "it is said when the shop opens: '%s'" % _shop._status.text)
+	_check(_shop._status.text == "+500 coins. A test purchase: no money was charged.", "it is said when the shop opens: '%s'" % _shop._status.text)
 	_shop.founder_panel.visible = true
-	_arrive({"founder": true, "coins": 600})
+	_arrive({"founder": true, "coins": 1500})
 	for i in 5:
 		await process_frame
-	_check(_shop.founder_panel._status.text == "Founder is yours. Welcome! +600 coins.", "the Founder page says it when it is on top: '%s'" % _shop.founder_panel._status.text)
+	_check(_shop.founder_panel._status.text == "Founder is yours. Welcome! +1,500 coins.", "the Founder page says it when it is on top: '%s'" % _shop.founder_panel._status.text)
 	_shop.founder_panel.visible = false
 	_check(not _shop._tell_news(), "and it is said once")
 
@@ -130,9 +130,9 @@ func _run() -> void:
 	_net._note_owned(["founder"])
 	_check(_net.take_purchase_news().is_empty(), "and only once")
 	_shop.visible = true
-	_shop._status.text = "+600 coins. Thank you!"
+	_shop._status.text = "+1,500 coins. Thank you!"
 	_shop.apply_catalog(ScreenshotShop.catalog([], 340))
-	_check(_shop._status.text == "+600 coins. Thank you!", "a refresh leaves the thanks standing")
+	_check(_shop._status.text == "+1,500 coins. Thank you!", "a refresh leaves the thanks standing")
 
 	# Restore with the server away.
 	await _shop._on_restore()

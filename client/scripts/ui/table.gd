@@ -2822,7 +2822,7 @@ func _coin_flight(from: Vector2, to: Vector2, delay: float = 0.0, land_r: float 
 
 
 ## Dividend day: everyone's last shares are laid out on the table, then the
-## shareholder meeting (DividendShow) pays each company out. The standings come
+## cut scene whose turn it is (CutScenes) pays each company out. The standings come
 ## up over its last picture (_raise_result).
 func _play_dividends(result: Dictionary) -> void:
 	var seats: Array = view.get("seats", [])
@@ -2841,7 +2841,7 @@ func _play_dividends(result: Dictionary) -> void:
 	# Somebody reading the rules sees the show when they are done.
 	while get_children().any(func(c: Node) -> bool: return c is HelpScreen and c.visible):
 		await get_tree().process_frame
-	_show = DividendShow.new()
+	_show = CutScenes.take_next()
 	_show.s = _s
 	_show.inset_top = _insets.x
 	_show.inset_bottom = _insets.y

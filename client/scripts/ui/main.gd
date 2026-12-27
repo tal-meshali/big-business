@@ -76,6 +76,8 @@ var _feedback_panel: FeedbackPanel
 var _insets := Vector2.ZERO
 ## Games on the profile; -1 until the profile has loaded.
 var _games_played := -1
+## True while the HUD shows the saved profile, before this session's answer.
+var _showing_saved := false
 var _level := 1
 ## The name in the settings file when the lobby loaded and nobody was
 ## signed in yet: what the player typed into an earlier build's name field.
@@ -111,6 +113,10 @@ func _ready() -> void:
 	if not Net.is_connected_to_server():
 		_saved_name = Net.display_name
 	_build()
+	# The last profile seen, at once; the server's answer replaces it.
+	var saved := Net.cached_profile()
+	_showing_saved = not saved.is_empty()
+	_apply_profile(saved, true)
 	Net.connected.connect(_on_connected)
 	Net.connection_failed.connect(_on_failed)
 	Net.lobby_updated.connect(_on_lobby)
@@ -1130,6 +1136,7 @@ func _on_connected() -> void:
 	_board_button.disabled = false
 	# The session has just said which name the account holds.
 	_show_name()
+	_drop_other_saved()
 	_refresh_profile()
 	# WHY the wait: a new player is asked for a name before they can start
 	# a game, and the account answer says whether this one is new. An
@@ -1153,14 +1160,41 @@ func _connected_text() -> String:
 	return "Connected as %s" % Net.display_name if Net.named else "Connected"
 
 
+## A saved profile of another account than the one that signed in (it is
+## gone now) stops showing.
+func _drop_other_saved() -> void:
+	if _showing_saved and not Net.has_saved_profile():
+		_show_blank_profile(false)
+	_showing_saved = false
+
+
+## Level 1, no streak, no swag and the default table and card back, until
+## this account's own profile answers. `daily_known` greys the gift button.
+func _show_blank_profile(daily_known: bool) -> void:
+	_apply_progress({}, false, daily_known)
+	Net.swag = ""
+	_apply_swag()
+	# Not Cosmetics.reset(): that would also drop a room's table.
+	Cosmetics.apply_equipped({"cardBack": Cosmetics.DEFAULT_CARD_BACK, "table": Cosmetics.DEFAULT_TABLE})
+	_on_cosmetic_changed("table", Cosmetics.table)
+
+
 func _refresh_profile() -> void:
 	var data: Dictionary = await Net.get_profile()
+	_apply_profile(data, false)
+
+
+## Shows a profile: the server's answer, or the saved one (`saved`), whose
+## daily gift and quests may be out of date, so they wait for the server.
+func _apply_profile(data: Dictionary, saved: bool) -> void:
 	if data.is_empty():
 		return
-	_apply_progress(data.get("progress", {}), bool(data.get("dailyAvailable", false)))
+	_apply_progress(data.get("progress", {}), bool(data.get("dailyAvailable", false)), not saved)
 	_apply_swag()
-	_quests_panel.apply_profile(data)
 	_on_cosmetic_changed("table", Cosmetics.table)
+	if saved:
+		return
+	_quests_panel.apply_profile(data)
 	_refresh_quest_badge()
 
 
@@ -1176,8 +1210,11 @@ func _apply_swag() -> void:
 		_profile_panel.card.look = Net.my_look()
 
 
-func _apply_progress(p: Dictionary, daily_available: bool) -> void:
-	_games_played = int(p.get("gamesPlayed", 0))
+## `daily_known` false (a saved profile): the daily gift waits for the
+## server, so the button stays as it is.
+func _apply_progress(p: Dictionary, daily_available: bool, daily_known := true) -> void:
+	# -1 (unknown) without a count: the tutorial auto-route waits for one.
+	_games_played = int(p.get("gamesPlayed", -1))
 	var level := int(p.get("level", 1))
 	var xp := int(p.get("xp", 0))
 	var floor_xp := Leveling.span(level).x
@@ -1194,6 +1231,8 @@ func _apply_progress(p: Dictionary, daily_available: bool) -> void:
 	_xp_bar.min_value = floor_xp
 	_xp_bar.max_value = next_xp
 	_xp_bar.value = xp
+	if not daily_known:
+		return
 	_daily_button.disabled = not daily_available
 	_daily_button.wiggle = daily_available
 	_daily_button.badge = "!" if daily_available else ""
@@ -1387,6 +1426,8 @@ func _on_account_switched(provider_name: String) -> void:
 	# Unsaved names and colours belong to the account that made them.
 	_shop_panel.founder_panel.drafts.clear()
 	_status.text = "Signed in to your existing %s account." % provider_name.capitalize()
+	# The other account's level and swag go until this one's answer.
+	_show_blank_profile(true)
 	_refresh_profile()
 
 

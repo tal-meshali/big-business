@@ -1,6 +1,7 @@
 class_name DesignerPanel
 extends PanelContainer
-## Designer (decision D5): the player's own card art for private rooms. It
+## Designer (decision D5): the player's own card art for bot games and the
+## private rooms they host. It
 ## comes with Founder, which the shop sells (decision D34). Opened from the shop. Shows, in order of what is missing: the
 ## unlock (Restore, or where to get it), the neutral age question (decision D4), then
 ## its deck slots (three, or ten with Plus) with a row per part (card back and six art windows).
@@ -104,7 +105,7 @@ func _init() -> void:
 		b.custom_minimum_size.x = UiTheme.dp(96)
 		slots_row.add_child(b)
 		_slot_buttons.append(b)
-	_use_toggle = _switch("Use this deck in my games")
+	_use_toggle = _switch("Use in bot games and rooms I host")
 	_use_toggle.toggled.connect(_on_use_toggled)
 	_deck_box.add_child(_use_toggle)
 	_public_toggle = _switch("Also use it in quick play (Plus)")
@@ -435,4 +436,9 @@ func _on_upload() -> void:
 		return
 	close_editor()
 	await refresh()
-	_status.text = "Saved. It shows in your rooms now." if res.get("status") == "approved" else "Saved. You see it in your games now; others see the standard card until it has been reviewed."
+	if int(state.get("active", -1)) != slot:
+		_status.text = "Saved. Turn on the switch above to play with this deck."
+	elif res.get("status") == "approved":
+		_status.text = "Saved. It shows in your games now."
+	else:
+		_status.text = "Saved. You see it in your games now; others see the standard card until it has been reviewed."

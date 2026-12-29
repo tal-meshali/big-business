@@ -122,7 +122,10 @@ function pickRoomDeck(s: MatchState, nk: nkruntime.Nakama): void {
   // A game against bots only is its one player's own, however it was started.
   const host = s.params.isPrivate ? s.params.hostId : humans.length === 1 ? humans[0] : undefined;
   if (host && s.seatByUser[host] !== undefined) {
-    s.customDeck = hostLook(nk, host, false);
+    const shown = hostLook(nk, host, false);
+    // WHY public: outside a private room only friends watching get this one,
+    // and the quick play rules hold for them (13 or older, and opted in).
+    s.customDeck = shown && !s.params.isPrivate ? { ...shown, public: true } : shown;
     const own = hostLook(nk, host, true);
     // Only when it differs: otherwise one message serves every seat.
     s.ownLook = JSON.stringify(own) === JSON.stringify(s.customDeck) ? null : own;

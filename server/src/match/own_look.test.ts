@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { chooseRoomDeck, sendDeck } from './room_deck';
 import { writeArt } from './designer_store';
 import { readCompanies, writeCompanies } from './founder_store';
-import { rpcGetCardArt } from './rpc_designer';
+import { rpcGetCardArt, rpcSetAgeBracket } from './rpc_designer';
 import { rpcModerateCardArt } from './rpc_moderation';
 import { rpcGetProfile } from './rpc_profile';
 import type { MatchState } from './state';
@@ -96,6 +96,25 @@ describe('the look in the player\'s own games', () => {
     expect(pictures(room(ALICE))).toEqual([[[ALICE, BOB].sort(), hash]]);
     call(rpcModerateCardArt, serverCtx, nk, { hash, verdict: 'reject', strike: false });
     expect(pictures(room(ALICE))).toEqual([[[ALICE, BOB].sort(), null]]);
+  });
+
+  it('shows a bot game\'s look to friends watching only as a public one, 13 or older', () => {
+    const { nk } = fakeNk();
+    withPendingLogo(nk);
+    const s = botGame(ALICE);
+    s.presences[BOB] = room(ALICE).presences[BOB]!;
+    chooseRoomDeck(s, nk, logger);
+    const lookOfBob = () => {
+      const { sent, d } = dispatcher();
+      sendDeck(s, nk, d);
+      const owner = sent.find((m) => m.to.indexOf(ALICE) >= 0)!;
+      expect(owner.deck.public).toBeUndefined();
+      return sent.find((m) => m.to.indexOf(BOB) >= 0);
+    };
+    expect(lookOfBob()).toBeUndefined();
+    call(rpcSetAgeBracket, userCtx(BOB), nk, { bracket: '16plus', region: 'US' });
+    expect(lookOfBob()!.deck).toMatchObject({ public: true });
+    expect(lookOfBob()!.deck.companies[2].picture).toBeNull();
   });
 
   it('serves a waiting picture to everyone who uploaded it, and nobody else', () => {

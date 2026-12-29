@@ -154,7 +154,7 @@ export const rpcClearDeckPart: nkruntime.RpcFunction = (ctx, logger, nk, payload
   return JSON.stringify({ ok: true });
 };
 
-/** RPC select_deck {slot}: the deck shown in rooms this player creates; -1 for none. */
+/** RPC select_deck {slot}: the deck shown in this player's bot games and the rooms they create; -1 for none. */
 export const rpcSelectDeck: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   void logger;
   const userId = requireUser(ctx);

@@ -153,7 +153,7 @@ static func logo_of(id: int) -> String:
 	return String(custom["logo"]) if not custom.is_empty() else LOGOS[id]
 
 
-## The approved logo picture of company `id` in this room, or null.
+## The logo picture of company `id` in this room, or null.
 static func picture_of(id: int) -> Texture2D:
 	var custom := custom_of(id)
 	if custom.is_empty() or String(custom["picture"]).is_empty():

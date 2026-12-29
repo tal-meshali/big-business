@@ -44,7 +44,7 @@ export interface DeckMessage {
   /** A Plus host's card back and felt, shown to every seat of their private room. */
   cardBack?: string;
   table?: string;
-  /** A Plus member's deck in a quick play game (clients show it only if opted in). */
+  /** A look outside a private room: a Plus member's deck in quick play, or what friends watching a bot game get (clients show it only if opted in). */
   public?: boolean;
   /**
    * The host's custom companies (Founder, founder.ts), one per company id;

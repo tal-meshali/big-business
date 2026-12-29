@@ -91,13 +91,17 @@ def main():
     server = opts.server or default_server()
     key = read_key(pathlib.Path(opts.env))
     items = waiting(server, key)
-    print(f"{len(items)} waiting on {server}")
+    print(f"{len(items)} to review on {server}")
     with tempfile.TemporaryDirectory() as folder:
         for i, item in enumerate(items, 1):
             part = item.get("part", "")
             what = PARTS.get(part, f"company {int(part[1:]) + 1} card art" if re.fullmatch(r"c\d", part) else "picture")
             print(f"\n{i}. {what}, player {item.get('owner')}, {item.get('reports', 0)} reports")
-            if opts.list or not item.get("data"):
+            print("  " + ("Reported, still showing to everyone." if item.get("status") == "approved" else "Hidden from others until you decide."))
+            if opts.list:
+                continue
+            if not item.get("data"):
+                print("  Skipped: the picture itself is gone.")
                 continue
             show(item, folder)
             answer = ask()

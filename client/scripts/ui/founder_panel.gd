@@ -1,7 +1,7 @@
 class_name FounderPanel
 extends PanelContainer
-## Founder unlock: the player's own companies for the private rooms they
-## host. Opened from the shop. Locked, it shows a sample company and the
+## Founder unlock: the player's own companies for their bot games
+## and the private rooms they host. Opened from the shop. Locked, it shows a sample company and the
 ## unlock (Buy and Restore). Unlocked, it shows the six companies as small
 ## shares; tapping one opens it in the editor: a live share at full size, the
 ## name, a colour from the palette and a drawn logo (or, for players 13 and
@@ -21,7 +21,7 @@ const ROW_HEIGHT := 56.0
 const SAMPLE := {"name": "Rocket Mail", "color": "teal", "logo": "rocket", "picture": null}
 const PICTURE_STATUS := {
 	"approved": "Your logo picture is live.",
-	"pending": "Your logo picture is waiting for review. You see it in your games; until then others see the drawn logo.",
+	"pending": "Your logo picture is waiting for review. Until then only you see it in games; others see the drawn logo.",
 	"rejected": "That picture cannot be used. Others see the drawn logo.",
 }
 
@@ -147,7 +147,7 @@ func _build_studio(parent: Control) -> void:
 	var use_plate := _plate()
 	_studio_box.add_child(use_plate)
 	_use_toggle = CheckButton.new()
-	_use_toggle.text = "Use my companies in my games"
+	_use_toggle.text = "Use in bot games and rooms I host"
 	_use_toggle.custom_minimum_size = Vector2(0, ROW_HEIGHT)
 	# Flat: a switch on the plate, not a second violet button.
 	_use_toggle.flat = true
@@ -581,7 +581,7 @@ func save_draft() -> bool:
 	await refresh()
 	select_company(keep)
 	_pop(_minis[keep])
-	_status.text = "%s is saved." % n if state.get("active", false) else "%s is saved. Switch on \"Use my companies\" to play with it." % n
+	_status.text = "%s is saved." % n if state.get("active", false) else "%s is saved. Turn on the switch at the top to play with it." % n
 	return true
 
 
@@ -779,7 +779,12 @@ func _on_upload() -> void:
 	edits["picture_status"] = fresh["picture_status"]
 	drafts[keep] = edits
 	select_company(keep)
-	_status.text = "Your logo is live." if res.get("status") == "approved" else "Saved. You see it in your games now; others see the drawn logo until it has been reviewed."
+	if not state.get("active", false):
+		_status.text = "Saved. Turn on the switch at the top to play with it."
+	elif res.get("status") == "approved":
+		_status.text = "Your logo is live."
+	else:
+		_status.text = "Saved. You see it in your games now; others see the drawn logo until it has been reviewed."
 
 
 func _close() -> void:

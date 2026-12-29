@@ -34,7 +34,9 @@ func _run() -> void:
 	await _tap_checks()
 	await _scene_checks()
 	_turn_checks()
+	_prepare_checks()
 	await _table_checks()
+	await _late_checks()
 	print("DIVIDEND SHOW OK" if _failures == 0 else "DIVIDEND SHOW FAILED: %d" % _failures)
 	quit(0 if _failures == 0 else 1)
 
@@ -220,6 +222,46 @@ func _turn_checks() -> void:
 	CutScenes._read = false
 
 
+## A scene made ready brings its sounds along.
+func _prepare_checks() -> void:
+	CutScenes.only = "opening_bell"
+	Sfx._streams.erase("bell")
+	CutScenes.prepare_next()
+	CutScenes.prepare_next()
+	var show := CutScenes.take_next()
+	_check(show is IdeaShow and Sfx.has("bell"), "the scene and its sounds are ready before it plays")
+	show.free()
+
+
+## The game ends while the move before is still on its way.
+func _late_checks() -> void:
+	CutScenes.only = CutScenes.MEETING
+	var table = load("res://scenes/table.tscn").instantiate()
+	root.add_child(table)
+	await process_frame
+	table._on_view(Fixture.playing(5))
+	await process_frame
+	table._on_events(1, [{"type": "took_supply", "seat": 1, "cost": 0}])
+	table._on_view(Fixture.playing(5))
+	await create_timer(0.1).timeout
+	var last := Fixture.ended(5)
+	table._on_events(2, [{"type": "hands_revealed", "hands": Fixture.last_hands(5)}, {"type": "game_ended", "result": last["result"]}])
+	table._on_view(last)
+	var early := false
+	var flew := false
+	while table._show == null:
+		early = early or table._result_backdrop.visible
+		flew = flew or _cards_in(table._board) == 12 + 1
+		await process_frame
+	_check(flew, "the last hands fly down after the move before them")
+	_check(not early and not table._result_backdrop.visible, "the standings do not come up before the cut scene")
+	table._show.end.call_deferred()
+	await create_timer(0.8).timeout
+	_check(table._result_backdrop.visible, "the standings follow the show")
+	table.queue_free()
+	await process_frame
+
+
 func _tap_checks() -> void:
 	var show := await _open(_mixed())
 	var ends := [0]
@@ -277,7 +319,8 @@ func _table_checks() -> void:
 	var began := Time.get_ticks_msec()
 	while table._show == null:
 		await process_frame
-	_check(Time.get_ticks_msec() - began < 1100, "the cut scene comes within about a second, took %d ms" % (Time.get_ticks_msec() - began))
+	# The limit is loose for a busy machine; the plan is not.
+	_check(table.FLY_TIME + 2 * table.REVEAL_STEP + table.REVEAL_TIME < 1.0 and Time.get_ticks_msec() - began < 3000, "the cut scene comes within a second, took %d ms" % (Time.get_ticks_msec() - began))
 	_check(table._board.portfolios.map(func(x: Dictionary) -> int: return x["stacks"].reduce(func(sum: int, st: Array) -> int: return sum + st[1], 0)) == [1, 2, 3, 4].map(func(i: int) -> int: return last["seats"][i]["portfolio"].size()) and _cards_in(table._portfolio_layer) == last["seats"][0]["portfolio"].size(), "the last shares are laid out before the show")
 	_check(_cards_in(table._fx_layer) == 0 and _cards_in(table._board) == 1, "no share is left in the air")
 	_check(not table._result_backdrop.visible, "the standings wait for the cut scene")

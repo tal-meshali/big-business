@@ -44,7 +44,11 @@ static func prepare_next() -> void:
 
 
 static func _prepare(id: String) -> void:
-	var show := open(id)
+	var script := _script(id)
+	# The app is closing.
+	if script == null:
+		return
+	var show: DividendShow = script.new()
 	if show is IdeaShow:
 		for sound in show.sounds:
 			if not Sfx.has(sound):
@@ -62,9 +66,11 @@ static func _finish_task() -> void:
 
 
 static func open(id: String) -> DividendShow:
-	if id == MEETING:
-		return DividendShow.new()
-	return load("res://scripts/ui/shows/%s.gd" % id).new()
+	return _script(id).new()
+
+
+static func _script(id: String) -> GDScript:
+	return DividendShow if id == MEETING else load("res://scripts/ui/shows/%s.gd" % id)
 
 
 ## The scene whose turn it is.

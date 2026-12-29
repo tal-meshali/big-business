@@ -2607,7 +2607,15 @@ func _play_events_then_render() -> void:
 			"game_ended":
 				await _play_dividends(e.get("result", {}), last_hands)
 	_animating = false
-	_render()
+	if view.get("phase") == "ended" and _pending_events.any(func(e: Dictionary) -> bool: return e.get("type") == "game_ended"):
+		# WHY not the newest view: the game ended while this played, and the
+		# standings would come up over the last hands and the cut scene.
+		var last := view
+		view = _last_view
+		_render()
+		view = last
+	else:
+		_render()
 	_raise_result()
 	if not _pending_events.is_empty():
 		_play_events_then_render()
@@ -2924,9 +2932,22 @@ func _lay_hands_down(seats: Array, hands: Array) -> void:
 	var backs: Array = _board.hands
 	_render_seats(kept, -1, "ended")
 	_render_portfolio(kept)
+	# The stacks already there make room for the ones to come, and each counts
+	# a share as it lands.
+	var order := _portfolio_spots.keys()
+	for i in order.size():
+		var pf: Dictionary = _board.portfolios[i]
+		pf["from"] = pf["stacks"]
+		pf["stacks"] = _stacks_of(seats[order[i]])
+		for stack in pf["stacks"]:
+			stack[1] = 0
+			for old in pf["from"]:
+				if old[0] == stack[0]:
+					stack[1] = old[1]
+	_board.settle = 0.0
 	var flying: Array[CardView] = []
 	var tw := create_tween().set_parallel()
-	tw.tween_interval(FLY_TIME)
+	tw.tween_property(_board, "settle", 1.0, FLY_TIME).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 	if _my_seat >= 0 and _my_seat < seats.size():
 		for cv: CardView in _hand_cards.duplicate():
 			var p := _portfolio_spot(cv.card_id)
@@ -2935,12 +2956,11 @@ func _lay_hands_down(seats: Array, hands: Array) -> void:
 			flying.append(card)
 		_slide_stacks(_portfolio_groups(seats[_my_seat]), FLY_TIME)
 	# The plates, the hands and the Portfolios on the felt go in one order.
-	var order := _portfolio_spots.keys()
 	for i in mini(order.size(), backs.size()):
 		var seat: int = order[i]
 		var hand: Array = hands[seat] if seat < hands.size() else []
-		var stacks := _stacks_of(seats[seat])
 		var pf: Dictionary = _board.portfolios[i]
+		var stacks: Array = pf["stacks"]
 		for j in hand.size():
 			var company := int(hand[j].get("company", 0))
 			var off := j - (hand.size() - 1) / 2.0
@@ -2955,7 +2975,19 @@ func _lay_hands_down(seats: Array, hands: Array) -> void:
 			card.position = _board.hand_card_spot(backs[i]["at"], backs[i]["angle"], off) - card.pivot_offset
 			var at := stacks.find_custom(func(x: Array) -> bool: return x[0] == company)
 			var p := TableBoard.stack_spot(pf["at"], at, stacks.size(), pf["cell"], pf["cols"])
-			_lay_down(tw, card, _board.project(p), _felt_scale(p, 0.2 * float(pf["cell"])), j * REVEAL_STEP, true)
+			# The back the hands have on the table, until the card has turned.
+			var back := Control.new()
+			back.position = card.pivot_offset
+			back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var k: float = card.scale.x
+			back.draw.connect(func() -> void: TableBoard.draw_back(back, CardView.W / 100.0, 1.0 / k, _s / k))
+			card.add_child(back)
+			_lay_down(tw, card, _board.project(p), _felt_scale(p, 0.2 * float(pf["cell"])), j * REVEAL_STEP, back)
+			tw.tween_callback(func() -> void:
+				card.visible = false
+				if at >= 0:
+					stacks[at][1] += 1
+				_board.queue_redraw()).set_delay(j * REVEAL_STEP + FLY_TIME)
 			flying.append(card)
 	if not flying.is_empty():
 		sfx.play("deal")
@@ -2965,8 +2997,9 @@ func _lay_hands_down(seats: Array, hands: Array) -> void:
 
 
 ## Adds to `tw` the flight of `card` (pivot at its centre) to centre `to` in
-## the layer it is in; it stays there. `turns`: it turns face up.
-func _lay_down(tw: Tween, card: CardView, to: Vector2, to_k: float, delay: float, turns := false) -> void:
+## the layer it is in; it stays there. With `back`,
+## what covers it face down, it turns face up on the way.
+func _lay_down(tw: Tween, card: CardView, to: Vector2, to_k: float, delay: float, back: Control = null) -> void:
 	var a := card.position
 	var b := to - card.pivot_offset
 	var k := card.scale
@@ -2975,11 +3008,12 @@ func _lay_down(tw: Tween, card: CardView, to: Vector2, to_k: float, delay: float
 		card.position = a.lerp(b, t) + Vector2(0, -sin(t * PI) * 24.0 * _s)
 		card.rotation = lerp_angle(tilt, 0.0, t)
 		card.scale = k.lerp(Vector2(to_k, to_k), t)
-		if turns:
+		if back != null:
 			card.scale.x *= maxf(absf(cos(t * PI)), 0.02)
-		if turns and t >= 0.5 and not card.face_up:
-			card.face_up = true
-			card.queue_redraw(), 0.0, 1.0, FLY_TIME).set_delay(delay).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
+			if t >= 0.5 and back.visible:
+				back.visible = false
+				card.face_up = true
+				card.queue_redraw(), 0.0, 1.0, FLY_TIME).set_delay(delay).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 
 
 ## The standings slide up from the bottom edge as the cut scene fades.

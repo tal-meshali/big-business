@@ -23,6 +23,7 @@ The server runs on Fly.io at https://big-business-server.fly.dev (free TLS on th
 - **Deploy an update**: `cd server && npm run build && cd .. && fly deploy --ha=false` (keep one machine: a second one would split matches).
 - **Console**: `fly proxy 7351 -a big-business-server`, then http://127.0.0.1:7351 with `NAKAMA_CONSOLE_USER` / `NAKAMA_CONSOLE_PASSWORD`.
 - **Logs**: `fly logs -a big-business-server`. Check that `insecure default` never appears.
+- **Privacy policy**: `site/privacy/index.html` names Fly.io as the host, Frankfurt as the place, and says backups are kept for at most 14 days. Fly keeps the database volume's daily snapshots for 5 days by default; do not raise that above 14 (`fly volumes update --snapshot-retention`). Moving the server to another host means updating the policy in the same change.
 - **Server-to-server RPCs** (Remote Config, analytics, moderation) use `https://big-business-server.fly.dev/v2/rpc/...?http_key=$NAKAMA_HTTP_KEY&unwrap` exactly as below.
 
 ## Social sign-in

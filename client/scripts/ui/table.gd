@@ -2607,7 +2607,8 @@ func _play_events_then_render() -> void:
 			"game_ended":
 				await _play_dividends(e.get("result", {}), last_hands)
 	_animating = false
-	if view.get("phase") == "ended" and _pending_events.any(func(e: Dictionary) -> bool: return e.get("type") == "game_ended"):
+	var ending := _pending_events.any(func(e: Dictionary) -> bool: return e.get("type") == "game_ended")
+	if ending and view.get("phase") == "ended":
 		# WHY not the newest view: the game ended while this played, and the
 		# standings would come up over the last hands and the cut scene.
 		var last := view
@@ -2617,7 +2618,9 @@ func _play_events_then_render() -> void:
 	else:
 		_render()
 	_raise_result()
-	if not _pending_events.is_empty():
+	# WHY not the end without its view: the events come first, and dividend
+	# day is laid out from the last view. `_on_view` starts it.
+	if not _pending_events.is_empty() and (not ending or view.get("phase") == "ended"):
 		_play_events_then_render()
 
 
@@ -2997,8 +3000,8 @@ func _lay_hands_down(seats: Array, hands: Array) -> void:
 
 
 ## Adds to `tw` the flight of `card` (pivot at its centre) to centre `to` in
-## the layer it is in; it stays there. With `back`,
-## what covers it face down, it turns face up on the way.
+## the layer it is in; it stays there. `back` covers a card that starts face
+## down, and is gone once it has turned face up on the way.
 func _lay_down(tw: Tween, card: CardView, to: Vector2, to_k: float, delay: float, back: Control = null) -> void:
 	var a := card.position
 	var b := to - card.pivot_offset

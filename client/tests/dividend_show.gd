@@ -36,7 +36,8 @@ func _run() -> void:
 	_turn_checks()
 	_prepare_checks()
 	await _table_checks()
-	await _late_checks()
+	await _late_checks(false)
+	await _late_checks(true)
 	print("DIVIDEND SHOW OK" if _failures == 0 else "DIVIDEND SHOW FAILED: %d" % _failures)
 	quit(0 if _failures == 0 else 1)
 
@@ -233,8 +234,9 @@ func _prepare_checks() -> void:
 	show.free()
 
 
-## The game ends while the move before is still on its way.
-func _late_checks() -> void:
+## The game ends while the move before is still on its way. `split`: the last
+## view comes only after that move is done, its events before.
+func _late_checks(split: bool) -> void:
 	CutScenes.only = CutScenes.MEETING
 	var table = load("res://scenes/table.tscn").instantiate()
 	root.add_child(table)
@@ -246,6 +248,9 @@ func _late_checks() -> void:
 	await create_timer(0.1).timeout
 	var last := Fixture.ended(5)
 	table._on_events(2, [{"type": "hands_revealed", "hands": Fixture.last_hands(5)}, {"type": "game_ended", "result": last["result"]}])
+	if split:
+		await create_timer(0.6).timeout
+		_check(not table._animating and table._show == null, "dividend day waits for the last view")
 	table._on_view(last)
 	var early := false
 	var flew := false
@@ -253,6 +258,7 @@ func _late_checks() -> void:
 		early = early or table._result_backdrop.visible
 		flew = flew or _cards_in(table._board) == 12 + 1
 		await process_frame
+	_check(table._show._seats[0]["portfolio"].size() == last["seats"][0]["portfolio"].size(), "the show has everybody's last shares")
 	_check(flew, "the last hands fly down after the move before them")
 	_check(not early and not table._result_backdrop.visible, "the standings do not come up before the cut scene")
 	table._show.end.call_deferred()

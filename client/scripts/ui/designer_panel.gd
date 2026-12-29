@@ -156,7 +156,7 @@ func _init() -> void:
 		CardArt.show_custom = on
 		CardArt.save_settings())
 	column.add_child(_show_toggle)
-	_show_public_toggle = _switch("Show custom cards in quick play")
+	_show_public_toggle = _switch("Show custom cards in quick play and when watching")
 	_show_public_toggle.button_pressed = CardArt.show_public
 	_show_public_toggle.toggled.connect(func(on: bool) -> void:
 		CardArt.show_public = on
@@ -164,7 +164,8 @@ func _init() -> void:
 	column.add_child(_show_public_toggle)
 
 	_status = _label("", UiTheme.INK_SOFT)
-	column.add_child(_status)
+	# Above Close, not in the page: what a save says must be in view.
+	frame.add_child(_status)
 	frame.add_child(_button("Close", func() -> void:
 		SheetMotion.close(self, func() -> void:
 			close_editor()

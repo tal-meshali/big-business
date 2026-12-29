@@ -181,25 +181,41 @@ static func _build() -> void:
 ## Makes a cut scene's sound the first time it is asked for: a game needs one
 ## or two of them, and they take as long as all the table's own together.
 static func prepare(sound_name: String) -> void:
-	if _streams.has(sound_name):
-		return
+	if not _streams.has(sound_name):
+		add(sound_name, make(sound_name))
+
+
+static func has(sound_name: String) -> bool:
+	return _streams.has(sound_name)
+
+
+## Keeps a cut scene's sound made by `make`. For the main thread only.
+static func add(sound_name: String, takes: Array) -> void:
+	if not takes.is_empty():
+		_streams[sound_name] = takes
+
+
+## A cut scene's sound, empty when it has none by that name. Touches nothing
+## shared, so that it can run on another thread.
+static func make(sound_name: String) -> Array:
 	match sound_name:
 		"bell":
-			_streams["bell"] = [_wav(_seq([[880.0, 0.22], [880.0, 0.22], [880.0, 0.0]], 0.13, 5.0, BELL))]
+			return [_wav(_seq([[880.0, 0.22], [880.0, 0.22], [880.0, 0.0]], 0.13, 5.0, BELL))]
 		"whoosh":
-			_streams["whoosh"] = [_wav(_slide(0.5, 0.2, 500.0, 1900.0, 61))]
+			return [_wav(_slide(0.5, 0.2, 500.0, 1900.0, 61))]
 		"boom":
-			_streams["boom"] = [_wav(_mix([_thump(190.0, 90.0, 0.5, 0.3), _slide(0.6, 0.2, 1100.0, 250.0, 67)]))]
+			return [_wav(_mix([_thump(190.0, 90.0, 0.5, 0.3), _slide(0.6, 0.2, 1100.0, 250.0, 67)]))]
 		"splash":
-			_streams["splash"] = [_wav(_mix([_slide(0.45, 0.2, 2400.0, 700.0, 71), _thump(260.0, 150.0, 0.2, 0.14)]))]
+			return [_wav(_mix([_slide(0.45, 0.2, 2400.0, 700.0, 71), _thump(260.0, 150.0, 0.2, 0.14)]))]
 		"clank":
-			_streams["clank"] = [_wav(_mix([_thump(260.0, 160.0, 0.2, 0.2), _seq([[587.0, 0.09], [494.0, 0.0]], 0.09, 18.0, MARIMBA)]))]
+			return [_wav(_mix([_thump(260.0, 160.0, 0.2, 0.2), _seq([[587.0, 0.09], [494.0, 0.0]], 0.09, 18.0, MARIMBA)]))]
 		"steam":
-			_streams["steam"] = [_wav(_mix([_slide(0.7, 0.16, 2200.0, 1100.0, 73), _seq([[622.0, 0.0], [740.0, 0.0]], 0.06, 4.0, BELL)]))]
+			return [_wav(_mix([_slide(0.7, 0.16, 2200.0, 1100.0, 73), _seq([[622.0, 0.0], [740.0, 0.0]], 0.06, 4.0, BELL)]))]
 		"stamp":
-			_streams["stamp"] = [_wav(_mix([_thump(230.0, 120.0, 0.25, 0.3), _slide(0.09, 0.16, 1500.0, 500.0, 79)]))]
+			return [_wav(_mix([_thump(230.0, 120.0, 0.25, 0.3), _slide(0.09, 0.16, 1500.0, 500.0, 79)]))]
 		"spark":
-			_streams["spark"] = [_wav(_seq([[784.0, 0.05], [988.0, 0.05], [1175.0, 0.05], [1319.0, 0.0]], 0.08, 7.0, BELL))]
+			return [_wav(_seq([[784.0, 0.05], [988.0, 0.05], [1175.0, 0.05], [1319.0, 0.0]], 0.08, 7.0, BELL))]
+	return []
 
 
 ## Overtone recipes: [ratio to the note, level]. MARIMBA's faint 4x partial

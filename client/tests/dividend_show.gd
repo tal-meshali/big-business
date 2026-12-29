@@ -253,6 +253,11 @@ func _tap_checks() -> void:
 	await process_frame
 
 
+## The Supply is one of the cards on the board.
+func _cards_in(layer: Node) -> int:
+	return layer.get_children().filter(func(c: Node) -> bool: return c is CardView).size()
+
+
 func _table_checks() -> void:
 	CutScenes.only = CutScenes.MEETING
 	var table = load("res://scenes/table.tscn").instantiate()
@@ -262,14 +267,19 @@ func _table_checks() -> void:
 	await process_frame
 	var last := Fixture.ended(5)
 	last["market"].append({"card": {"id": 21, "company": 3}, "coins": 0})
-	table._on_events(1, [{"type": "hands_revealed"}, {"type": "game_ended", "result": last["result"]}])
+	table._on_events(1, [{"type": "hands_revealed", "hands": Fixture.last_hands(5)}, {"type": "game_ended", "result": last["result"]}])
 	table._on_view(last)
 	_check(table._me_view.data["bronze"] == 7 and table._me_view.data["gold"] == 0, "the capital stays as it was while the shares are revealed")
-	_check(table._board.portfolios[0]["stacks"].size() > 2 and table._hand_cards.is_empty(), "the last shares are laid out before the show")
+	_check(table._hand_cards.is_empty() and table._board.hands.is_empty() and _cards_in(table._fx_layer) == 3 and _cards_in(table._board) == 12 + 1, "every last share leaves its hand at once")
+	_check(CutScenes._ready_id == CutScenes.MEETING, "the scene is made ready before the game ends")
 	_check(table._market_row.get_child_count() == 2, "a share sold with the last play lies in the Market")
 	_check(table._leave_button.text == "Leave" and not table._forfeit_overlay.visible, "a finished game cannot be forfeited")
+	var began := Time.get_ticks_msec()
 	while table._show == null:
 		await process_frame
+	_check(Time.get_ticks_msec() - began < 1100, "the cut scene comes within about a second, took %d ms" % (Time.get_ticks_msec() - began))
+	_check(table._board.portfolios.map(func(x: Dictionary) -> int: return x["stacks"].reduce(func(sum: int, st: Array) -> int: return sum + st[1], 0)) == [1, 2, 3, 4].map(func(i: int) -> int: return last["seats"][i]["portfolio"].size()) and _cards_in(table._portfolio_layer) == last["seats"][0]["portfolio"].size(), "the last shares are laid out before the show")
+	_check(_cards_in(table._fx_layer) == 0 and _cards_in(table._board) == 1, "no share is left in the air")
 	_check(not table._result_backdrop.visible, "the standings wait for the cut scene")
 	# A view that comes again (a reconnect) and a resize leave the show alone.
 	table._on_view(last)

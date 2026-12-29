@@ -27,6 +27,11 @@ const SUPPLY_AT := Vector2(0, -140)
 ## size in design points at scale 1.
 const SUPPLY_CARD := 0.48
 const CARD_DP := Vector2(100, 140)
+## An opponent's card in hand: its scale, and the tilt from one to the next.
+const HAND_CARD := 0.42
+const HAND_FAN_DEG := 9.0
+## It leans away from you: its height on screen.
+const HAND_LEAN := 0.8
 
 ## Design points to px.
 var s := 1.85
@@ -326,15 +331,30 @@ func _draw_supply_stack() -> void:
 
 
 ## A small fan of card backs, rotated to face the seat they belong to.
+## Where a card of an opponent's hand at `at` lies on the board, `off` cards
+## from the middle of the fan.
+func hand_card_spot(at: Vector2, angle: float, off: float) -> Vector2:
+	var k := HAND_CARD * depth(at) * s
+	return project(at) + Vector2(off * 20.0 * k, off * off * 2.5 * k).rotated(deg_to_rad(angle))
+
+
+## Where stack `i` of `n` in the Portfolio at `at` lies (dp from the felt's
+## centre), `cols` stacks to a row.
+static func stack_spot(at: Vector2, i: int, n: int, cell: float, cols: int) -> Vector2:
+	var row := i / cols
+	var in_row := mini(cols, n - row * cols)
+	var rows := ceili(n / float(cols))
+	return at + Vector2((i % cols - (in_row - 1) / 2.0) * 23.0, (row - (rows - 1) / 2.0) * 29.0) * cell
+
+
 func _draw_hand_backs(at: Vector2, angle: float, count: int) -> void:
-	var c := project(at)
-	var k := 0.42 * depth(at) * s
+	var k := HAND_CARD * depth(at) * s
 	var card := CARD_DP * k
 	for i in count:
 		var off := i - (count - 1) / 2.0
-		var rot := deg_to_rad(angle + off * 9.0)
-		var spot := c + Vector2(off * 20.0 * k, off * off * 2.5 * k).rotated(deg_to_rad(angle))
-		draw_set_transform(spot, rot, Vector2(1.0, 0.8))
+		var rot := deg_to_rad(angle + off * HAND_FAN_DEG)
+		var spot := hand_card_spot(at, angle, off)
+		draw_set_transform(spot, rot, Vector2(1.0, HAND_LEAN))
 		var r := Rect2(-card / 2.0, card)
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Companies.CARD_FACE
@@ -361,13 +381,9 @@ func _draw_portfolio(at: Vector2, stacks: Array, cell: float, cols: int) -> void
 		return
 	var display := UiTheme.display_font()
 	var n := stacks.size()
-	var rows := ceili(n / float(cols))
-	var step := Vector2(23.0, 29.0) * cell
 	var chips := []
 	for i in n:
-		var row := i / cols
-		var in_row := mini(cols, n - row * cols)
-		var p := at + Vector2((i % cols - (in_row - 1) / 2.0) * step.x, (row - (rows - 1) / 2.0) * step.y)
+		var p := stack_spot(at, i, n, cell, cols)
 		var k := depth(p) * s
 		var c := project(p)
 		var card := Vector2(20.0, 26.0) * cell * k

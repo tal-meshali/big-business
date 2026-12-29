@@ -1,6 +1,6 @@
 class_name FounderApi
 ## Founder RPCs (server/src/match/rpc_founder.ts) for the Founder screen:
-## the player's own companies (name, colour, logo) for the private rooms
+## the player's own companies (name, colour, logo) for the games
 ## they host. Every call answers {} (or false) when offline or refused, with
 ## the server's message in `last_error`, so the screen can say what went wrong.
 
@@ -48,6 +48,7 @@ static func upload_logo(index: int, webp: PackedByteArray) -> Dictionary:
 	return res
 
 
-## Shows (or stops showing) the companies in private rooms this player hosts.
+## Shows (or stops showing) the companies in this player's games: private
+## rooms they host and games against bots.
 static func set_active(on: bool) -> bool:
 	return not (await _call("set_companies_active", {"on": on})).is_empty()

@@ -40,7 +40,7 @@ const LOGO_FAMILIES := [["pine", "mountain"], ["bolt", "globe"]]
 ## Words skipped when a long name is cut to its band name (founder.ts STOP_WORDS).
 const STOP_WORDS := ["the", "a", "an", "my", "our", "big", "little", "new", "old", "el", "la", "le", "los", "las", "les", "de", "di", "da", "and", "&", "of"]
 
-## The host's custom companies in the current private room (Founder), one
+## The host's custom companies in the current game (Founder), one
 ## per company id: {name, color, logo, picture} or null for the standard
 ## company. Empty when the room uses the standard six.
 static var room_companies: Array = []
@@ -83,9 +83,9 @@ static func get_company(id: int) -> Dictionary:
 
 
 ## The room's custom company `id` ({name, color, logo, picture}), or {} for
-## the standard one. Honours the "show custom cards" setting.
+## the standard one. Honours the "show custom cards" setting (CardArt.shows_look).
 static func custom_of(id: int) -> Dictionary:
-	if room_companies.is_empty() or not CardArt.show_custom or id < 0 or id >= room_companies.size():
+	if room_companies.is_empty() or not CardArt.shows_look() or id < 0 or id >= room_companies.size():
 		return {}
 	var c = room_companies[id]
 	return c if c is Dictionary else {}

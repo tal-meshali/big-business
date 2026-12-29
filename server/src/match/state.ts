@@ -55,11 +55,13 @@ export interface MatchState {
   pushFailures: number;
   /** The host's custom deck, chosen when the game starts (room_deck.ts); null for the standard cards. */
   customDeck: DeckMessage | null;
+  /** The look its owner gets instead, when they have pictures still under review; null when it is the same. */
+  ownLook?: DeckMessage | null;
   /** Swag tier per user id (swag.ts), read when they join; shown on their seat. */
   swag?: { [userId: string]: string };
   /** Avatar look per user id (rpc_avatar.ts), read when they join; shown on their seat. */
   looks?: { [userId: string]: AvatarLook };
-  /** The last game showed a look and this one has none: tell the seats to drop it. */
+  /** The last game showed a look: seats that get none now are told to drop it. */
   clearLook?: boolean;
   /** Friends let in to watch (watch.ts): pass expiry in epoch ms by user id. */
   watchers: { [userId: string]: number };

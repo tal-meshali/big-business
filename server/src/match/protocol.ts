@@ -49,7 +49,9 @@ export interface DeckMessage {
   /**
    * The host's custom companies (Founder, founder.ts), one per company id;
    * null keeps the standard company. `picture` is an approved logo art hash
-   * (fetched with get_card_art) or null for the drawn logo. Private rooms only.
+   * (fetched with get_card_art) or null for the drawn logo. The owner's own
+   * copy may also name pictures still under review. Private rooms and games
+   * with one human only.
    */
   companies?: Array<{ name: string; color: string; logo: string; picture: string | null } | null>;
 }

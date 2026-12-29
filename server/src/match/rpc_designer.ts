@@ -4,6 +4,7 @@
  * fetching art by hash, and reporting a custom card. designer.ts holds the
  * rules, designer_store.ts the storage.
  */
+import { servedArt } from './art_serve';
 import { storeArt } from './art_upload';
 import {
   answerAge,
@@ -191,8 +192,8 @@ export const rpcSetPublicDeck: nkruntime.RpcFunction = (ctx, logger, nk, payload
 /**
  * RPC get_card_art {hashes}: the base64 pictures for up to one deck of
  * hashes. Approved art is served to anyone who has its hash (a 256-bit
- * name only room members receive); pending art only to its uploader, for
- * the preview. Hashes not served are left out.
+ * name only room members receive); pending art only to a player who uploaded
+ * it. Hashes not served are left out.
  */
 export const rpcGetCardArt: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   void logger;
@@ -205,14 +206,7 @@ export const rpcGetCardArt: nkruntime.RpcFunction = (ctx, logger, nk, payload) =
     if (hashes.indexOf(h) < 0) hashes.push(h);
   }
   checkRate(nk, userId, 'get_card_art', Date.now());
-  const arts = readArt(nk, hashes);
-  const out: { [hash: string]: string } = {};
-  for (const h of hashes) {
-    const a = arts[h];
-    if (!a || !a.art.data) continue;
-    if (a.art.status === 'approved' || (a.art.status === 'pending' && a.art.owner === userId)) out[h] = a.art.data;
-  }
-  return JSON.stringify({ art: out });
+  return JSON.stringify({ art: servedArt(nk, userId, hashes) });
 };
 
 /**

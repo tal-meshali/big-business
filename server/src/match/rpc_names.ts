@@ -85,7 +85,7 @@ export function userByName(nk: nkruntime.Nakama, name: string, exceptId: string)
  */
 export function prepareNames(nk: nkruntime.Nakama, logger: nkruntime.Logger): void {
   try {
-    // Clubs were all named by the server until typed names (decision D35), so
+    // Clubs were all named by the server until typed names (decision D36), so
     // none clash yet.
     nk.sqlExec('CREATE UNIQUE INDEX IF NOT EXISTS groups_name_lower_key ON groups (lower(name))', []);
   } catch (e) {

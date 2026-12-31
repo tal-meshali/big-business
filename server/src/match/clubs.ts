@@ -4,7 +4,7 @@
  * RPCs and storage.
  *
  * The founder types the club's name, under the rules for player names
- * (names.ts, decision D35).
+ * (names.ts, decision D36).
  */
 
 /** Longest club name, in characters; the shortest is a player name's. */

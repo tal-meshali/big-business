@@ -4,8 +4,8 @@ class_name ClubsApi
 ## server's message in `last_error`.
 
 ## A club's name is typed by its founder. The server owns the rules
-## (server/src/match/names.ts, at most CLUB_NAME_MAX in clubs.ts); the length
-## is checked here too so the field can say so before a round trip.
+## (server/src/match/names.ts, at most CLUB_NAME_MAX in clubs.ts); the field
+## takes no more than this, and the button waits for two characters.
 const NAME_MAX := 20
 ## Under the field before anything is wrong. One line, so an error in its
 ## place does not move the form.

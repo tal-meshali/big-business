@@ -273,7 +273,16 @@ func _on_create() -> void:
 	if not is_instance_valid(_form):
 		return
 	_refresh_create()
+	_refuse(problem)
+
+
+## Says why the club did not start.
+func _refuse(problem: String) -> void:
 	_note_name(problem)
+	# The answer may come after the sheet was closed, when the keyboard
+	# belongs to whatever is open now.
+	if not is_visible_in_tree() or SheetMotion.is_closing(self):
+		return
 	# Back to the field when the name is at fault; an outage needs only
 	# another tap on the button.
 	if not problem in ["", ClubsApi.OFFLINE, ClubsApi.BUSY, ClubsApi.FAILED]:

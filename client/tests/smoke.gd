@@ -2621,6 +2621,15 @@ func _club_checks() -> int:
 	if not panel._name_note.text in [api.OFFLINE, api.FAILED] or panel._create.disabled or panel._create.text != "Start club" or field.text != " Wolf  Pack " or not field.editable:
 		push_error("a club that cannot start says why under the name and keeps it, got %s" % panel._name_note.text)
 		failures += 1
+	field.release_focus()
+	panel.visible = false
+	panel._refuse("That name is taken. Try another.")
+	var hidden_focus := field.has_focus()
+	panel.visible = true
+	panel._refuse("That name is taken. Try another.")
+	if hidden_focus or not field.has_focus():
+		push_error("a refused club name takes the keyboard only while the sheet is open")
+		failures += 1
 	field.text = " W "
 	field.text_changed.emit(field.text)
 	if not panel._create.disabled or panel._name_note.text != api.NAME_NOTE:

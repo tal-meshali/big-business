@@ -84,7 +84,11 @@ func _run() -> void:
 	clubs.visible = true
 	clubs.apply_state({"club": null, "league": [], "max": 30}, {"clubs": []})
 	await create_timer(0.3).timeout
-	var drop: Dropdown = clubs._adjective
+	var drop := Dropdown.new(["Bold", "Bright", "Steady", "Swift", "Golden", "Silver", "Lucky", "Clever",
+		"Brave", "Quiet", "Northern", "Southern", "Eastern", "Western", "Rising", "Grand"] as Array[String])
+	clubs._content.add_child(drop)
+	clubs._content.move_child(drop, 1)
+	await create_timer(0.1).timeout
 	var picks := []
 	drop.item_selected.connect(func(i: int) -> void: picks.append(i))
 	await _tap(drop.get_global_rect().get_center())
@@ -132,10 +136,6 @@ func _run() -> void:
 	await create_timer(0.4).timeout
 	_check(drop.selected == 4 and stray.is_empty(), "A double tap only picks, pressed %s" % [stray])
 	_check(drop.get_child_count() == 0, "The list is gone after a pick")
-	# Fresh data keeps the picked words.
-	clubs.apply_state({"club": null, "league": [], "max": 30}, {"clubs": []})
-	drop = clubs._adjective
-	_check(drop.selected == 4, "The words outlive a rebuild")
 	# A keyboard opens, moves and picks.
 	await create_timer(0.1).timeout
 	drop.grab_focus()

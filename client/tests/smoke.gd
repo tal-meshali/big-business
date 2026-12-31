@@ -2591,9 +2591,6 @@ func _plus_checks() -> int:
 func _club_checks() -> int:
 	var failures := 0
 	var api = load("res://scripts/net/clubs_api.gd")
-	if api.ADJECTIVES.size() != 16 or api.NOUNS.size() != 16:
-		push_error("club word lists must match the server's 16 + 16 words")
-		failures += 1
 	var panel_script = load("res://scripts/ui/clubs_panel.gd")
 	var panel = panel_script.new()
 	panel.size = Vector2(672, 1100)
@@ -2605,10 +2602,33 @@ func _club_checks() -> int:
 		push_error("without a club the panel offers start and join, got %s" % [texts])
 		failures += 1
 	failures += _small_buttons(panel, "clubs (no club)")
+	var none := {"club": null, "league": [], "max": 30}
+	if not panel._create.disabled or panel._name_note.text != api.NAME_RULES or panel._name_edit.max_length != api.NAME_MAX:
+		push_error("a club needs a name before it can start")
+		failures += 1
+	panel._name_edit.grab_focus()
+	panel._name_edit.text = " Wolf  Pack "
+	panel._name_edit.caret_column = 3
+	panel._name_edit.text_changed.emit(panel._name_edit.text)
+	panel.apply_state(none, {"clubs": []})
+	if panel._name_edit.text != " Wolf  Pack " or not panel._name_edit.has_focus() or panel._name_edit.caret_column != 3 or panel._create.disabled:
+		push_error("a rebuild must keep the typed club name, its focus and its caret")
+		failures += 1
+	await panel._on_create()
+	if not panel._name_note.text in [api.OFFLINE, api.FAILED] or panel._create.disabled or panel._create.text != "Start club" or panel._typed != " Wolf  Pack ":
+		push_error("a club that cannot start says why under the name and keeps it, got %s" % panel._name_note.text)
+		failures += 1
+	panel._on_typed(" W ")
+	if not panel._create.disabled or panel._name_note.text != api.NAME_RULES:
+		push_error("typing brings the rules back, and one letter is no name")
+		failures += 1
 	panel.apply_state({"club": {"id": "c1", "name": "Bold Ventures 7", "role": "owner", "rank": 2, "score": 40,
 		"members": [{"userId": "u2", "name": "bob", "role": "member", "week": 25}, {"userId": "u1", "name": "alice", "role": "owner", "week": 15}]},
 		"league": [{"id": "c9", "name": "Grand Guild 3", "score": 60, "rank": 1}, {"id": "c1", "name": "Bold Ventures 7", "score": 40, "rank": 2}], "max": 30})
 	await process_frame
+	if panel._typed != "":
+		push_error("a club joined or started clears the typed name")
+		failures += 1
 	texts = _texts(panel)
 	if not texts.has("40 points this week, place 2 in the league. 2 of 30 members.") or not texts.has("Remove") or not texts.has("Bold Ventures 7") or not texts.has("40") or not texts.has("Your club") or _ranks(panel) != [1, 2] or not texts.has("Leave club"):
 		push_error("in a club the panel shows members, points and the league, got %s" % [texts])
@@ -2937,14 +2957,15 @@ func _name_step_checks() -> int:
 	if names.problem("a") != names.TOO_SHORT or names.problem(" a ") != names.TOO_SHORT or names.problem("Bo") != "" or names.problem("Tal") != "":
 		push_error("names.problem refuses under two characters only")
 		failures += 1
-	if names._message("Not connected") != names.OFFLINE or names._message("too many requests") != names.BUSY \
-			or names._message("That name is taken. Try another.") != "That name is taken. Try another." or names._message("internal error at line 3") != names.FAILED:
+	var say := func(said: String) -> String: return names.sentence(said, names.OFFLINE, names.BUSY, names.FAILED)
+	if say.call("Not connected") != names.OFFLINE or say.call("too many requests") != names.BUSY \
+			or say.call("That name is taken. Try another.") != "That name is taken. Try another." or say.call("internal error at line 3") != names.FAILED:
 		push_error("names._message keeps the server's sentences and replaces the rest")
 		failures += 1
 	# The server's sentences must survive the cut that drops the stack trace.
 	var api = load("res://scripts/net/designer_api.gd")
 	for sentence in ["Too short. Use 2 to 16 characters.", "Too long. Use 2 to 16 characters.", "Use letters from one alphabet.", "Use a single space, - or _ between words only.", "Use letters, and no more than 6 numbers.", "A moderator set this name. It cannot be changed."]:
-		if names._message(api.clean_error("Error: %s at reject (index.js:868:13(3))" % sentence)) != sentence:
+		if say.call(api.clean_error("Error: %s at reject (index.js:868:13(3))" % sentence)) != sentence:
 			push_error("the refusal '%s' should reach the player whole" % sentence)
 			failures += 1
 	if api.clean_error("Error: Look at this at reject (index.js:1:1(1))") != "Look at this":

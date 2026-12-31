@@ -3,16 +3,16 @@ class_name ClubsApi
 ## DesignerApi, every call answers {} when offline or refused, with the
 ## server's message in `last_error`.
 
-## Must match CLUB_ADJECTIVES and CLUB_NOUNS in server/src/match/clubs.ts:
-## a club name is picked from these words, never typed (decision D4).
-const ADJECTIVES: Array[String] = [
-	"Bold", "Bright", "Steady", "Swift", "Golden", "Silver", "Lucky", "Clever",
-	"Brave", "Quiet", "Northern", "Southern", "Eastern", "Western", "Rising", "Grand",
-]
-const NOUNS: Array[String] = [
-	"Ventures", "Holdings", "Partners", "Traders", "Capital", "Investors", "Founders", "Builders",
-	"Brokers", "Owners", "Associates", "Collective", "Company", "Union", "Guild", "Exchange",
-]
+## A club's name is typed by its founder. The server owns the rules
+## (server/src/match/names.ts, at most CLUB_NAME_MAX in clubs.ts); the length
+## is checked here too so the field can say so before a round trip.
+const NAME_MAX := 20
+const NAME_RULES := "2 to 20 letters or numbers. You can't change it later."
+const OFFLINE := "Connect to start a club."
+const BUSY := "Too many tries. Wait a minute and try again."
+const FAILED := "Could not start the club. Try again."
+## The server's answer to a player who is already in a club.
+const IN_A_CLUB := "leave your club first"
 
 static var last_error: String = ""
 
@@ -33,8 +33,13 @@ static func list() -> Dictionary:
 	return await _call("club_list", {})
 
 
-static func create(adjective: int, noun: int, crest: int) -> Dictionary:
-	return await _call("club_create", {"adjective": adjective, "noun": noun, "crest": crest})
+## Starts a club. When refused, `last_error` is the sentence to show under
+## the name, or IN_A_CLUB.
+static func create(club_name: String, crest: int) -> Dictionary:
+	var res := await _call("club_create", {"name": NamesApi.clean(club_name), "crest": crest})
+	if res.is_empty() and last_error != IN_A_CLUB:
+		last_error = NamesApi.sentence(last_error, OFFLINE, BUSY, FAILED)
+	return res
 
 
 static func join(club_id: String) -> Dictionary:

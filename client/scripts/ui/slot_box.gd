@@ -8,6 +8,7 @@ extends StyleBox
 ## Meta on a field: how lit it is, 0 to 1. Without it, focus decides.
 const LIGHT := &"slot_light"
 const _TWEEN := &"slot_tween"
+const _SHAKE := &"slot_shake"
 const ON := 0.14
 const OFF := 0.22
 
@@ -54,6 +55,21 @@ static func attach(field: Control, frame: Control = null) -> void:
 	lit.set_meta(LIGHT, 0.0)
 	field.focus_entered.connect(_fade.bind(lit, 1.0))
 	field.focus_exited.connect(_fade.bind(lit, 0.0))
+
+
+## Nudges a field sideways: what is in it was refused. `s` is px per dp.
+static func shake(field: Control, s: float) -> void:
+	# WHY the kept x: a second shake that starts during the first would
+	# otherwise take a shifted field as its rest.
+	var last: Array = field.get_meta(_SHAKE, [])
+	var rest := field.position.x
+	if not last.is_empty() and last[0].is_running():
+		last[0].kill()
+		rest = last[1]
+	var tween := field.create_tween()
+	for dx in [-6.0, 5.0, -3.0, 0.0]:
+		tween.tween_property(field, "position:x", rest + dx * s, 0.05).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	field.set_meta(_SHAKE, [tween, rest])
 
 
 ## A slot round a longer text, which scrolls inside it.

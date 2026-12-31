@@ -100,6 +100,11 @@ func _run() -> void:
 	clubs._on_typed(clubs._name_edit.text)
 	clubs._note_name("That name is taken. Try another.")
 	await _shot(out_dir, "clubs_taken")
+	clubs._name_edit.grab_focus()
+	main.keyboard_override = 0.4 * main.size.y
+	await _shot(out_dir, "clubs_typing")
+	main.keyboard_override = -1.0
+	clubs._name_edit.release_focus()
 	clubs.apply_state({"club": {"id": "c1", "name": "Bold Ventures 7", "role": "owner", "rank": 2, "score": 40,
 		"members": [{"userId": "u2", "name": "bob", "role": "member", "week": 25}, {"userId": "u1", "name": "alice", "role": "owner", "week": 15}]},
 		"league": [{"id": "c9", "name": "Grand Guild 3", "score": 60, "rank": 1}, {"id": "c1", "name": "Bold Ventures 7", "score": 40, "rank": 2}], "max": 30})

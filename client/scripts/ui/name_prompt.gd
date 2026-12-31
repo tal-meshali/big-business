@@ -44,8 +44,6 @@ var _actions: HBoxContainer
 var _room: LobbyBackdrop
 ## What the field held when the step opened.
 var _opened_with := ""
-var _shake: Tween
-var _shake_x := 0.0
 var _motion: SheetMotion
 var _band: Control
 ## A press on the room round the sheet, until it lifts or becomes a pull.
@@ -352,15 +350,7 @@ func _show_error(message: String) -> void:
 		_cancel.visible = true
 		_link_focus()
 	_edit.grab_focus()
-	# WHY the kept x: a second shake that starts during the first would
-	# otherwise take a shifted field as its rest.
-	if _shake != null and _shake.is_running():
-		_shake.kill()
-	else:
-		_shake_x = _edit.position.x
-	_shake = create_tween()
-	for dx in [-6.0, 5.0, -3.0, 0.0]:
-		_shake.tween_property(_edit, "position:x", _shake_x + dx * s, 0.05).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	SlotBox.shake(_edit, s)
 
 
 func _on_cancel() -> void:

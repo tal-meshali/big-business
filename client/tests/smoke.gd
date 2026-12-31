@@ -2603,31 +2603,35 @@ func _club_checks() -> int:
 		failures += 1
 	failures += _small_buttons(panel, "clubs (no club)")
 	var none := {"club": null, "league": [], "max": 30}
-	if not panel._create.disabled or panel._name_note.text != api.NAME_RULES or panel._name_edit.max_length != api.NAME_MAX:
+	if not panel._create.disabled or panel._name_note.text != api.NAME_NOTE or panel._name_edit.max_length != api.NAME_MAX:
 		push_error("a club needs a name before it can start")
 		failures += 1
-	panel._name_edit.grab_focus()
-	panel._name_edit.text = " Wolf  Pack "
-	panel._name_edit.caret_column = 3
-	panel._name_edit.text_changed.emit(panel._name_edit.text)
+	var field: LineEdit = panel._name_edit
+	field.grab_focus()
+	field.text = " Wolf  Pack "
+	field.caret_column = 3
+	field.text_changed.emit(field.text)
+	panel._note_name("Pick a different name.")
 	panel.apply_state(none, {"clubs": []})
-	if panel._name_edit.text != " Wolf  Pack " or not panel._name_edit.has_focus() or panel._name_edit.caret_column != 3 or panel._create.disabled:
-		push_error("a rebuild must keep the typed club name, its focus and its caret")
+	if panel._name_edit != field or field.text != " Wolf  Pack " or not field.has_focus() or field.caret_column != 3 or panel._create.disabled \
+			or panel._name_note.text != "Pick a different name." or _texts(panel).has("Join") or panel._content.get_child(0) != panel._form:
+		push_error("fresh data must leave the field being typed in, and what is wrong with it, alone")
 		failures += 1
 	await panel._on_create()
-	if not panel._name_note.text in [api.OFFLINE, api.FAILED] or panel._create.disabled or panel._create.text != "Start club" or panel._typed != " Wolf  Pack ":
+	if not panel._name_note.text in [api.OFFLINE, api.FAILED] or panel._create.disabled or panel._create.text != "Start club" or field.text != " Wolf  Pack " or not field.editable:
 		push_error("a club that cannot start says why under the name and keeps it, got %s" % panel._name_note.text)
 		failures += 1
-	panel._on_typed(" W ")
-	if not panel._create.disabled or panel._name_note.text != api.NAME_RULES:
-		push_error("typing brings the rules back, and one letter is no name")
+	field.text = " W "
+	field.text_changed.emit(field.text)
+	if not panel._create.disabled or panel._name_note.text != api.NAME_NOTE:
+		push_error("typing brings the note back, and one letter is no name")
 		failures += 1
 	panel.apply_state({"club": {"id": "c1", "name": "Bold Ventures 7", "role": "owner", "rank": 2, "score": 40,
 		"members": [{"userId": "u2", "name": "bob", "role": "member", "week": 25}, {"userId": "u1", "name": "alice", "role": "owner", "week": 15}]},
 		"league": [{"id": "c9", "name": "Grand Guild 3", "score": 60, "rank": 1}, {"id": "c1", "name": "Bold Ventures 7", "score": 40, "rank": 2}], "max": 30})
 	await process_frame
-	if panel._typed != "":
-		push_error("a club joined or started clears the typed name")
+	if is_instance_valid(panel._form):
+		push_error("in a club there is no start form")
 		failures += 1
 	texts = _texts(panel)
 	if not texts.has("40 points this week, place 2 in the league. 2 of 30 members.") or not texts.has("Remove") or not texts.has("Bold Ventures 7") or not texts.has("40") or not texts.has("Your club") or _ranks(panel) != [1, 2] or not texts.has("Leave club"):
@@ -2960,7 +2964,7 @@ func _name_step_checks() -> int:
 	var say := func(said: String) -> String: return names.sentence(said, names.OFFLINE, names.BUSY, names.FAILED)
 	if say.call("Not connected") != names.OFFLINE or say.call("too many requests") != names.BUSY \
 			or say.call("That name is taken. Try another.") != "That name is taken. Try another." or say.call("internal error at line 3") != names.FAILED:
-		push_error("names._message keeps the server's sentences and replaces the rest")
+		push_error("names.sentence keeps the server's sentences and replaces the rest")
 		failures += 1
 	# The server's sentences must survive the cut that drops the stack trace.
 	var api = load("res://scripts/net/designer_api.gd")

@@ -14,7 +14,6 @@ export const CLUB_NAME_MAX = 20;
  * Builds from before typed names send two picks from these lists instead,
  * and the server adds a number. Kept so those builds can still start clubs.
  */
-
 export const CLUB_ADJECTIVES = [
   'Bold', 'Bright', 'Steady', 'Swift', 'Golden', 'Silver', 'Lucky', 'Clever',
   'Brave', 'Quiet', 'Northern', 'Southern', 'Eastern', 'Western', 'Rising', 'Grand',

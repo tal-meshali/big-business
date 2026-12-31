@@ -7,7 +7,9 @@ class_name ClubsApi
 ## (server/src/match/names.ts, at most CLUB_NAME_MAX in clubs.ts); the length
 ## is checked here too so the field can say so before a round trip.
 const NAME_MAX := 20
-const NAME_RULES := "2 to 20 letters or numbers. You can't change it later."
+## Under the field before anything is wrong. One line, so an error in its
+## place does not move the form.
+const NAME_NOTE := "Everyone sees it, and you can't change it later."
 const OFFLINE := "Connect to start a club."
 const BUSY := "Too many tries. Wait a minute and try again."
 const FAILED := "Could not start the club. Try again."

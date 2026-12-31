@@ -8,7 +8,8 @@
  * list of alphabets (nothing invisible, no symbols a link or a handle
  * needs, no emoji), cannot borrow look-alike letters from another alphabet,
  * and goes through a word list. The list is English and a first line only;
- * report_player and the moderation queue handle what it misses.
+ * report_player and the moderation queue handle what it misses in a player's
+ * name, the operator what it misses in a club's (docs/deploy.md).
  */
 import { BOT_NAMES } from './protocol';
 

@@ -281,7 +281,7 @@ function resetWeek(nk: nkruntime.Nakama, userId: string): void {
 export const beforeGroupChange: nkruntime.BeforeHookFunction<any> = () => reject('use the Clubs screen');
 
 /**
- * WHY no chat channels (decision D4): the game has no free text, but every
+ * WHY no chat channels (decision D4): players do not chat, but every
  * club is also a Nakama chat room any client could join. Closing channel
  * joins keeps clubs (and direct messages) text-free for every age.
  */

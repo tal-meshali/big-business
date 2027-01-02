@@ -27,7 +27,7 @@ const FLY_TIME := 0.35
 ## Under the standings when there is no earnings report to show.
 const AWAY_TEXT := "You were away, so a bot finished this game for you. It paid no XP."
 const PRACTICE_TEXT := "Practice game: no XP or quests."
-const TUTORIAL_TEXT := "Leaders got paid, and each coin they were paid is worth 3. That is the whole game!"
+const TUTORIAL_TEXT := "The shares in your hand counted too. Leaders were paid in gold, worth 3 a coin."
 const COIN_TIME := 0.3
 ## Height of the bottom bar's buttons (before _px).
 const BUTTON_H := 50
@@ -1375,8 +1375,8 @@ func enable_coach() -> void:
 
 
 ## Screen area the coach points at for a step: "supply", "market",
-## "market_coins" (the share with the most coins), "portfolio" or
-## "me" (an empty rect for none).
+## "market_coins" (the share with the most coins), "portfolio", "tokens"
+## (the counts on your own plate) or "leave" (an empty rect for none).
 func coach_spot(key: String) -> Rect2:
 	match key:
 		"supply":
@@ -1385,8 +1385,10 @@ func coach_spot(key: String) -> Rect2:
 			return _board.zone_rect(TableBoard.ZONE_MARKET).grow(8 * _s)
 		"portfolio":
 			return _board.zone_rect(TableBoard.ZONE_PORTFOLIO).grow(4 * _s)
-		"me":
-			return _me_view.get_global_rect().grow(4 * _s)
+		"tokens":
+			return _me_view.pips_rect().grow(4 * _s)
+		"leave":
+			return _leave_button.get_global_rect()
 		"market_coins":
 			var richest: CardView = null
 			for cv in _market_row.get_children():
@@ -1458,19 +1460,16 @@ func _on_leave() -> void:
 		return
 	_leaving = true
 	if Net.tutorial_mode:
-		Net.tutorial_outcome = _tutorial_outcome()
+		Net.tutorial_won = _won()
 	await Net.leave_match()
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 
-## Net.tutorial_outcome for the tutorial as it stands.
-func _tutorial_outcome() -> String:
+func _won() -> bool:
 	if view.get("result") == null:
-		return ""
-	for sc in view["result"].get("scores", []):
-		if int(sc.get("seat", -1)) == _my_seat and int(sc.get("rank", 0)) == 1:
-			return "won"
-	return "played"
+		return false
+	return view["result"].get("scores", []).any(func(sc: Dictionary) -> bool:
+		return int(sc.get("seat", -1)) == _my_seat and int(sc.get("rank", 0)) == 1)
 
 
 ## True while you hold a seat in a real game that is not over yet.

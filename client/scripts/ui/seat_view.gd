@@ -269,9 +269,7 @@ func _draw_strip(text: Font, c: Vector2, r: float, name_text: String, bronze: in
 	draw_string(text, Vector2(x, base), name_text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, UiTheme.OUTLINE)
 	x += text.get_string_size(name_text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + 10 * s
 	# Pips flush right; capital gets what is left.
-	var pw := 0.0
-	for p in _pip_list():
-		pw += (28.0 if p[2] else 23.0) * s
+	var pw := _pips_width()
 	var pips_x := size.x - pw - 4 * s
 	x = _draw_coins(Vector2(x, size.y / 2.0), bronze, gold, true, pips_x - 8 * s, pips_x - 2 * s)
 	_draw_pips(text, Vector2(maxf(x, pips_x), size.y / 2.0 - 9 * s), size.x)
@@ -363,6 +361,19 @@ func _pip_list() -> Array:
 		if counts[company] > 0 or tokens.has(company):
 			out.append([company, counts[company], tokens.has(company)])
 	return out
+
+
+func _pips_width() -> float:
+	var w := 0.0
+	for p in _pip_list():
+		w += (28.0 if p[2] else 23.0) * s
+	return w
+
+
+## Where the strip at the bottom shows your shares and tokens, on screen.
+func pips_rect() -> Rect2:
+	var w := _pips_width()
+	return Rect2(global_position + Vector2(size.x - w - 4 * s, size.y / 2.0 - 17 * s), Vector2(w, 30 * s))
 
 
 ## One block per company held, with the count; a gold seal on the corner

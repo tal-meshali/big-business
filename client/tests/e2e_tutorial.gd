@@ -39,6 +39,8 @@ func _run() -> void:
 	if not await _until(func() -> bool: return current_scene != null and current_scene.name == "Table" and not current_scene.view.is_empty(), 5.0):
 		return _fail("Deal me in should open the table with no server")
 	var table: Control = current_scene
+	if _net.welcomed:
+		return _fail("an app closed in the middle of the first game should offer it again")
 	var coach: Coach = table.coach
 	if coach == null:
 		return _fail("the tutorial should have its coach")
@@ -59,6 +61,9 @@ func _run() -> void:
 		var open := _open_moves(table)
 		if open.is_empty() or open.any(func(m: Array) -> bool: return m != moves[i]):
 			return _fail("coached move %d should be %s only, got %s" % [i, moves[i], open])
+		var looks := _looks_wrong(table, moves[i])
+		if looks != "":
+			return _fail("coached move %d: %s" % [i, looks])
 		_play(table, moves[i])
 		if not await _until(func() -> bool: return not _my_move(table), 5.0):
 			return _fail("coached move %d was not played" % i)
@@ -81,11 +86,11 @@ func _run() -> void:
 	if not await _until(func() -> bool: return current_scene != null and current_scene.name == "Main", 5.0):
 		return _fail("Continue should go home")
 	var lobby: Control = current_scene
-	if _net.tutorial_outcome != "won" or lobby._welcome != null or _net.tutorial_mode:
-		return _fail("home after a win, with no second welcome: outcome '%s'" % _net.tutorial_outcome)
+	if not _net.tutorial_won or not _net.welcomed or lobby._welcome != null or _net.tutorial_mode:
+		return _fail("home after a win, with no second welcome: won %s" % _net.tutorial_won)
 	# The server's answer that the account has no name brings the name step.
 	lobby._ask_name_if_new({"username": "xQz", "named": false})
-	if not lobby._name_prompt.is_open() or lobby._name_prompt._title.text != lobby.GREETINGS["won"]:
+	if not lobby._name_prompt.is_open() or lobby._name_prompt._title.text != lobby.WON_GREETING:
 		return _fail("the name step should greet the winner, got '%s'" % lobby._name_prompt._title.text)
 	_restore()
 	print("E2E TUTORIAL OK")
@@ -101,7 +106,7 @@ func _check_every_line() -> bool:
 			+ state["seats"].map(func(s: Dictionary) -> Array: return s["hand"] + s["portfolio"]):
 		for card in zone:
 			ids[card["id"]] = true
-	var out := {"lines": 0, "lead": 999, "turns": {}}
+	var out := {"lines": 0, "lead": 999, "turns": {}, "keep_lines": 0}
 	_walk(state, coach, out)
 	coach.free()
 	print("tutorial: %s" % out)
@@ -134,6 +139,12 @@ func _walk(state: Dictionary, coach: Coach, out: Dictionary) -> void:
 	if turn <= Coach.COACHED_TURNS and asked.is_empty():
 		out["lead"] = -999
 		return
+	# The last line must be one the rules let the learner follow.
+	if turn > Coach.COACHED_TURNS and state["phase"] == "play":
+		out["keep_lines"] += 0 if Coach.can_sell_spare(view) else 1
+		var led := Companies.tokens_of(view["seats"][0])
+		if not view["seats"][0]["hand"].any(func(c: Dictionary) -> bool: return led.has(int(c["company"]))):
+			out["lead"] = -999
 	for action in Rules.legal_actions(state, 0):
 		if _asked_for(asked, action, state):
 			_walk(Rules.apply_action(state, 0, action)["state"], coach, out)
@@ -163,6 +174,27 @@ func _open_moves(table: Control) -> Array:
 		if table._allowed(a["type"], id):
 			out.append([a["type"], table._company_in_play(id) if id >= 0 else -1])
 	return out
+
+
+## What the table shows must match the one move it takes: "" or what does not.
+func _looks_wrong(table: Control, move: Array) -> String:
+	if table._prompt.text != String(table._restriction["hint"]):
+		return "the prompt should give the coach's reason, got '%s'" % table._prompt.text
+	if table.view["phase"] == "take":
+		if table._draw_button.disabled != (move[0] != "take_supply"):
+			return "Draw should be on only when drawing is the move"
+		for cv in table._market_row.get_children():
+			if cv is CardView and cv.selectable != (move[0] == "take_market" and cv.company == move[1]):
+				return "Market share %d of company %d looks wrong" % [cv.card_id, cv.company]
+		return ""
+	for cv in table._hand_cards:
+		if cv.selectable != (cv.company == move[1]):
+			return "hand share %d of company %d looks wrong" % [cv.card_id, cv.company]
+		if cv.company == move[1]:
+			table._on_hand_card_pressed(cv.card_id)
+	var wrong: bool = table._keep_button.disabled == (move[0] == "play_portfolio") or table._sell_button.disabled == (move[0] == "play_market")
+	table._on_cancel_pressed()
+	return "Keep and Sell should follow the coach" if wrong else ""
 
 
 func _play(table: Control, move: Array) -> void:

@@ -19,7 +19,7 @@ export interface RemoteConfig {
   pushEnabled: boolean;
   /** Fewest minutes between two "your turn" pushes to one player in one match. */
   pushCooldownMinutes: number;
-  /** Send a brand-new player's first "Play now" to the tutorial (TODO-local B2). */
+  /** Send a brand-new player's first "Play now" to the tutorial. Read only by builds from before D37. */
   tutorialAutoRoute: boolean;
   /** Seconds a new quick-play lobby waits for people before bots fill it. */
   quickPlayWaitSeconds: number;

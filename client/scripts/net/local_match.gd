@@ -26,6 +26,8 @@ const BOT_NAMES := ["Intern Ivy", "Analyst Avi", "Broker Bo", "Auditor Ada", "CE
 const PLAYER_ID := "local:player"
 
 var tutorial := false
+## What the player's avatar wears, as the server puts it in the view.
+var look: Dictionary = {}
 ## Tests only: the turn timer of a bot game, and how many times faster the
 ## bots think. Set before start() runs (Net.local_overrides).
 var step_seconds := STEP_SECONDS
@@ -203,6 +205,7 @@ func _send_view() -> void:
 	var view := RulesView.player_view(game, _seat)
 	var starts_in := maxi(0, _play_starts_at - _now())
 	view["startsInMs"] = starts_in
+	view["seats"][_seat]["look"] = look
 	if starts_in > 0:
 		view["legal"] = []
 		view["drawCost"] = null

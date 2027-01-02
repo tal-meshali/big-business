@@ -25,10 +25,9 @@ Tick items off as they are done.
 The tutorial opens from the welcome screen on a first launch and from More after that (D37): the last three turns of a game against two bots, played on the phone, with a coach that says one short line at a time. Lines live in `client/scripts/ui/coach.gd`, the deal in `client/scripts/game/engine/tutorial_deal.gd`.
 
 - [ ] Run the tutorial on a phone with somebody new to the game and time it. Target: under 2 minutes to dividend day. With instant moves it takes about 25 seconds, nearly all of it the bots. If they feel slow or too quick to follow, change `TUTORIAL_BOT_THINK_MS` in `client/scripts/net/local_match.gd`.
-- [ ] Hand the phone to someone who has never seen the game. Note which coach card they re-read, which rule they still got wrong, and whether any card appears at a confusing moment (for example a bot's payment card popping up while they were choosing).
-- [ ] Check card readability on a small screen: body text is 19 px; the card is 620 px wide on the 720 px design width.
+- [ ] Hand the phone to someone who has never seen the game. Note which coach line they missed or re-read, which rule they still got wrong, and whether any line goes too soon (the ones about what a bot did stay about a second and a half).
+- [ ] Check that the coach's lines are easy to read on a small screen.
 - [x] Decide whether the first "Play now" should route new players into the tutorial automatically. *(D37: the first launch opens on it.)*
-- [ ] With the fixed seed, script two extra coach lines that name the actual opening cards, once the card art exists.
 
 ## B3. Social features on a device
 

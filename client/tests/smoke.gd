@@ -170,6 +170,7 @@ func _coach_checks() -> int:
 	table._on_view(LocalMatch._as_sent(RulesView.player_view(state, 0)))
 	coach.go_on()
 	coach.go_on()
+	await create_timer(0.3).timeout
 	if shown != ["lead", "token", "take_market"] or coach.is_touring() or coach.mouse_filter != Control.MOUSE_FILTER_IGNORE:
 		push_error("two taps should end the tour and free the table, got %s" % [shown])
 		failures += 1
@@ -2137,7 +2138,7 @@ func _shop_checks() -> int:
 	if picker_text != "Gilded · shop":
 		push_error("paid skin picker label should say shop, got '%s'" % picker_text)
 		failures += 1
-	# Remote Config hides the shop; tutorial auto-routing is read from it too.
+	# Remote Config hides the shop, and the other switches are read from it too.
 	RemoteConfig.apply({"shopEnabled": false, "designerEnabled": false, "pushEnabled": "junk"})
 	main._apply_remote_config()
 	if main._shop_button.visible or main._shop_panel.visible:
@@ -2796,7 +2797,7 @@ func _profile_checks() -> int:
 func _welcome_checks() -> int:
 	var failures := 0
 	var net: Node = root.get_node("Net")
-	var saved := [net.named, net.welcomed, net.tutorial_outcome]
+	var saved := [net.named, net.welcomed, net.tutorial_won]
 	net.named = true
 	net.welcomed = false
 	if net.wants_welcome():
@@ -2823,15 +2824,15 @@ func _welcome_checks() -> int:
 		failures += 1
 	lobby._name_prompt._on_cancel()
 	# After the tutorial the name step opens on how it went, once.
-	net.tutorial_outcome = "won"
+	net.tutorial_won = true
 	lobby._ask_name_if_new({"username": "xQzRandomName", "named": false})
-	if not lobby._name_prompt.is_open() or lobby._name_prompt._title.text != lobby.GREETINGS["won"]:
+	if not lobby._name_prompt.is_open() or lobby._name_prompt._title.text != lobby.WON_GREETING:
 		push_error("the name step greets a player who won the tutorial, got '%s'" % lobby._name_prompt._title.text)
 		failures += 1
 	lobby.queue_free()
 	net.named = saved[0]
 	net.welcomed = saved[1]
-	net.tutorial_outcome = saved[2]
+	net.tutorial_won = saved[2]
 	net.save_settings()
 	return failures
 

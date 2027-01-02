@@ -75,6 +75,7 @@ var _bots_sheet: Control
 var _bot_buttons: Array[Button] = []
 var _friends_sheet: Control
 var _more_sheet: Control
+var _tutorial_row: Button
 var _feedback_sheet: Control
 var _feedback_panel: FeedbackPanel
 ## Notch / Dynamic Island (x) and home indicator (y), canvas units.
@@ -109,9 +110,9 @@ var keyboard_override := -1.0
 ## Metadata on the panels _sheet() makes, so the keyboard lift can find them.
 const LOBBY_SHEET := &"lobby_sheet"
 ## The lobby's line while the connection is down and Net keeps trying.
-## The name step's title after the tutorial, by Net.tutorial_outcome.
-const GREETINGS := {"won": "You won your first game!", "played": "Great first game!"}
 const OFFLINE_TEXT := "Could not reach the server. Trying again…"
+## The name step's title after a tutorial that was won.
+const WON_GREETING := "You won your first game!"
 const OFFLINE_NOTE := "Offline: bot games are practice, no XP or quests."
 const BOTS_HINT := "Tap a table size to start. More bots, fewer turns for you."
 const BOTS_HINT_OFFLINE := "Practice game: no XP or quests. More bots, fewer turns for you."
@@ -147,6 +148,9 @@ func _ready() -> void:
 		# connection would race it. Its connected signal reaches this lobby
 		# when it is through.
 		_status.text = OFFLINE_TEXT if Net.offline else "Reconnecting…"
+	elif Net.is_signing_in():
+		# Back from the tutorial while the first sign-in still runs.
+		_status.text = "Connecting…"
 	elif not Net.is_connected_to_server():
 		_on_connect_pressed.call_deferred()
 	else:
@@ -298,9 +302,7 @@ func _build_welcome() -> void:
 	_welcome = WelcomeScreen.new()
 	_welcome.s = _s
 	_welcome.insets = _insets
-	_welcome.play.connect(func() -> void:
-		Net.finish_welcome()
-		_on_tutorial())
+	_welcome.play.connect(_on_tutorial)
 	_welcome.skip.connect(func() -> void:
 		_close_welcome()
 		# The name step has waited for this.
@@ -631,7 +633,10 @@ func _build_dock(height: int) -> void:
 	var clubs_button := _dock_button(dock, "clubs", "Clubs")
 	clubs_button.pressed.connect(_on_open_clubs)
 	var more := _dock_button(dock, "more", "More")
-	more.pressed.connect(func() -> void: SheetMotion.open(_more_sheet))
+	more.pressed.connect(func() -> void:
+		# A player waiting in a room would lose their place in it.
+		_tutorial_row.disabled = _in_lobby
+		SheetMotion.open(_more_sheet))
 	_quests_button = _quests_tab
 	DockSlide.attach(dock, _s)
 
@@ -887,11 +892,11 @@ func _build_more_sheet() -> void:
 	var sheet := _sheet("More")
 	_more_sheet = sheet["root"]
 	var body: VBoxContainer = sheet["body"]
-	var tutorial := _menu_row("Play the tutorial")
-	tutorial.pressed.connect(func() -> void:
+	_tutorial_row = _menu_row("Play the tutorial")
+	_tutorial_row.pressed.connect(func() -> void:
 		SheetMotion.close(_more_sheet)
 		_on_tutorial())
-	body.add_child(tutorial)
+	body.add_child(_tutorial_row)
 	var rules := _menu_row("Rules and help")
 	rules.pressed.connect(func() -> void:
 		SheetMotion.close(_more_sheet)
@@ -1133,8 +1138,8 @@ func _set_online_buttons(enabled: bool) -> void:
 	_sync_offline()
 
 
-## With no server, bot games and the tutorial run on the phone instead
-## (Net.play_offline): their buttons stay on and the note says so.
+## With no server, bot games run on the phone instead (Net.play_offline):
+## their button stays on and the note says so.
 func _sync_offline() -> void:
 	var local := _plays_offline()
 	if local != _offline_note.visible:
@@ -1174,15 +1179,7 @@ func _on_connect_pressed() -> void:
 		# one moves to the new address and tries now instead.
 		Net.reconnect_now(true)
 		return
-	var ok := await Net.connect_preferred()
-	if not ok and Net.last_refused:
-		_status.text = Net.SIGN_IN_REFUSED_TEXT
-	elif not ok:
-		# WHY: a first sign-in that failed for want of a network (or a
-		# server still waking up) keeps trying on its own, like a dropped
-		# connection. A refusal keeps its reason on screen instead.
-		_status.text = "Connecting…"
-		Net.keep_trying()
+	Net.sign_in()
 
 
 func _on_connected() -> void:
@@ -1450,8 +1447,8 @@ func _ask_name_if_new(links: Dictionary) -> void:
 		_close_welcome()
 	if _welcome != null:
 		return
-	var greeting: String = GREETINGS.get(Net.tutorial_outcome, "")
-	Net.tutorial_outcome = ""
+	var greeting := WON_GREETING if Net.tutorial_won else ""
+	Net.tutorial_won = false
 	if Net.named or _name_prompt.is_open() or _in_lobby or not Net.match_id.is_empty():
 		return
 	# A name typed into an earlier build's name field is offered back; the
@@ -1498,7 +1495,9 @@ func _on_link_google() -> void:
 
 func _on_failed(reason: String) -> void:
 	_connected = false
-	_status.text = reason
+	# WHY not the reason for a sign-in: Net goes on trying after one that
+	# did not get through, and a refusal has its own sentence.
+	_status.text = reason if not Net.is_signing_in() else Net.SIGN_IN_REFUSED_TEXT if Net.last_refused else "Connecting…"
 	_set_online_buttons(false)
 
 

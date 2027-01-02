@@ -115,9 +115,9 @@ var named: bool = false
 ## True once the player has been through the welcome screen (WelcomeScreen)
 ## or has a name, so it shows on a first launch only. Kept in the settings.
 var welcomed: bool = false
-## How the tutorial just played ended: "" (none, or left early), "played"
-## or "won". The lobby reads it once, to greet the player by it.
-var tutorial_outcome: String = ""
+## True after a tutorial that was played to its end and won. The lobby
+## reads it once, to greet the player by it.
+var tutorial_won: bool = false
 ## The account's swag tier (SwagTier.FOUNDER, SwagTier.DESIGNER or ""), from
 ## get_profile, and from the saved profile until it answers (cached_profile).
 var swag: String = ""
@@ -160,6 +160,9 @@ var _reconnect_attempts: int = 0
 ## Counts leave_match calls, so a reconnect can tell the player left the
 ## game while it was trying.
 var _leave_count: int = 0
+## A sign_in under way, and whether another was asked for meanwhile.
+var _signing_in := false
+var _sign_in_again := false
 ## The match a join was last asked for, and _leave_count at the time: the
 ## messages of a join the player has since backed out of are not theirs.
 var _joining_id: String = ""
@@ -580,6 +583,9 @@ func wants_welcome() -> bool:
 	return not welcomed and not named
 
 
+## Called once the player is past it: the tutorial was played or left, or
+## they know the game. WHY not on the tap that deals the tutorial: an app
+## closed in the middle of the first game should offer it again.
 func finish_welcome() -> void:
 	if not welcomed:
 		welcomed = true
@@ -629,7 +635,8 @@ func is_local_game() -> bool:
 ## WHY true at once: there is nobody to wait for; the first view follows
 ## on the next frame, after the caller has heard back.
 func play_offline(count: int) -> bool:
-	await _leave_for_local()
+	await leave_match()
+	tutorial_won = false
 	bot_count = clampi(count, MIN_BOTS, MAX_BOTS)
 	save_settings()
 	tutorial_mode = false
@@ -642,18 +649,14 @@ func play_offline(count: int) -> bool:
 ## (TutorialDeal), with the coach on. WHY always on this phone: a new player
 ## is playing at once, whether or not the server has answered yet.
 func start_tutorial() -> bool:
-	await _leave_for_local()
-	tutorial_outcome = ""
+	# WHY even with no game on: it also calls off a game still being looked
+	# for (_leave_count), whose views would land on this table.
+	await leave_match()
+	tutorial_won = false
 	tutorial_mode = true
 	bots_game = false
 	_start_local(0, true)
 	return true
-
-
-## A local game never shares the phone with a server match.
-func _leave_for_local() -> void:
-	if not match_id.is_empty() or local_game != null:
-		await leave_match()
 
 
 func _start_local(count: int, tutorial: bool) -> void:
@@ -667,6 +670,8 @@ func _start_local(count: int, tutorial: bool) -> void:
 		if lm != local_game:
 			return
 		last_view = v
+		if tutorial and v.get("phase") == "ended":
+			finish_welcome()
 		view_updated.emit(v))
 	lm.events_ready.connect(func(seq: int, events: Array) -> void:
 		if lm == local_game:
@@ -684,6 +689,7 @@ func _start_local(count: int, tutorial: bool) -> void:
 			_show_room_look(mine, true)
 	# An account that never chose a name holds a random one; it is not shown.
 	var who := display_name if named and not display_name.is_empty() else "You"
+	lm.look = my_look()
 	lm.start.call_deferred(count, who, tutorial)
 
 
@@ -831,6 +837,8 @@ func watch_friend(target_user_id: String) -> bool:
 
 func leave_match() -> void:
 	_leave_count += 1
+	if tutorial_mode:
+		finish_welcome()
 	if local_game != null:
 		local_game.set_process(false)
 		local_game.queue_free()
@@ -1845,6 +1853,30 @@ func _switch_to_social(name: String, token: String) -> bool:
 		return false
 	account_switched.emit(name)
 	return true
+
+
+## The first sign-in, as the lobby starts it: answers with `connected` or
+## `connection_failed`, and keeps trying on its own after a server that was
+## not reached. A refusal keeps its reason on screen instead.
+## WHY one at a time: the tutorial can be played and left while it runs, and
+## a second one from the new lobby would overwrite its session. A call
+## meanwhile (the address changed) signs in again once it is through.
+func sign_in() -> void:
+	if _signing_in:
+		_sign_in_again = true
+		return
+	_signing_in = true
+	var ok := await connect_preferred()
+	while _sign_in_again:
+		_sign_in_again = false
+		ok = await connect_preferred()
+	_signing_in = false
+	if not ok and not last_refused:
+		keep_trying()
+
+
+func is_signing_in() -> bool:
+	return _signing_in
 
 
 ## Connects with the remembered provider when a token provider is available

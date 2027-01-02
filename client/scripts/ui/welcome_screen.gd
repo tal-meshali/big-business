@@ -67,7 +67,12 @@ func _ready() -> void:
 	var pitch := UiTheme.label(PITCH, _px(18), UiTheme.CREAM)
 	pitch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pitch.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(pitch)
+	# Clear of the felt's shadow.
+	var clear := MarginContainer.new()
+	clear.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	clear.add_theme_constant_override("margin_top", _px(12))
+	clear.add_child(pitch)
+	column.add_child(clear)
 
 	_play = UiTheme.button("Deal me in", _px(26), _px(76), "big")
 	_play.pressed.connect(_choose.bind(play))

@@ -27,14 +27,17 @@ const CARRIED_ALPHA := 0.25
 ## Lines to tap through before the first move.
 const TOUR := [
 	{"id": "lead", "spot": "portfolio", "text": "You have the most Motors shares"},
-	{"id": "token", "spot": "me", "text": "So you hold the regulator token:\nat the end, the others pay you"},
+	{"id": "token", "spot": "tokens", "text": "So you hold its regulator token:\nat the end, other owners pay you"},
 ]
 const TAKE_COINS := {"id": "take_market", "spot": "market_coins", "text": "Take this share, coins and all"}
 const KEEP := {"id": "keep", "spot": "portfolio", "text": "Drag it here to keep it"}
-const DRAW := {"id": "draw", "spot": "supply", "text": "Now draw a card"}
+const DRAW := {"id": "draw", "spot": "supply", "text": "Now draw a share"}
 const SELL := {"id": "sell", "spot": "market", "text": "Sell your Foods share here"}
-const LAST_TAKE := {"id": "last_take", "spot": "", "text": "Last turn! Draw,\nor take from the Market"}
-const LAST_PLAY := {"id": "last_play", "spot": "", "text": "Keep what you lead,\nsell what you don't"}
+const LAST_TAKE := {"id": "last_take", "spot": "", "text": "Last turn! Draw or take a share"}
+const LAST_PLAY := {"id": "last_play", "spot": "", "text": "Keep what you lead, sell the rest"}
+## When the rules refuse to sell any share of a company you do not lead: the
+## last turn's Market share cannot go straight back.
+const LAST_KEEP := {"id": "last_play", "spot": "", "text": "Keep a share of what you lead"}
 
 ## Returns the screen rect of a spot (the table's coach_spot); an empty one
 ## means there is nothing to point at.
@@ -52,6 +55,8 @@ var _shown_at := 0
 var _first_turn := -1
 ## Bubble under its spot (the arrow points up) or over it.
 var _under := true
+## Whether the bubble has an arrow to its spot.
+var _pointed := true
 var _tween: Tween
 
 
@@ -79,6 +84,11 @@ func _ready() -> void:
 	lines.add_child(_tap)
 	_bubble.draw.connect(_draw_arrow)
 	_hide()
+
+
+## The way out works through the tour.
+func _has_point(point: Vector2) -> bool:
+	return not (spot_provider.is_valid() and spot_provider.call("leave").has_point(global_position + point))
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -149,11 +159,19 @@ static func _can(view: Dictionary, move: Dictionary) -> bool:
 	return false
 
 
+## Whether a hand share of a company you do not lead may be sold now.
+static func can_sell_spare(view: Dictionary) -> bool:
+	var me: Dictionary = view["seats"][int(view["you"])]
+	var led := Companies.tokens_of(me)
+	var spare: Array = me.get("hand", []).filter(func(c: Dictionary) -> bool: return not led.has(int(c["company"]))).map(func(c: Dictionary) -> int: return int(c["id"]))
+	return view.get("legal", []).any(func(a: Dictionary) -> bool: return a.get("type") == "play_market" and int(a.get("cardId", -1)) in spare)
+
+
 ## Called by the table with every view, after its events have played.
 func on_view(view: Dictionary) -> void:
 	var turn := my_turn(view)
 	if turn == 0:
-		# A line about what a bot just did stays until the next one.
+		# A line about what a bot just did stays until the next move.
 		if view.get("phase") == "ended" or not _step.get("passing", false):
 			_hide()
 		return
@@ -167,7 +185,7 @@ func on_view(view: Dictionary) -> void:
 		2:
 			_show(DRAW if take else SELL)
 		_:
-			_show(LAST_TAKE if take else LAST_PLAY)
+			_show(LAST_TAKE if take else LAST_PLAY if can_sell_spare(view) else LAST_KEEP)
 
 
 ## Called by the table with each event batch, before it plays.
@@ -201,6 +219,13 @@ func _show(step: Dictionary) -> void:
 	_step = step
 	visible = true
 	mouse_filter = Control.MOUSE_FILTER_STOP if is_touring() else Control.MOUSE_FILTER_IGNORE
+	if fresh and step["id"] == TAKE_COINS["id"]:
+		# The second half of a double tap on the tour must not make the move
+		# this line is about to explain.
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		get_tree().create_timer(TAP_GUARD_MS / 1000.0).timeout.connect(func() -> void:
+			if not is_touring():
+				mouse_filter = Control.MOUSE_FILTER_IGNORE)
 	_text.text = step["text"]
 	_tap.visible = is_touring()
 	set_carrying(false)
@@ -224,9 +249,10 @@ func _show(step: Dictionary) -> void:
 
 
 ## The bubble stands clear of its spot: under one in the far half of the
-## table, over one in the near half. A line about the Market, or about no one
-## spot, stands in the Market's empty near half.
-## WHY there: over the hand it hid the Portfolio, which says who leads.
+## table, over one in the near half. A line about the Market, the supply or
+## no one spot stands in the Market's empty near half.
+## WHY there: over the hand it hid the Portfolio, which says who leads, and
+## under the supply it hid the Market share a draw puts a coin on.
 func _place() -> void:
 	var room := get_viewport_rect().size
 	var gap := 18.0 * _s
@@ -236,7 +262,8 @@ func _place() -> void:
 	var box := _bubble.size
 	var at := _spot
 	var y := 0.0
-	if String(_step["spot"]) in ["", "market"]:
+	_pointed = String(_step["spot"]) not in ["", "supply"]
+	if String(_step["spot"]) in ["", "market", "supply"]:
 		at = spot_provider.call("market") if spot_provider.is_valid() else Rect2(room / 2.0, Vector2.ZERO)
 		_under = true
 		y = at.end.y - box.y - 6.0 * _s
@@ -251,7 +278,7 @@ func _place() -> void:
 
 ## The arrow on the bubble's edge, towards the middle of the spot.
 func _draw_arrow() -> void:
-	if _spot.size == Vector2.ZERO:
+	if not _pointed:
 		return
 	var half := 10.0 * _s
 	var x := clampf(_spot.get_center().x - _bubble.position.x, half + 16 * _s, _bubble.size.x - half - 16 * _s)
@@ -272,6 +299,7 @@ func _draw() -> void:
 		draw_rect(Rect2(0, r.end.y, size.x, size.y - r.end.y), dim)
 		draw_rect(Rect2(0, r.position.y, r.position.x, r.size.y), dim)
 		draw_rect(Rect2(r.end.x, r.position.y, size.x - r.end.x, r.size.y), dim)
+		_dim_corners(r, 14.0 * _s, dim)
 	if r.size == Vector2.ZERO:
 		return
 	var ring := StyleBoxFlat.new()
@@ -281,3 +309,14 @@ func _draw() -> void:
 	ring.set_corner_radius_all(roundi(14 * _s))
 	ring.anti_aliasing = true
 	draw_style_box(ring, r)
+
+
+## Rounds the corners of the hole in the dimming, to match the ring.
+func _dim_corners(r: Rect2, radius: float, dim: Color) -> void:
+	for dir: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1), Vector2(1, -1)]:
+		var at := Vector2(r.position.x if dir.x > 0 else r.end.x, r.position.y if dir.y > 0 else r.end.y)
+		var patch := PackedVector2Array([at])
+		for i in 9:
+			var a := PI / 2.0 * i / 8.0
+			patch.append(at + dir * radius * (Vector2.ONE - Vector2(cos(a), sin(a))))
+		draw_colored_polygon(patch, dim)

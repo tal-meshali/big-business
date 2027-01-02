@@ -29,7 +29,7 @@ func _run() -> void:
 	var last := ended(seats)
 	if out == "movie":
 		await create_timer(0.8).timeout
-		table._on_events(1, [{"type": "hands_revealed"}, {"type": "game_ended", "result": last["result"]}])
+		table._on_events(1, [{"type": "hands_revealed", "hands": last_hands(seats)}, {"type": "game_ended", "result": last["result"]}])
 		table._on_view(last)
 		while not table._result_backdrop.visible:
 			await process_frame
@@ -78,18 +78,28 @@ static func playing(n: int) -> Dictionary:
 		"tokens": [null, null, 1, 0, 3, 0], "seq": 60, "deadline": 0, "drawCost": null, "legal": [], "result": null}
 
 
+## The hands at the end, by seat, as the hands_revealed event has them. Yours
+## is the one `playing` shows.
+static func last_hands(n: int) -> Array:
+	var companies := [[0, 3, 5], [2, 2, 4], [0, 0, 5], [4, 5, 5], [3, 3, 1], [5, 1, 2], [4, 4, 0]]
+	var hands := []
+	for i in n:
+		var hand := []
+		for k in 3:
+			hand.append({"id": 1 + k if i == 0 else 200 + i * 3 + k, "company": companies[i][k]})
+		hands.append(hand)
+	return hands
+
+
 ## The same table with the hands down and paid out by the server's rules:
 ## the strict majority collects a coin per share from every other holder.
 static func ended(n: int) -> Dictionary:
 	var v := playing(n)
-	var hands := [[0, 3, 5], [2, 2, 4], [0, 0, 5], [4, 5, 5], [3, 3, 1], [5, 1, 2], [4, 4, 0]]
-	var id := 200
+	var hands := last_hands(n)
 	for i in n:
 		v["seats"][i].erase("hand")
 		v["seats"][i]["handCount"] = 0
-		for c in hands[i]:
-			v["seats"][i]["portfolio"].append({"id": id, "company": c})
-			id += 1
+		v["seats"][i]["portfolio"].append_array(hands[i])
 	var companies := []
 	for c in 6:
 		var counts := []

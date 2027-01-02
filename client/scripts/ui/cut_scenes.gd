@@ -17,23 +17,67 @@ static var only := ""
 static var _left := []
 static var _last := ""
 static var _read := false
+## The scene being made ready, and the task doing it (-1: none).
+static var _ready_id := ""
+static var _task := -1
+## The sounds it made, for the main thread to take over once it is done.
+static var _made := {}
 
 
 ## The scene for the game that just ended.
 static func take_next() -> DividendShow:
-	return open(only if only != "" else _draw())
+	var id := only if only != "" else _draw()
+	_finish_task()
+	_ready_id = ""
+	return open(id)
+
+
+## Loads the next scene and makes its sounds away from the main thread, so
+## that the table does not stand still for them when the game ends.
+static func prepare_next() -> void:
+	var id := only if only != "" else _peek()
+	if id == _ready_id:
+		return
+	_finish_task()
+	_ready_id = id
+	_task = WorkerThreadPool.add_task(_prepare.bind(id), false, "Cut scene")
+
+
+static func _prepare(id: String) -> void:
+	var script := _script(id)
+	# The app is closing.
+	if script == null:
+		return
+	var show: DividendShow = script.new()
+	if show is IdeaShow:
+		for sound in show.sounds:
+			if not Sfx.has(sound):
+				_made[sound] = Sfx.make(sound)
+	show.free()
+
+
+static func _finish_task() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		for sound in _made:
+			Sfx.add(sound, _made[sound])
+		_made.clear()
 
 
 static func open(id: String) -> DividendShow:
-	if id == MEETING:
-		return DividendShow.new()
-	return load("res://scripts/ui/shows/%s.gd" % id).new()
+	return _script(id).new()
 
 
-static func _draw() -> String:
-	var cfg := ConfigFile.new()
+static func _script(id: String) -> GDScript:
+	return DividendShow if id == MEETING else load("res://scripts/ui/shows/%s.gd" % id)
+
+
+## The scene whose turn it is.
+static func _peek() -> String:
 	if not _read:
 		_read = true
+		var cfg := ConfigFile.new()
 		cfg.load(SETTINGS_PATH)
 		_last = str(cfg.get_value("scenes", "last", ""))
 		var saved: Variant = cfg.get_value("scenes", "left", [])
@@ -44,7 +88,13 @@ static func _draw() -> String:
 		_left.shuffle()
 		if _left[-1] == _last:
 			_left.push_front(_left.pop_back())
-	_last = _left.pop_back()
+	return _left[-1]
+
+
+static func _draw() -> String:
+	_last = _peek()
+	_left.pop_back()
+	var cfg := ConfigFile.new()
 	cfg.set_value("scenes", "left", _left)
 	cfg.set_value("scenes", "last", _last)
 	cfg.save(SETTINGS_PATH)

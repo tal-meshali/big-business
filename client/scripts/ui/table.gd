@@ -30,8 +30,12 @@ const PRACTICE_TEXT := "Practice game: no XP or quests."
 const COIN_TIME := 0.3
 ## Height of the bottom bar's buttons (before _px).
 const BUTTON_H := 50
-## The last shares lie open this long before the dividend cut scene.
-const REVEAL_TIME := 1.1
+## The last hands go down on the table one card after another (seconds
+## between two of a hand), and lie open this long before the cut scene.
+const REVEAL_STEP := 0.05
+const REVEAL_TIME := 0.4
+## With this few shares left in the Supply the cut scene is made ready.
+const SHOW_READY_AT := 3
 ## The standings' way up from the bottom edge after the cut scene.
 const RISE_TIME := 0.42
 ## Their buttons take no press this long, so a tap meant for the cut scene
@@ -1560,6 +1564,8 @@ func _on_view(v: Dictionary) -> void:
 		_last_view = view
 	view = v
 	_my_seat = int(v.get("you", -1)) if v.get("you") != null else -1
+	if v.get("phase") != "ended" and int(v.get("supplyCount", SHOW_READY_AT + 1)) <= SHOW_READY_AT:
+		CutScenes.prepare_next()
 	_update_get_ready(int(v.get("startsInMs", 0)))
 	if not _last_view.is_empty() and not _pending_events.is_empty():
 		_play_events_then_render()
@@ -2483,6 +2489,7 @@ func _play_events_then_render() -> void:
 	var supply_c := _center_of(_supply_pile)
 	var supply_k := _felt_scale(TableBoard.SUPPLY_AT, SUPPLY_CARD)
 	var small_k := 0.2 * _s * 100.0 / CardView.W
+	var last_hands: Array = []
 	for e in events:
 		var seat := int(e.get("seat", 0))
 		var mine := seat == _my_seat
@@ -2595,12 +2602,25 @@ func _play_events_then_render() -> void:
 				# WHY: not awaited, so the stamp lands while play carries on
 				# instead of holding up the next view.
 				_stamp_token(int(e.get("to", 0)), int(e.get("company", 0)))
+			"hands_revealed":
+				last_hands = e.get("hands", [])
 			"game_ended":
-				await _play_dividends(e.get("result", {}))
+				await _play_dividends(e.get("result", {}), last_hands)
 	_animating = false
-	_render()
+	var ending := _pending_events.any(func(e: Dictionary) -> bool: return e.get("type") == "game_ended")
+	if ending and view.get("phase") == "ended":
+		# WHY not the newest view: the game ended while this played, and the
+		# standings would come up over the last hands and the cut scene.
+		var last := view
+		view = _last_view
+		_render()
+		view = last
+	else:
+		_render()
 	_raise_result()
-	if not _pending_events.is_empty():
+	# WHY not the end without its view: the events come first, and dividend
+	# day is laid out from the last view. `_on_view` starts it.
+	if not _pending_events.is_empty() and (not ending or view.get("phase") == "ended"):
 		_play_events_then_render()
 
 
@@ -2838,10 +2858,10 @@ func _coin_flight(from: Vector2, to: Vector2, delay: float = 0.0, land_r: float 
 		coin.queue_free())
 
 
-## Dividend day: everyone's last shares are laid out on the table, then the
+## Dividend day: everyone's last shares (`hands`, by seat) go down on the table, then the
 ## cut scene whose turn it is (CutScenes) pays each company out. The standings come
 ## up over its last picture (_raise_result).
-func _play_dividends(result: Dictionary) -> void:
+func _play_dividends(result: Dictionary, hands: Array) -> void:
 	var seats: Array = view.get("seats", [])
 	# The game is over: no question about forfeiting it, and the button leaves.
 	_forfeit_overlay.visible = false
@@ -2853,7 +2873,7 @@ func _play_dividends(result: Dictionary) -> void:
 	_paid_companies = DividendShow.settled(result, before)
 	result = result.duplicate()
 	result["companies"] = _paid_companies
-	_reveal_shares(seats)
+	await _reveal_shares(seats, hands)
 	await get_tree().create_timer(REVEAL_TIME).timeout
 	# Somebody reading the rules sees the show when they are done.
 	while get_children().any(func(c: Node) -> bool: return c is HelpScreen and c.visible):
@@ -2886,19 +2906,117 @@ func _play_dividends(result: Dictionary) -> void:
 
 ## The hands go down beside the kept shares, and the Market as it ended. WHY not _render: the capital must
 ## still read as before the dividends, and the standings wait for the show.
-func _reveal_shares(seats: Array) -> void:
+func _reveal_shares(seats: Array, hands: Array) -> void:
 	var before: Array = _last_view.get("seats", [])
 	var shown := seats.duplicate(true)
 	for i in mini(shown.size(), before.size()):
 		for kind in ["bronze", "gold"]:
 			shown[i][kind] = before[i].get(kind, 0)
-	_render_seats(shown, -1, "ended")
+	_prompt.text = "The last shares are out. Time to pay the dividends."
 	# The last play may have been a sale.
 	_render_market("ended")
+	if not UiTheme.reduce_motion():
+		await _lay_hands_down(shown, hands)
+	_render_seats(shown, -1, "ended")
 	_render_portfolio(shown)
 	_render_hand(shown, "ended")
-	_prompt.text = "The last shares are out. Time to pay the dividends."
 	sfx.play("place")
+
+
+## Flies every hand to where the render after it draws its shares: yours to
+## your Portfolio, the others' turning face up on the way to theirs.
+func _lay_hands_down(seats: Array, hands: Array) -> void:
+	# The table without the hands. WHY drawn first: a share kept with the last
+	# play belongs to it already.
+	var kept := seats.duplicate(true)
+	for i in mini(kept.size(), hands.size()):
+		var ids: Array = hands[i].map(func(c: Dictionary) -> int: return int(c.get("id", -1)))
+		kept[i]["portfolio"] = kept[i].get("portfolio", []).filter(func(c: Dictionary) -> bool: return not int(c.get("id", -1)) in ids)
+	var backs: Array = _board.hands
+	_render_seats(kept, -1, "ended")
+	_render_portfolio(kept)
+	# The stacks already there make room for the ones to come, and each counts
+	# a share as it lands.
+	var order := _portfolio_spots.keys()
+	for i in order.size():
+		var pf: Dictionary = _board.portfolios[i]
+		pf["from"] = pf["stacks"]
+		pf["stacks"] = _stacks_of(seats[order[i]])
+		for stack in pf["stacks"]:
+			stack[1] = 0
+			for old in pf["from"]:
+				if old[0] == stack[0]:
+					stack[1] = old[1]
+	_board.settle = 0.0
+	var flying: Array[CardView] = []
+	var tw := create_tween().set_parallel()
+	tw.tween_property(_board, "settle", 1.0, FLY_TIME).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
+	if _my_seat >= 0 and _my_seat < seats.size():
+		for cv: CardView in _hand_cards.duplicate():
+			var p := _portfolio_spot(cv.card_id)
+			var card := _take_from_hand(cv.card_id)
+			_lay_down(tw, card, _fx_point(_board.get_global_transform() * _board.project(p)), _felt_scale(p, PORTFOLIO_CARD), flying.size() * REVEAL_STEP)
+			flying.append(card)
+		_slide_stacks(_portfolio_groups(seats[_my_seat]), FLY_TIME)
+	# The plates, the hands and the Portfolios on the felt go in one order.
+	for i in mini(order.size(), backs.size()):
+		var seat: int = order[i]
+		var hand: Array = hands[seat] if seat < hands.size() else []
+		var pf: Dictionary = _board.portfolios[i]
+		var stacks: Array = pf["stacks"]
+		for j in hand.size():
+			var company := int(hand[j].get("company", 0))
+			var off := j - (hand.size() - 1) / 2.0
+			var card := CardView.new()
+			card.setup(-1, company, 0, false)
+			card.selectable = false
+			card.pivot_offset = Vector2(CardView.W, CardView.H) / 2.0
+			# WHY on the board: the hands lie half under the seat plates.
+			_board.add_child(card)
+			card.scale = Vector2(1.0, TableBoard.HAND_LEAN) * _felt_scale(backs[i]["at"], TableBoard.HAND_CARD)
+			card.rotation = deg_to_rad(backs[i]["angle"] + off * TableBoard.HAND_FAN_DEG)
+			card.position = _board.hand_card_spot(backs[i]["at"], backs[i]["angle"], off) - card.pivot_offset
+			var at := stacks.find_custom(func(x: Array) -> bool: return x[0] == company)
+			var p := TableBoard.stack_spot(pf["at"], at, stacks.size(), pf["cell"], pf["cols"])
+			# The back the hands have on the table, until the card has turned.
+			var back := Control.new()
+			back.position = card.pivot_offset
+			back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var k: float = card.scale.x
+			back.draw.connect(func() -> void: TableBoard.draw_back(back, CardView.W / 100.0, 1.0 / k, _s / k))
+			card.add_child(back)
+			_lay_down(tw, card, _board.project(p), _felt_scale(p, 0.2 * float(pf["cell"])), j * REVEAL_STEP, back)
+			tw.tween_callback(func() -> void:
+				card.visible = false
+				if at >= 0:
+					stacks[at][1] += 1
+				_board.queue_redraw()).set_delay(j * REVEAL_STEP + FLY_TIME)
+			flying.append(card)
+	if not flying.is_empty():
+		sfx.play("deal")
+	await tw.finished
+	for card in flying:
+		card.queue_free()
+
+
+## Adds to `tw` the flight of `card` (pivot at its centre) to centre `to` in
+## the layer it is in; it stays there. `back` covers a card that starts face
+## down, and is gone once it has turned face up on the way.
+func _lay_down(tw: Tween, card: CardView, to: Vector2, to_k: float, delay: float, back: Control = null) -> void:
+	var a := card.position
+	var b := to - card.pivot_offset
+	var k := card.scale
+	var tilt := card.rotation
+	tw.tween_method(func(t: float) -> void:
+		card.position = a.lerp(b, t) + Vector2(0, -sin(t * PI) * 24.0 * _s)
+		card.rotation = lerp_angle(tilt, 0.0, t)
+		card.scale = k.lerp(Vector2(to_k, to_k), t)
+		if back != null:
+			card.scale.x *= maxf(absf(cos(t * PI)), 0.02)
+			if t >= 0.5 and back.visible:
+				back.visible = false
+				card.face_up = true
+				card.queue_redraw(), 0.0, 1.0, FLY_TIME).set_delay(delay).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 
 
 ## The standings slide up from the bottom edge as the cut scene fades.

@@ -2823,6 +2823,13 @@ func _welcome_checks() -> int:
 		push_error("going past the welcome screen is kept")
 		failures += 1
 	lobby._name_prompt._on_cancel()
+	# Waiting in a room, the tutorial is off however early More was opened.
+	lobby._show_room_box(true)
+	var off: bool = lobby._tutorial_row.disabled
+	lobby._show_room_box(false)
+	if not off or lobby._tutorial_row.disabled:
+		push_error("the tutorial is off only while waiting in a room")
+		failures += 1
 	# After the tutorial the name step opens on how it went, once.
 	net.tutorial_won = true
 	lobby._ask_name_if_new({"username": "xQzRandomName", "named": false})

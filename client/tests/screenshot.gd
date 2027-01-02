@@ -5,6 +5,7 @@ extends SceneTree
 ## Output: <out_dir>/lobby.png, help.png (the Goal tab) and help_<tab>.png
 ## for the other rule tabs, table.png, play_step.png, dividend.png,
 ## earnings.png (the report after it), earnings_bots.png, tutorial.png,
+## welcome.png (a first launch),
 ## emotes.png, get_ready.png, forfeit.png, peek.png, token.png, then
 ## lobby_tall.png, lobby_more.png (the More sheet), table_tall.png,
 ## earnings_tall.png (a level-up) and coach_tall.png at 720x1560 (a 19.5:9
@@ -32,7 +33,18 @@ func _run() -> void:
 	var settings: Node = root.get_node("Net")
 	var previous_name: String = settings.display_name
 	var previous_named: bool = settings.named
+	var previous_welcomed: bool = settings.welcomed
 
+	# What a new install opens on.
+	settings.named = false
+	settings.welcomed = false
+	var newcomer = load("res://scenes/main.tscn").instantiate()
+	root.add_child(newcomer)
+	await _settle()
+	await _save(out_dir + "/welcome.png")
+	newcomer.queue_free()
+	settings.named = previous_named
+	settings.welcomed = true
 	var main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await _settle()
@@ -108,24 +120,14 @@ func _run() -> void:
 	net.last_earnings = {}
 	table.queue_free()
 
-	# Tutorial coach card over the opening position.
+	# The coach's first line over the tutorial's deal.
 	net.tutorial_mode = true
 	var tutorial = load("res://scenes/table.tscn").instantiate()
 	root.add_child(tutorial)
 	tutorial.enable_coach()
 	await process_frame
-	var opening := _fake_view()
-	opening["market"] = []
-	opening["drawCost"] = 0
-	opening["legal"] = [{"type": "take_supply"}]
-	for seat in opening["seats"]:
-		seat["portfolio"] = []
-		seat["tokens"] = []
-		seat["bronze"] = 10
-	opening["seats"] = opening["seats"].slice(0, 3)
-	opening["supplyCount"] = 31
-	opening["turn"] = 1
-	opening["deadline"] = 0
+	var opening: Dictionary = LocalMatch._as_sent(RulesView.player_view(TutorialDeal.make([{"id": "me", "name": "You", "isBot": false},
+		{"id": "b0", "name": "Intern Ivy", "isBot": true}, {"id": "b1", "name": "Analyst Avi", "isBot": true}]), 0))
 	tutorial._on_view(opening)
 	await _settle()
 	await _save(out_dir + "/tutorial.png")
@@ -269,6 +271,7 @@ func _run() -> void:
 	net.tutorial_mode = false
 	net.display_name = previous_name
 	net.named = previous_named
+	net.welcomed = previous_welcomed
 	net.save_settings()
 	print("SCREENSHOTS OK")
 	quit(0)

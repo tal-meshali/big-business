@@ -295,7 +295,12 @@ func _draw() -> void:
 	var r := _spot.intersection(full)
 	if is_touring():
 		var dim := Color(UiTheme.NIGHT, 0.6)
-		draw_rect(Rect2(0, 0, size.x, r.position.y), dim)
+		# Leave stays lit: it is the one thing that still works.
+		var out: Rect2 = spot_provider.call("leave") if spot_provider.is_valid() else Rect2()
+		draw_rect(Rect2(0, 0, size.x, out.position.y), dim)
+		draw_rect(Rect2(0, out.position.y, out.position.x, out.size.y), dim)
+		draw_rect(Rect2(out.end.x, out.position.y, size.x - out.end.x, out.size.y), dim)
+		draw_rect(Rect2(0, out.end.y, size.x, r.position.y - out.end.y), dim)
 		draw_rect(Rect2(0, r.end.y, size.x, size.y - r.end.y), dim)
 		draw_rect(Rect2(0, r.position.y, r.position.x, r.size.y), dim)
 		draw_rect(Rect2(r.end.x, r.position.y, size.x - r.end.x, r.size.y), dim)

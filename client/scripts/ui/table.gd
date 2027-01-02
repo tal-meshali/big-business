@@ -1384,7 +1384,12 @@ func coach_spot(key: String) -> Rect2:
 		"market":
 			return _board.zone_rect(TableBoard.ZONE_MARKET).grow(8 * _s)
 		"portfolio":
-			return _board.zone_rect(TableBoard.ZONE_PORTFOLIO).grow(4 * _s)
+			var r := _board.zone_rect(TableBoard.ZONE_PORTFOLIO).grow(4 * _s)
+			# On tall phones the hand stands over the near edge.
+			var half := r.get_center().y
+			for cv in _hand_cards:
+				r.end.y = minf(r.end.y, maxf(_shown_rect(cv).position.y, half))
+			return r
 		"tokens":
 			return _me_view.pips_rect().grow(4 * _s)
 		"leave":

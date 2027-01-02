@@ -113,6 +113,9 @@ func _check_every_line() -> bool:
 	if ids.size() != 45:
 		_fail("the deal should hold each of the 45 shares once, got %d" % ids.size())
 		return false
+	if out["keep_lines"] < 1:
+		_fail("taking the last Market share should bring the line that asks for no sale")
+		return false
 	if out["lines"] < 2 or out["lead"] < MIN_LEAD or out["turns"].keys() != [3]:
 		_fail("the learner should win every line by %d or more in three turns" % MIN_LEAD)
 		return false

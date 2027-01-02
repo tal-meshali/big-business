@@ -689,36 +689,44 @@ func _start_local(count: int, tutorial: bool) -> void:
 			_show_room_look(mine, true)
 	# An account that never chose a name holds a random one; it is not shown.
 	var who := display_name if named and not display_name.is_empty() else "You"
-	lm.look = my_look()
+	# WHY not the starter look before the first sign-in: with no account id it
+	# comes out as the same rabbit Intern Ivy is.
+	lm.look = AvatarLook.normalize({"kind": "person"}) if look.is_empty() and user_id.is_empty() else my_look()
 	lm.start.call_deferred(count, who, tutorial)
 
 
 ## Create a private room. Returns the room code, or "" on failure.
 func create_room(step_seconds: int = 30, max_seats: int = 7) -> String:
-	if not await _ready_to_play():
+	var leaves := _leave_count
+	if not await _ready_to_play(leaves) or leaves != _leave_count:
 		return ""
 	var payload := JSON.stringify({"stepSeconds": step_seconds, "maxSeats": max_seats})
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "create_room", payload)
+	if leaves != _leave_count:
+		return ""
 	if rpc.is_exception():
 		server_error.emit("create room failed: %s" % rpc.get_exception().message)
 		return ""
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	var code := String(data.get("code", ""))
-	if not await _join_match(String(data.get("matchId", "")), code):
+	if not await _join_match(String(data.get("matchId", "")), code, false, leaves):
 		return ""
 	return code
 
 
 ## Join a private room by its 6-character code.
 func join_room(code: String) -> bool:
-	if not await _ready_to_play():
+	var leaves := _leave_count
+	if not await _ready_to_play(leaves) or leaves != _leave_count:
 		return false
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "join_room", JSON.stringify({"code": code.to_upper().strip_edges()}))
+	if leaves != _leave_count:
+		return false
 	if rpc.is_exception():
 		server_error.emit("room not found")
 		return false
 	var data: Dictionary = JSON.parse_string(rpc.payload)
-	return await _join_match(String(data.get("matchId", "")), String(data.get("code", "")))
+	return await _join_match(String(data.get("matchId", "")), String(data.get("code", "")), false, leaves)
 
 
 ## Lets a tap that needs the server ride out a quiet reconnect; says so

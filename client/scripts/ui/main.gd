@@ -147,7 +147,7 @@ func _ready() -> void:
 		# WHY: back from a table that was still reconnecting; a second
 		# connection would race it. Its connected signal reaches this lobby
 		# when it is through.
-		_status.text = OFFLINE_TEXT if Net.offline else "Reconnecting…"
+		_status.text = OFFLINE_TEXT if Net.offline else "Connecting…" if Net.user_id.is_empty() else "Reconnecting…"
 	elif Net.is_signing_in():
 		# Back from the tutorial while the first sign-in still runs.
 		_status.text = "Connecting…"
@@ -634,8 +634,7 @@ func _build_dock(height: int) -> void:
 	clubs_button.pressed.connect(_on_open_clubs)
 	var more := _dock_button(dock, "more", "More")
 	more.pressed.connect(func() -> void:
-		# A player waiting in a room would lose their place in it.
-		_tutorial_row.disabled = _in_lobby
+		_sync_tutorial_row()
 		SheetMotion.open(_more_sheet))
 	_quests_button = _quests_tab
 	DockSlide.attach(dock, _s)
@@ -1538,6 +1537,11 @@ func _on_help() -> void:
 		HelpScreen.open_over(self)
 
 
+## Off while waiting in a room: the player would lose their place in it.
+func _sync_tutorial_row() -> void:
+	_tutorial_row.disabled = _in_lobby or _room_box.visible
+
+
 ## The table opens with the tutorial's first view.
 func _on_tutorial() -> void:
 	_in_lobby = await Net.start_tutorial()
@@ -1643,6 +1647,7 @@ func _on_invite_join(code: String) -> void:
 func _show_room_box(waiting: bool) -> void:
 	_play_box.visible = not waiting
 	_room_box.visible = waiting
+	_sync_tutorial_row()
 
 
 func _on_leave_room() -> void:

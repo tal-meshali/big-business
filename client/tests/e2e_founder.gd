@@ -220,6 +220,24 @@ func _run() -> void:
 	var wrong := CardArt.encode(CardArt.render(picture, "back"))
 	_check((await api.upload_logo(1, wrong)).is_empty(), "a 250x350 picture is refused as a logo: '%s'" % api.last_error)
 
+	# ---- Bot game: the player's own look, picture still under review -----------
+	print("bot game (picture pending)")
+	DirAccess.remove_absolute("%s/%s.webp" % [CardArt.CACHE_DIR, hash])
+	CardArt._textures.clear()
+	_check(await net.play_bots(2), "the host starts a bot game")
+	await _wait(func(): return companies_script.picture_of(1) != null, 15.0)
+	_check(companies_script.name_of(1) == "Leafline Grocers", "bot game: own companies show, name_of(1) = %s" % companies_script.name_of(1))
+	_check(companies_script.picture_of(1) != null, "bot game: own picture shows while it waits for review")
+	await net.leave_match()
+	_check(companies_script.room_companies.is_empty(), "leaving the bot game clears the companies")
+	_check(not (await net.get_profile()).is_empty(), "profile answers")
+	_check(await net.play_offline(2), "the host starts an offline game")
+	_check(companies_script.name_of(1) == "Leafline Grocers" and companies_script.picture_of(1) != null, "offline game: own companies and picture show")
+	await net.leave_match()
+	_check(await net.start_offline_tutorial(), "the offline tutorial starts")
+	_check(companies_script.room_companies.is_empty(), "the tutorial keeps the standard companies")
+	await net.leave_match()
+
 	# ---- Room 1: pending picture -----------------------------------------------
 	print("room 1 (picture pending)")
 	var room := await _play_room(host_client, host_session, "guest1-" + stamp, "FGst" + stamp.right(8))
@@ -228,6 +246,7 @@ func _run() -> void:
 		return
 	var host_deck: Dictionary = room["host_deck"]
 	_check(host_deck.get("companies") is Array, "host's OP_DECK carries companies")
+	_check(String(host_deck.get("companies", [null, {}])[1].get("picture", "")) == hash, "host's own OP_DECK has the pending picture")
 	_check(companies_script.room_companies.size() == 6, "guest got six room companies")
 	_check(companies_script.name_of(1) == "Leafline Grocers", "guest: name_of(1) = %s" % companies_script.name_of(1))
 	_check(companies_script.color_of(1) == companies_script.PALETTE["lime"], "guest: color_of(1) is lime")

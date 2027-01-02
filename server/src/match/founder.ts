@@ -320,9 +320,10 @@ export function pictureHashes(row: CompaniesRow): string[] {
 }
 
 /**
- * What a table shows: the custom companies with only approved logo
- * pictures (others fall back to the drawn logo). Null when the row is off
- * or has no custom company.
+ * What a table shows: the custom companies with only the logo pictures
+ * `approved` lets through; its owner also sees their own under review
+ * (room_deck.ts). Others fall back to the drawn logo. Null when the row is
+ * off or has no custom company.
  */
 export function companiesManifest(row: CompaniesRow, approved: (hash: string) => boolean): Array<Company | null> | null {
   if (!row.active || row.companies.every((c) => c === null)) return null;

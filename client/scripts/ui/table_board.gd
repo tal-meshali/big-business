@@ -377,6 +377,10 @@ static func draw_back(ci: CanvasItem, k: float, px: float, dp: float) -> void:
 	sb.shadow_size = int(4 * dp)
 	sb.shadow_offset = Vector2(0, 3 * dp)
 	ci.draw_style_box(sb, r)
+	var picture := CardArt.back_texture()
+	if picture != null:
+		ci.draw_texture_rect(picture, r.grow(-4 * k), false)
+		return
 	var stripe := (card.x - 10 * k) / 6.0
 	for j in 6:
 		ci.draw_rect(Rect2(r.position.x + 5 * k + j * stripe, r.position.y + 6 * k, stripe - 2 * k, 10 * k), Companies.color_of(j))

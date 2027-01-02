@@ -1,6 +1,7 @@
 class_name DesignerPanel
 extends PanelContainer
-## Designer (decision D5): the player's own card art for private rooms. It
+## Designer (decision D5): the player's own card art for bot games and the
+## private rooms they host. It
 ## comes with Founder, which the shop sells (decision D34). Opened from the shop. Shows, in order of what is missing: the
 ## unlock (Restore, or where to get it), the neutral age question (decision D4), then
 ## its deck slots (three, or ten with Plus) with a row per part (card back and six art windows).
@@ -71,7 +72,7 @@ func _init() -> void:
 	column.add_theme_constant_override("separation", UiTheme.dp(8))
 	scroll.add_child(column)
 
-	var intro := _label("Put your own pictures on the cards in private rooms you host. The card frame, company and share count always stay the same, so the game reads the same for everyone.")
+	var intro := _label("Put your own pictures on the cards in your games against bots and the private rooms you host. The card frame, company and share count always stay the same, so the game reads the same for everyone.")
 	column.add_child(intro)
 
 	_unlock_box = VBoxContainer.new()
@@ -104,7 +105,7 @@ func _init() -> void:
 		b.custom_minimum_size.x = UiTheme.dp(96)
 		slots_row.add_child(b)
 		_slot_buttons.append(b)
-	_use_toggle = _switch("Use this deck in rooms I create")
+	_use_toggle = _switch("Use in bot games and rooms I host")
 	_use_toggle.toggled.connect(_on_use_toggled)
 	_deck_box.add_child(_use_toggle)
 	_public_toggle = _switch("Also use it in quick play (Plus)")
@@ -155,7 +156,7 @@ func _init() -> void:
 		CardArt.show_custom = on
 		CardArt.save_settings())
 	column.add_child(_show_toggle)
-	_show_public_toggle = _switch("Show custom cards in quick play")
+	_show_public_toggle = _switch("Show custom cards in quick play and when watching")
 	_show_public_toggle.button_pressed = CardArt.show_public
 	_show_public_toggle.toggled.connect(func(on: bool) -> void:
 		CardArt.show_public = on
@@ -163,7 +164,8 @@ func _init() -> void:
 	column.add_child(_show_public_toggle)
 
 	_status = _label("", UiTheme.INK_SOFT)
-	column.add_child(_status)
+	# Above Close, not in the page: what a save says must be in view.
+	frame.add_child(_status)
 	frame.add_child(_button("Close", func() -> void:
 		SheetMotion.close(self, func() -> void:
 			close_editor()
@@ -308,7 +310,7 @@ func _on_use_toggled(on: bool) -> void:
 	var target := slot if on else -1
 	if await DesignerApi.select_deck(target):
 		state["active"] = target
-		_status.text = "Rooms you create will use Deck %d." % (slot + 1) if on else "Rooms you create will use the standard cards."
+		_status.text = "Your bot games and the rooms you create will use Deck %d." % (slot + 1) if on else "Your games will use the standard cards."
 	else:
 		_use_toggle.set_pressed_no_signal(not on)
 		_status.text = DesignerApi.last_error
@@ -317,7 +319,7 @@ func _on_use_toggled(on: bool) -> void:
 func _on_public_toggled(on: bool) -> void:
 	if await DesignerApi.set_public_deck(on):
 		state["publicDeck"] = on
-		_status.text = "Your selected deck shows in quick play to players who turned custom cards on." if on else "Your deck stays in your private rooms."
+		_status.text = "Your selected deck shows in quick play to players who turned custom cards on." if on else "Your deck stays in your own games."
 	else:
 		_public_toggle.set_pressed_no_signal(not on)
 		_status.text = DesignerApi.last_error
@@ -435,4 +437,9 @@ func _on_upload() -> void:
 		return
 	close_editor()
 	await refresh()
-	_status.text = "Saved. It shows in your rooms now." if res.get("status") == "approved" else "Saved. Others see it once it has been reviewed; until then they see the standard card."
+	if int(state.get("active", -1)) != slot:
+		_status.text = "Saved. Turn on the switch above to play with this deck."
+	elif res.get("status") == "approved":
+		_status.text = "Saved. It shows in your games now."
+	else:
+		_status.text = "Saved. You see it in your games now; others see the standard card until it has been reviewed."

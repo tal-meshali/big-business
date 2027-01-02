@@ -44,12 +44,14 @@ export interface DeckMessage {
   /** A Plus host's card back and felt, shown to every seat of their private room. */
   cardBack?: string;
   table?: string;
-  /** A Plus member's deck in a quick play game (clients show it only if opted in). */
+  /** A look outside a private room: a Plus member's deck in quick play, or what friends watching a bot game get (clients show it only if opted in). */
   public?: boolean;
   /**
    * The host's custom companies (Founder, founder.ts), one per company id;
    * null keeps the standard company. `picture` is an approved logo art hash
-   * (fetched with get_card_art) or null for the drawn logo. Private rooms only.
+   * (fetched with get_card_art) or null for the drawn logo. The owner's own
+   * copy may also name pictures still under review. Private rooms and games
+   * with one human only.
    */
   companies?: Array<{ name: string; color: string; logo: string; picture: string | null } | null>;
 }

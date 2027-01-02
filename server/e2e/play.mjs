@@ -755,12 +755,19 @@ async function testClubs() {
   log('--- Clubs: create, join, closed group API and chat, league points from a game');
   const owner = await makePlayer('ClubOwner');
   const member = await makePlayer('ClubMember');
-  const club = await rpc(owner, 'club_create', { adjective: 4, noun: 2, crest: 3 });
-  if (!/^Golden Partners \d+$/.test(club.name)) fail(`club_create: ${JSON.stringify(club)}`);
+  // Unique per run: a club outlives the test on a server that is kept.
+  const typed = `Wolf Pack ${Date.now() % 1000000}`;
+  const club = await rpc(owner, 'club_create', { name: `  ${typed} `, crest: 3 });
+  if (club.name !== typed) fail(`club_create: ${JSON.stringify(club)}`);
   await rpcRejected(owner, 'club_create', { adjective: 0, noun: 0, crest: 0 }, 'a second club');
   const listed = await rpc(member, 'club_list');
   if (!listed.clubs.some((c) => c.id === club.id)) fail('the new club should be listed');
-  await rpcRejected(member, 'club_create', { adjective: 99, noun: 0, crest: 0 }, 'a name outside the word lists');
+  await rpcRejected(member, 'club_create', { name: typed.toLowerCase(), crest: 0 }, 'a taken club name in another letter case');
+  await rpcRejected(member, 'club_create', { name: 'Sh1t Club', crest: 0 }, 'a club name the word filter refuses');
+  // Builds from before typed names pick two words; the server adds a number.
+  const picked = await rpc(member, 'club_create', { adjective: 4, noun: 2, crest: 3 });
+  if (!/^Golden Partners \d+$/.test(picked.name)) fail(`club_create, older build: ${JSON.stringify(picked)}`);
+  await rpc(member, 'club_leave');
   let apiBlocked = false;
   try { await member.client.createGroup(member.session, { name: 'typed name', open: true }); } catch (e) { apiBlocked = true; }
   let joinBlocked = false;
@@ -770,7 +777,7 @@ async function testClubs() {
   let chatBlocked = false;
   try { await member.socket.joinChat(club.id, 3, true, false); } catch (e) { chatBlocked = true; }
   if (!chatBlocked) fail('club chat must be closed');
-  log('clubs: word-list names, one club each, group API and chat closed');
+  log('clubs: typed names, one club each, group API and chat closed');
 
   const created = await rpc(owner, 'create_room', { stepSeconds: 5, maxSeats: 2 });
   await join(owner, created.matchId, created.code);

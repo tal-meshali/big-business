@@ -37,7 +37,8 @@ export const RATE_LIMITS = {
   upload_company_logo: 10,
   report_companies: 5,
   club_list: 20,
-  club_create: 3,
+  /** Room to try other names when one is taken. */
+  club_create: 10,
   club_join: 6,
   club_kick: 10,
   send_gift: 20,

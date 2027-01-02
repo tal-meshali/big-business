@@ -1,13 +1,15 @@
 /**
- * Player names: the rules a typed name must pass before other players see
- * it. Pure; the RPC and the hooks that apply them are in rpc_names.ts.
+ * Player and club names: the rules a typed name must pass before other
+ * players see it. Pure; the RPC and the hooks that apply them to players
+ * are in rpc_names.ts, clubs use them in rpc_clubs.ts.
  *
  * WHY (decision D17, every age): a name is the first free text one player
  * shows another, so it is short, made only of letters and digits from a
  * list of alphabets (nothing invisible, no symbols a link or a handle
  * needs, no emoji), cannot borrow look-alike letters from another alphabet,
  * and goes through a word list. The list is English and a first line only;
- * report_player and the moderation queue handle what it misses.
+ * report_player and the moderation queue handle what it misses in a player's
+ * name, the operator what it misses in a club's (docs/deploy.md).
  */
 import { BOT_NAMES } from './protocol';
 
@@ -19,8 +21,8 @@ export const NAME_MAX = 16;
  * WHY none contains " at ": the client cuts a server error there to drop
  * the stack trace that follows it.
  */
-export const NAME_TOO_SHORT = `Too short. Use ${NAME_MIN} to ${NAME_MAX} characters.`;
-export const NAME_TOO_LONG = `Too long. Use ${NAME_MIN} to ${NAME_MAX} characters.`;
+export const NAME_TOO_SHORT = tooShort(NAME_MAX);
+export const NAME_TOO_LONG = tooLong(NAME_MAX);
 export const NAME_BAD_CHARACTERS = 'Use letters, numbers and spaces only.';
 export const NAME_SEPARATORS = 'Use a single space, - or _ between words only.';
 export const NAME_MIXED = 'Use letters from one alphabet.';
@@ -102,6 +104,14 @@ const GAME_NAME = 'bigbusiness';
 
 /** Digits that read as letters. */
 const LEET: { [c: string]: string } = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't' };
+
+function tooShort(max: number): string {
+  return `Too short. Use ${NAME_MIN} to ${max} characters.`;
+}
+
+function tooLong(max: number): string {
+  return `Too long. Use ${NAME_MIN} to ${max} characters.`;
+}
 
 /**
  * A typed name as it will be stored: compatibility forms folded to the
@@ -223,12 +233,13 @@ function wellFormed(name: string): boolean {
 
 /**
  * Why a cleaned name cannot be used, as a sentence for the player, or null
- * when it can. Pass the result of `cleanName`.
+ * when it can. Pass the result of `cleanName`. `max` is the longest it may
+ * be, a player's name unless given.
  */
-export function nameProblem(name: string): string | null {
+export function nameProblem(name: string, max = NAME_MAX): string | null {
   const length = nameLength(name);
-  if (length < NAME_MIN) return NAME_TOO_SHORT;
-  if (length > NAME_MAX) return NAME_TOO_LONG;
+  if (length < NAME_MIN) return tooShort(max);
+  if (length > max) return tooLong(max);
   for (let i = 0; i < name.length; i++) {
     const c = name.charCodeAt(i);
     if (SEPARATORS.indexOf(name.charAt(i)) < 0 && !(c >= 0x30 && c <= 0x39) && alphabetOf(c) === 0) return NAME_BAD_CHARACTERS;

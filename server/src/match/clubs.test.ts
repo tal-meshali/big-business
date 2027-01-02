@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CLUB_LEAGUE, CLUB_WEEK, clubName, crestOf, mayKick, nextOwner, weekPoints } from './clubs';
+import { CLUB_LEAGUE, CLUB_NAME_MAX, CLUB_WEEK, clubName, crestOf, mayKick, nextOwner, weekPoints } from './clubs';
 import { creditClub, rpcClubCreate, rpcClubJoin, rpcClubKick, rpcClubLeave, rpcClubList, rpcClubState } from './rpc_clubs';
+import { NAME_BAD_CHARACTERS, NAME_DIGITS, NAME_NOT_ALLOWED, NAME_TAKEN } from './names';
 import { ALICE, BOB, call, fakeNk, userCtx } from './test_support';
 
 const CAROL = '2f8fad5b-d9cb-469f-a165-70867728950e';
@@ -14,6 +15,7 @@ function clubNk() {
   let serial = 0;
   const names = new Set<string>();
   const ext = {
+    sqlQuery: (_q: string, params: unknown[]) => [...names].filter((n) => n.toLowerCase() === String(params[0]).toLowerCase()).map((id) => ({ id })),
     usersGetId: (ids: string[]) => ids.map((id) => ({ userId: id, username: 'u' + id.slice(0, 2) })),
     groupCreate: (userId: string, name: string, _c: string, _l: string, _d: string, _a: string, open: boolean, metadata: { [k: string]: unknown }, limit: number) => {
       if (names.has(name)) throw new Error('name taken');
@@ -58,7 +60,7 @@ function clubNk() {
 }
 
 describe('club rules', () => {
-  it('names come from the word lists only', () => {
+  it('older builds pick names from the word lists only', () => {
     expect(clubName(0, 0, 7)).toBe('Bold Ventures 7');
     expect(clubName(16, 0, 7)).toBe('');
     expect(clubName(0, 0, 1000)).toBe('');
@@ -85,6 +87,45 @@ describe('club rules', () => {
     expect(weekPoints({ score: 30, metadata: { club: 'x' } }, 'x')).toBe(30);
     expect(weekPoints({ score: 30, metadata: { club: 'y' } }, 'x')).toBe(0);
     expect(weekPoints(undefined, 'x')).toBe(0);
+  });
+});
+
+describe('typed club names', () => {
+  const create = (nk: nkruntime.Nakama, user: string, name: unknown) => call(rpcClubCreate, userCtx(user), nk, { name, crest: 1 });
+
+  it('starts a club under the typed name, tidied', () => {
+    const { nk } = clubNk();
+    expect(create(nk, ALICE, '  Wolf   Pack ').name).toBe('Wolf Pack');
+    expect(create(nk, BOB, 'a'.repeat(CLUB_NAME_MAX)).name).toHaveLength(CLUB_NAME_MAX);
+  });
+
+  it('refuses what a player name refuses, in words for the player', () => {
+    const { nk, members } = clubNk();
+    expect(() => create(nk, ALICE, 'a'.repeat(CLUB_NAME_MAX + 1))).toThrow('Too long. Use 2 to 20 characters.');
+    for (const bad of ['', 'A', null, 7]) expect(() => create(nk, ALICE, bad)).toThrow('Too short. Use 2 to 20 characters.');
+    for (const bad of ['Sh1t Club', 'Fu ck Club', 'Admin Club', 'Big Business']) expect(() => create(nk, ALICE, bad), bad).toThrow(NAME_NOT_ALLOWED);
+    expect(() => create(nk, ALICE, 'Call 0501234567')).toThrow(NAME_DIGITS);
+    expect(() => create(nk, ALICE, 'wolf.com')).toThrow(NAME_BAD_CHARACTERS);
+    expect(members.size).toBe(0);
+  });
+
+  it('a name another club has is taken in any letter case', () => {
+    const { nk } = clubNk();
+    create(nk, ALICE, 'Wolf Pack');
+    expect(() => create(nk, BOB, 'wolf pack')).toThrow(NAME_TAKEN);
+    expect(() => create(nk, ALICE, 'Lions')).toThrow('leave your club first');
+  });
+
+  it('a clash at the same moment reads as taken, an outage does not', () => {
+    const { nk } = clubNk();
+    let looks = 0;
+    Object.assign(nk, {
+      groupCreate: () => { throw new Error('db'); },
+      sqlQuery: () => (looks++ === 0 ? [] : [{ id: 'x' }]),
+    });
+    expect(() => create(nk, ALICE, 'Wolf Pack')).toThrow(NAME_TAKEN);
+    Object.assign(nk, { sqlQuery: () => [] });
+    expect(() => create(nk, ALICE, 'Wolf Pack')).toThrow('db');
   });
 });
 

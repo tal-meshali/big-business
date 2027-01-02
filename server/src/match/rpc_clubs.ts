@@ -3,11 +3,12 @@
  * screen's state with this week's league, and the step that credits a
  * finished game to the player's club. Clubs are Nakama groups that only the
  * server creates or joins (the client-side group API is closed by the
- * before hooks below), so the one-club rule and the word-list names hold.
+ * before hooks below), so the one-club rule and the name rules hold.
  */
 import {
   CLUB_LEAGUE,
   CLUB_MAX_MEMBERS,
+  CLUB_NAME_MAX,
   CLUB_WEEK,
   clubName,
   crestOf,
@@ -19,7 +20,8 @@ import {
   roleName,
   weekPoints,
 } from './clubs';
-import { isUserId, parseBody, readString, reject, requireUser, type Body } from './input';
+import { isUserId, parseBody, readString, refuse, reject, requireUser, type Body } from './input';
+import { cleanName, NAME_TAKEN, nameProblem } from './names';
 import { checkRate } from './ratelimit';
 
 /** Attempts at a free name number before giving up. */
@@ -124,31 +126,64 @@ export const rpcClubList: nkruntime.RpcFunction = (ctx, logger, nk, payload) => 
   return JSON.stringify({ clubs, cursor: list.cursor || '' });
 };
 
-/** RPC club_create {adjective, noun, crest}: a new club with the caller as owner. */
+/** True when a club has this name in any letter case ("Bulls" and "bulls" would read as one club). */
+function clubNameHeld(nk: nkruntime.Nakama, name: string): boolean {
+  return nk.sqlQuery('SELECT id FROM groups WHERE lower(name) = lower($1) LIMIT 1', [name]).length > 0;
+}
+
+/**
+ * RPC club_create {name, crest}: a new club with the caller as owner. A
+ * refused name carries the sentence to show the player. Older builds send
+ * {adjective, noun, crest} and get a picked name with a number.
+ */
 export const rpcClubCreate: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   const userId = requireUser(ctx);
-  checkRate(nk, userId, 'club_create', Date.now());
   const req = parseBody(payload);
-  const adjective = readIndex(req, 'adjective', 16);
-  const noun = readIndex(req, 'noun', 16);
   const crest = req['crest'];
   if (!isCrest(crest)) reject('invalid crest');
+  const typed = req['name'] !== undefined;
+  const name = cleanName(req['name']);
+  if (typed) refuse(nameProblem(name, CLUB_NAME_MAX));
+  checkRate(nk, userId, 'club_create', Date.now());
   if (clubOf(nk, userId)) reject('leave your club first');
+  const group = typed ? createTyped(nk, userId, name, crest) : createPicked(nk, logger, userId, req, crest);
+  if (!group) reject(typed ? NAME_TAKEN : 'try other words');
+  resetWeek(nk, userId);
+  return JSON.stringify({ id: group.id, name: group.name, crest });
+};
+
+function createClub(nk: nkruntime.Nakama, userId: string, name: string, crest: number): nkruntime.Group {
+  return nk.groupCreate(userId, name, userId, 'en', '', '', true, { crest }, CLUB_MAX_MEMBERS);
+}
+
+/** The new club, or null when its name is taken. */
+function createTyped(nk: nkruntime.Nakama, userId: string, name: string, crest: number): nkruntime.Group | null {
+  if (clubNameHeld(nk, name)) return null;
+  try {
+    return createClub(nk, userId, name, crest);
+  } catch (e) {
+    // Two players asked for the same free name at the same moment; anything
+    // else is an outage and must not read as a problem with the name.
+    if (clubNameHeld(nk, name)) return null;
+    throw e;
+  }
+}
+
+/** A club named from the word lists, for builds from before typed names; null when no free number was found. */
+function createPicked(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, req: Body, crest: number): nkruntime.Group | null {
+  const adjective = readIndex(req, 'adjective', 16);
+  const noun = readIndex(req, 'noun', 16);
   for (let i = 0; i < NAME_TRIES; i++) {
     const name = clubName(adjective, noun, 1 + Math.floor(Math.random() * 999));
-    let group: nkruntime.Group;
     try {
-      group = nk.groupCreate(userId, name, userId, 'en', '', '', true, { crest }, CLUB_MAX_MEMBERS);
+      return createClub(nk, userId, name, crest);
     } catch (e) {
       // Taken names fail here; try another number.
       logger.debug('club name %s: %s', name, String(e));
-      continue;
     }
-    resetWeek(nk, userId);
-    return JSON.stringify({ id: group.id, name: group.name, crest });
   }
-  return reject('try other words');
-};
+  return null;
+}
 
 /** RPC club_join {clubId}: joins an open club that has room. */
 export const rpcClubJoin: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
@@ -246,7 +281,7 @@ function resetWeek(nk: nkruntime.Nakama, userId: string): void {
 export const beforeGroupChange: nkruntime.BeforeHookFunction<any> = () => reject('use the Clubs screen');
 
 /**
- * WHY no chat channels (decision D4): the game has no free text, but every
+ * WHY no chat channels (decision D4): players do not chat, but every
  * club is also a Nakama chat room any client could join. Closing channel
  * joins keeps clubs (and direct messages) text-free for every age.
  */

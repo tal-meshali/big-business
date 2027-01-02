@@ -78,7 +78,7 @@ Apple asks two things about data, and the answers must match `site/privacy/index
    | User Content, Photos or Videos | App Functionality | Designer card art and Founder logos |
    | User Content, Gameplay Content | App Functionality | progress, game results, stats |
    | User Content, Customer Support | App Functionality | feedback messages |
-   | User Content, Other User Content | App Functionality | Founder company names, report reasons |
+   | User Content, Other User Content | App Functionality | Club names, Founder company names, report reasons |
    | Purchases, Purchase History | App Functionality | coin stacks and Founder, read from RevenueCat |
    | Identifiers, User ID | App Functionality | the game account id |
    | Identifiers, Device ID | App Functionality | the guest login (identifier for vendor) |
@@ -86,7 +86,7 @@ Apple asks two things about data, and the answers must match `site/privacy/index
    | Diagnostics, Other Diagnostic Data | App Functionality | optional device details in feedback |
    | Other Data, Other Data Types | App Functionality | age range and country code, for the upload age rules |
 
-   Not collected today: location, contacts, browsing, payment details (Apple keeps those), crash data, advertising data. Age rating: answer the questionnaire with no objectionable content; the app has no chat and no web browsing, but does have user-generated pictures and names that are reviewed and can be reported.
+   Not collected today: location, contacts, browsing, payment details (Apple keeps those), crash data, advertising data. Age rating: answer the questionnaire with no objectionable content; the app has no chat and no web browsing, but does have user-generated pictures and names: pictures are reviewed, names pass a word filter, and pictures, player names and company names can be reported (a club name only through Send feedback).
 3. **Account deletion**: Apple's guideline 5.1.1(v) asks apps that create accounts to let players delete them inside the app. The guest account is created automatically, so this applies before the App Store release (internal TestFlight does not check it, and Beta App Review usually does not). Until there is an in-app button, the policy and the support page tell players to ask through feedback. To delete by hand: in the Nakama console find the account and delete it (this removes its own storage, friends and leaderboard records), then run `home\feedback.ps1 -Player <user id>` for its feedback; rows the server keeps under the system user (reports, whose key contains the reporter and reported user ids, and the card art and company queues) can be found by the user id and removed in the console's Storage view. An in-app "Delete my account" button backed by a server RPC that does all of this is the proper fix before the App Store.
 
 ## 7. TestFlight

@@ -3,12 +3,17 @@
  * rules. A club is a Nakama group the server creates; rpc_clubs.ts holds the
  * RPCs and storage.
  *
- * WHY names are picked from word lists, not typed (decision D4): the game is
- * for every age and has no free text, so a club name is "<adjective> <noun>
- * <number>" from the lists below. Nothing a player writes is ever shown to
- * another player, so club names need no moderation queue.
+ * The founder types the club's name, under the rules for player names
+ * (names.ts, decision D36).
  */
 
+/** Longest club name, in characters; the shortest is a player name's. */
+export const CLUB_NAME_MAX = 20;
+
+/**
+ * Builds from before typed names send two picks from these lists instead,
+ * and the server adds a number. Kept so those builds can still start clubs.
+ */
 export const CLUB_ADJECTIVES = [
   'Bold', 'Bright', 'Steady', 'Swift', 'Golden', 'Silver', 'Lucky', 'Clever',
   'Brave', 'Quiet', 'Northern', 'Southern', 'Eastern', 'Western', 'Rising', 'Grand',

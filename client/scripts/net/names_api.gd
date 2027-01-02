@@ -42,7 +42,7 @@ static func save(typed: String) -> String:
 		return OFFLINE
 	var res: Dictionary = await DesignerApi._call("set_name", {"name": wanted})
 	if res.is_empty():
-		return _message(DesignerApi.last_error)
+		return sentence(DesignerApi.last_error, OFFLINE, BUSY, FAILED)
 	Net.display_name = String(res.get("name", wanted))
 	Net.save_settings()
 	# The name is saved either way; when the session cannot be renewed now,
@@ -51,13 +51,13 @@ static func save(typed: String) -> String:
 	return ""
 
 
-## The server's refusals are already sentences for the player; anything
-## else (offline, rate limit, an outage) gets one here.
-static func _message(server_said: String) -> String:
+## The server's refusals of a name are already sentences for the player;
+## anything else (offline, rate limit, an outage) gets one of these.
+static func sentence(server_said: String, offline: String, busy: String, failed: String) -> String:
 	if server_said == "Not connected":
-		return OFFLINE
+		return offline
 	if server_said == "too many requests":
-		return BUSY
+		return busy
 	if server_said.ends_with(".") and server_said.length() < 80:
 		return server_said
-	return FAILED
+	return failed

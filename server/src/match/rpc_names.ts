@@ -74,16 +74,23 @@ export function userByName(nk: nkruntime.Nakama, name: string, exceptId: string)
 }
 
 /**
- * Indexes names without their letter case, so the lookups above stay quick
- * and two players cannot take "Tal" and "tal" in the same instant. Run
- * once at start-up. A database that already holds two such names (from
- * before the name rules) gets a plain index instead; without any index the
- * lookups still work, only slower.
+ * Indexes player and club names without their letter case, so the lookups
+ * by name stay quick and two players cannot take "Tal" and "tal" in the
+ * same instant. Run once at start-up. A database that already holds two such
+ * player names (from before the name rules) gets a plain index instead;
+ * without any index the lookups still work, only slower.
  * WHY here and not in a migration: the table is Nakama's, and its own
  * migrations know nothing of this index. Nakama reports a clash on it as a
  * plain database error, which set_name turns into "taken" by looking again.
  */
 export function prepareNames(nk: nkruntime.Nakama, logger: nkruntime.Logger): void {
+  try {
+    // Clubs were all named by the server until typed names (decision D36), so
+    // none clash yet.
+    nk.sqlExec('CREATE UNIQUE INDEX IF NOT EXISTS groups_name_lower_key ON groups (lower(name))', []);
+  } catch (e) {
+    logger.warn('club names are not unique without their case: %s', String(e));
+  }
   try {
     nk.sqlExec('CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_key ON users (lower(username))', []);
     return;

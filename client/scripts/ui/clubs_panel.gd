@@ -1,17 +1,20 @@
 class_name ClubsPanel
 extends PanelContainer
-## Clubs: start a club (name picked from two word lists and a company
-## crest), join an open one, and, once in a club, its members with their
-## points this week and the weekly club league. Opened from the lobby.
+## Clubs: start a club (a typed name and a company crest), join an open one,
+## and, once in a club, its members with their points this week and the
+## weekly club league. Opened from the lobby.
 
 signal closed
 
 var _status: Label
 var _content: VBoxContainer
-var _adjective: Dropdown
-var _noun: Dropdown
+## The start form; null or freed while in a club.
+var _form: VBoxContainer
+var _name_edit: LineEdit
+var _name_note: Label
+var _create: Button
+var _creating := false
 var _crest := 0
-var _words := Vector2i.ZERO
 var _crest_buttons: Array[Button] = []
 
 
@@ -61,23 +64,18 @@ func refresh() -> void:
 	var listing: Dictionary = {}
 	if not data.get("club") is Dictionary:
 		listing = await ClubsApi.list()
-	# The rebuild would close a list the player is choosing from.
-	while _choosing():
-		await get_tree().process_frame
 	apply_state(data, listing)
-
-
-func _choosing() -> bool:
-	return is_inside_tree() and is_instance_valid(_adjective) and (_adjective.is_open() or _noun.is_open())
 
 
 ## Builds the screen from club_state (and club_list when not in a club).
 func apply_state(data: Dictionary, listing: Dictionary = {}) -> void:
 	_say("")
+	var club = data.get("club")
 	for child in _content.get_children():
+		if child == _form and not club is Dictionary:
+			continue
 		_content.remove_child(child)
 		child.free()
-	var club = data.get("club")
 	if club is Dictionary:
 		_build_club(club, int(data.get("max", 30)))
 	else:
@@ -143,21 +141,35 @@ static func _may_remove(actor: String, target: String) -> bool:
 	return actor == "admin" and target == "member"
 
 
+## The form is kept when fresh data rebuilds the rest, so a name being typed
+## keeps its field, its keyboard and what was said about it.
 func _build_start() -> void:
-	_content.add_child(_heading("Start a club"))
-	var names := HBoxContainer.new()
-	names.add_theme_constant_override("separation", UiTheme.dp(6))
-	_adjective = Dropdown.new(ClubsApi.ADJECTIVES)
-	_noun = Dropdown.new(ClubsApi.NOUNS)
-	# The words picked so far outlive the rebuild, like the crest.
-	_adjective.select(_words.x)
-	_noun.select(_words.y)
-	_adjective.item_selected.connect(func(i: int) -> void: _words.x = i)
-	_noun.item_selected.connect(func(i: int) -> void: _words.y = i)
-	names.add_child(_adjective)
-	names.add_child(_noun)
-	_content.add_child(names)
-	_content.add_child(_label("Pick a crest", UiTheme.TYPE_LABEL, UiTheme.INK_SOFT))
+	if is_instance_valid(_form):
+		return
+	_form = VBoxContainer.new()
+	_form.add_theme_constant_override("separation", UiTheme.dp(6))
+	_content.add_child(_form)
+	_form.add_child(_heading("Start a club"))
+	_name_edit = LineEdit.new()
+	SlotBox.attach(_name_edit)
+	_name_edit.placeholder_text = "Club name"
+	_name_edit.max_length = ClubsApi.NAME_MAX
+	_name_edit.custom_minimum_size = Vector2(0, UiTheme.dp(48))
+	_name_edit.add_theme_font_override("font", UiTheme.display_font())
+	_name_edit.add_theme_font_size_override("font_size", UiTheme.dp(UiTheme.TYPE_HEADING))
+	_name_edit.text_changed.connect(_on_typed)
+	# Enter only puts the keyboard away: the crest comes next.
+	_name_edit.text_submitted.connect(func(_t: String) -> void: _name_edit.release_focus())
+	_form.add_child(_name_edit)
+	# What to know about the name, or what is wrong with this one.
+	_name_note = _label(ClubsApi.NAME_NOTE, UiTheme.TYPE_LABEL, UiTheme.INK_SOFT)
+	_form.add_child(_name_note)
+	_name_edit.set_meta(NamePrompt.KEEP_IN_VIEW, _name_note)
+	# Air above it, or it reads as a second line about the name.
+	var crest_pad := MarginContainer.new()
+	crest_pad.add_theme_constant_override("margin_top", UiTheme.dp(6))
+	crest_pad.add_child(_label("Pick a crest", UiTheme.TYPE_LABEL, UiTheme.INK_SOFT))
+	_form.add_child(crest_pad)
 	var crests := GridContainer.new()
 	crests.columns = 3
 	crests.add_theme_constant_override("h_separation", UiTheme.dp(6))
@@ -173,11 +185,12 @@ func _build_start() -> void:
 		b.pressed.connect(_on_crest.bind(c))
 		_crest_buttons.append(b)
 		crests.add_child(b)
-	_content.add_child(crests)
+	_form.add_child(crests)
 	_on_crest(_crest)
-	var create := _button("Start club", "primary")
-	create.pressed.connect(_on_create)
-	_content.add_child(create)
+	_create = _button("Start club", "primary")
+	_create.pressed.connect(_on_create)
+	_form.add_child(_create)
+	_refresh_create()
 
 
 func _build_join(clubs: Array) -> void:
@@ -226,12 +239,55 @@ func _on_crest(c: int) -> void:
 		_crest_buttons[i].theme_type_variation = "PrimaryButton" if i == c else ""
 
 
+func _on_typed(_text: String) -> void:
+	_note_name("")
+	_refresh_create()
+
+
+## Under the name: what is wrong with it, or what to know when nothing is.
+func _note_name(problem: String) -> void:
+	_name_note.text = problem if not problem.is_empty() else ClubsApi.NAME_NOTE
+	_name_note.add_theme_color_override("font_color", Companies.ALERT if not problem.is_empty() else UiTheme.INK_SOFT)
+
+
+func _refresh_create() -> void:
+	_create.text = "Starting..." if _creating else "Start club"
+	_create.disabled = _creating or NamesApi.clean(_name_edit.text).length() < NamesApi.MIN_LENGTH
+	_name_edit.editable = not _creating
+
+
 func _on_create() -> void:
-	var res := await ClubsApi.create(_adjective.selected, _noun.selected, _crest)
-	if res.is_empty():
-		_say(ClubsApi.last_error)
+	if _creating:
 		return
-	await refresh()
+	_creating = true
+	_refresh_create()
+	var res := await ClubsApi.create(_name_edit.text, _crest)
+	var problem := ""
+	# Already in a club (an earlier answer was lost): show that club.
+	if res.is_empty() and ClubsApi.last_error != ClubsApi.IN_A_CLUB:
+		problem = ClubsApi.last_error
+	else:
+		await refresh()
+	_creating = false
+	# Gone once the club is on screen.
+	if not is_instance_valid(_form):
+		return
+	_refresh_create()
+	_refuse(problem)
+
+
+## Says why the club did not start.
+func _refuse(problem: String) -> void:
+	_note_name(problem)
+	# The answer may come after the sheet was closed, when the keyboard
+	# belongs to whatever is open now.
+	if not is_visible_in_tree() or SheetMotion.is_closing(self):
+		return
+	# Back to the field when the name is at fault; an outage needs only
+	# another tap on the button.
+	if not problem in ["", ClubsApi.OFFLINE, ClubsApi.BUSY, ClubsApi.FAILED]:
+		_name_edit.grab_focus()
+		SlotBox.shake(_name_edit, UiTheme.dp_scale())
 
 
 func _on_join(club_id: String) -> void:

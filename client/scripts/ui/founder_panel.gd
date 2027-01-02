@@ -1,7 +1,7 @@
 class_name FounderPanel
 extends PanelContainer
-## Founder unlock: the player's own companies for the private rooms they
-## host. Opened from the shop. Locked, it shows a sample company and the
+## Founder unlock: the player's own companies for their bot games
+## and the private rooms they host. Opened from the shop. Locked, it shows a sample company and the
 ## unlock (Buy and Restore). Unlocked, it shows the six companies as small
 ## shares; tapping one opens it in the editor: a live share at full size, the
 ## name, a colour from the palette and a drawn logo (or, for players 13 and
@@ -21,7 +21,7 @@ const ROW_HEIGHT := 56.0
 const SAMPLE := {"name": "Rocket Mail", "color": "teal", "logo": "rocket", "picture": null}
 const PICTURE_STATUS := {
 	"approved": "Your logo picture is live.",
-	"pending": "Your logo picture is waiting for review. Until then others see the drawn logo.",
+	"pending": "Your logo picture is waiting for review. Until then only you see it in games; others see the drawn logo.",
 	"rejected": "That picture cannot be used. Others see the drawn logo.",
 }
 
@@ -129,7 +129,7 @@ func _build_locked(parent: Control) -> void:
 	words.add_theme_constant_override("separation", 8)
 	row.add_child(words)
 	words.add_child(UiTheme.label("Found your own companies", 24, UiTheme.OUTLINE, true))
-	words.add_child(_text("Give any of the six companies your own name, colour and logo. Everyone in the private rooms you host plays with them.", 19, UiTheme.OUTLINE))
+	words.add_child(_text("Give any of the six companies your own name, colour and logo. They show in your games against bots and to everyone in the private rooms you host.", 19, UiTheme.OUTLINE))
 	words.add_child(_text("Share counts and rules never change.", 17, UiTheme.INK_SOFT))
 	_buy_button = UiTheme.button("Unlock Founder", 24, 64, "primary")
 	_buy_button.pressed.connect(_on_buy)
@@ -147,7 +147,7 @@ func _build_studio(parent: Control) -> void:
 	var use_plate := _plate()
 	_studio_box.add_child(use_plate)
 	_use_toggle = CheckButton.new()
-	_use_toggle.text = "Use my companies in rooms I host"
+	_use_toggle.text = "Use in bot games and rooms I host"
 	_use_toggle.custom_minimum_size = Vector2(0, ROW_HEIGHT)
 	# Flat: a switch on the plate, not a second violet button.
 	_use_toggle.flat = true
@@ -581,7 +581,7 @@ func save_draft() -> bool:
 	await refresh()
 	select_company(keep)
 	_pop(_minis[keep])
-	_status.text = "%s is saved." % n if state.get("active", false) else "%s is saved. Switch on \"Use my companies\" to play with it." % n
+	_status.text = "%s is saved." % n if state.get("active", false) else "%s is saved. Turn on the switch at the top to play with it." % n
 	return true
 
 
@@ -608,7 +608,7 @@ func _on_reset() -> void:
 func _on_use_toggled(on: bool) -> void:
 	if await FounderApi.set_active(on):
 		state["active"] = on
-		_status.text = "Rooms you host use your companies." if on else "Rooms you host use the standard companies."
+		_status.text = "Your bot games and the rooms you host use your companies." if on else "Your games use the standard companies."
 	else:
 		_use_toggle.set_pressed_no_signal(not on)
 		_status.text = FounderApi.last_error
@@ -779,7 +779,12 @@ func _on_upload() -> void:
 	edits["picture_status"] = fresh["picture_status"]
 	drafts[keep] = edits
 	select_company(keep)
-	_status.text = "Your logo is live." if res.get("status") == "approved" else "Saved. Others see your picture once it has been reviewed; until then they see the drawn logo."
+	if not state.get("active", false):
+		_status.text = "Saved. Turn on the switch at the top to play with it."
+	elif res.get("status") == "approved":
+		_status.text = "Your logo is live."
+	else:
+		_status.text = "Saved. You see it in your games now; others see the drawn logo until it has been reviewed."
 
 
 func _close() -> void:

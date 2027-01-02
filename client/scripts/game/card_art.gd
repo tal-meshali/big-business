@@ -20,6 +20,8 @@ const SETTINGS_PATH := "user://designer.cfg"
 
 ## The room's deck: {owner, back, art: [6]} with art hashes or null; {} for none.
 static var room_deck: Dictionary = {}
+## The room's look is this player's own: it shows whatever show_custom says.
+static var own_look: bool = false
 ## Show custom decks other players bring to a private room.
 static var show_custom: bool = true
 ## Show a Plus member's deck in quick play games (off unless the player opts in).
@@ -124,15 +126,6 @@ static func texture(hash: String) -> Texture2D:
 	return tex
 
 
-## Hashes of the room deck that are not cached yet.
-static func missing_hashes() -> Array[String]:
-	var out: Array[String] = []
-	for h in deck_hashes():
-		if texture(h) == null:
-			out.append(h)
-	return out
-
-
 static func deck_hashes() -> Array[String]:
 	var out: Array[String] = []
 	if room_deck.is_empty():
@@ -151,13 +144,18 @@ static func clear_room_deck() -> void:
 	room_deck = {}
 
 
+## Whether the room's custom look (deck and companies) may show here.
+static func shows_look() -> bool:
+	return show_custom or own_look
+
+
 static func deck_owner() -> String:
 	return String(room_deck.get("owner", ""))
 
 
 ## The room's custom back, or null for the selected cosmetic back.
 static func back_texture() -> Texture2D:
-	if room_deck.is_empty() or not show_custom:
+	if room_deck.is_empty() or not shows_look():
 		return null
 	var h = room_deck.get("back")
 	return texture(h) if h is String else null
@@ -165,7 +163,7 @@ static func back_texture() -> Texture2D:
 
 ## The room's custom art window for a company, or null for the standard icon.
 static func company_texture(company: int) -> Texture2D:
-	if room_deck.is_empty() or not show_custom:
+	if room_deck.is_empty() or not shows_look():
 		return null
 	var art: Array = room_deck.get("art", [])
 	if company < 0 or company >= art.size():

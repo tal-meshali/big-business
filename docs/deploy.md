@@ -65,7 +65,8 @@ The Designer unlock (decision D5, `server/src/match/designer.ts`) runs with no e
 
 - **Store**: Designer comes with Founder (decisions D32 and D34) and is not sold alone. The server still honours a `designer` entitlement.
 - **Automated scan (optional)**: enable the Cloud Vision API in a Google Cloud project, create an API key restricted to it, and put it in `GOOGLE_VISION_API_KEY`. Clean pictures then go live at once, clear adult or violent ones are refused, and uncertain ones wait in the queue. Without the key every new picture waits for a person.
-- **Moderation queue**: the operator reads it and decides with two server-to-server RPCs. The queue holds pictures not yet reviewed and reported ones (three reports hide a picture until it is reviewed again). Each item carries the base64 WebP in `data`:
+- **Reviewing pictures**: run `tools/review-pictures.sh` on the Mac (it reads the address and key of the Fly server from `.env.fly`). It opens each waiting picture and asks whether to approve it. Until then only the player who uploaded a picture sees it.
+- **Moderation queue**: the script uses two server-to-server RPCs, which also work by hand. The queue holds pictures not yet reviewed and reported ones (three reports hide a picture until it is reviewed again). Each item carries the base64 WebP in `data`:
 
   ```
   curl -X POST "https://<domain>/v2/rpc/moderation_queue?http_key=$NAKAMA_HTTP_KEY&unwrap" -d '{"limit": 20}'

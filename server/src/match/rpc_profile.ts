@@ -6,7 +6,8 @@ import { loadCaller, readProgress, saveProfile } from './profile';
 import { claimDaily, utcDate } from './progression';
 import { readOwned } from './purchases';
 import { profileExtras } from './rpc_quests';
-import { DESIGNER, FOUNDER, swagTier } from './store';
+import { hostLook } from './room_deck';
+import { DESIGNER, FOUNDER, PLUS, swagTier } from './store';
 import { publishSwag } from './swag';
 
 export const rpcGetProfile: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
@@ -28,8 +29,24 @@ export const rpcGetProfile: nkruntime.RpcFunction = (ctx, logger, nk, payload) =
   const swag = tier || timed ? publishSwag(nk, logger, userId, owned) : tier;
   // A lapsed Plus (or a refund the webhook missed) shows the default skin.
   const p = { ...stored, equipped: dropUnavailable(stored.equipped, availableCosmetics(stored.trackXp, owned, now)) };
-  return JSON.stringify({ progress: p, dailyAvailable: p.lastDailyClaim !== utcDate(now), swag, ...profileExtras(p, now, owned) });
+  return JSON.stringify({ progress: p, dailyAvailable: p.lastDailyClaim !== utcDate(now), swag, ...tableLook(nk, logger, userId, owned), ...profileExtras(p, now, owned) });
 };
+
+/**
+ * `tableLook`: the player's own card art and companies as their games show
+ * them to themself (a DeckMessage, or null), for the phone to keep: games it
+ * plays with no server show them too. Left out when it could not be read, so
+ * the phone keeps the one it has.
+ */
+function tableLook(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, owned: ReadonlyArray<string>): { tableLook?: ReturnType<typeof hostLook> } {
+  if ([DESIGNER, FOUNDER, PLUS].every((id) => owned.indexOf(id) < 0)) return { tableLook: null };
+  try {
+    return { tableLook: hostLook(nk, userId, true) };
+  } catch (e) {
+    logger.warn('table look of %s failed: %s', userId, String(e));
+    return {};
+  }
+}
 
 /** RPC claim_daily: once per UTC day; streak grows on consecutive days. */
 export const rpcClaimDaily: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {

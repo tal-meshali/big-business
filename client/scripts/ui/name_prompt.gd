@@ -1,8 +1,8 @@
 class_name NamePrompt
 extends ColorRect
 ## The name step: a sheet with one field, under the player's investor card,
-## which fills in as they type. Shown once at first launch, when the account
-## still has the random name the server made (`required`: no way out but a
+## which fills in as they type. Shown once, after the tutorial or on the way
+## past it (WelcomeScreen), when the account still has the random name the server made (`required`: no way out but a
 ## name), and from the profile's "Change name" (with Cancel, and a tap
 ## outside the sheet cancels too).
 ## The lobby lifts it above the on-screen keyboard like its other sheets,
@@ -164,8 +164,8 @@ func is_open() -> bool:
 
 ## Shows the step with `current` in the field ("" when the player has no
 ## name of their own yet). `must_name` hides Cancel: a new player cannot
-## play without a name.
-func open(current: String, must_name: bool, level := 1) -> void:
+## play with others without a name. `greeting` takes the title's place.
+func open(current: String, must_name: bool, level := 1, greeting := "") -> void:
 	required = must_name
 	_busy = false
 	_open = true
@@ -174,8 +174,8 @@ func open(current: String, must_name: bool, level := 1) -> void:
 	if _card != null:
 		_card.swag = Net.swag
 		_card.look = Net.my_look()
-	_title.text = "Pick a name" if required or _opened_with.is_empty() else "Change your name"
-	_hint.text = "Other players see it at the table, so use a nickname, not your real name. You can change it later in your profile." if required \
+	_title.text = greeting if not greeting.is_empty() else "Pick a name" if required or _opened_with.is_empty() else "Change your name"
+	_hint.text = "What should other players call you? Use a nickname, not your real name." if required \
 			else "Other players see it at the table, and friends add you by it. Use a nickname, not your real name."
 	_save.text = _save_text()
 	_cancel.text = "Cancel"
@@ -234,7 +234,7 @@ func _link_focus() -> void:
 
 
 func _save_text() -> String:
-	return "Let's play" if required else "Save name"
+	return "Save my name" if required else "Save name"
 
 
 ## The card takes the room the sheet leaves, within its smallest and

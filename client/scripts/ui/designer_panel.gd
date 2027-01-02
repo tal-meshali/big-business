@@ -54,7 +54,7 @@ var _picker: PicturePicker
 
 func _init() -> void:
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Designer")
+	var deed := UiTheme.panel(UiTheme.BAND, "Designer")
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
 	UiTheme.add_grabber(deed["band"])

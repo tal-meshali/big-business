@@ -120,7 +120,6 @@ func _run() -> void:
 	failures += await _touch_checks()
 	failures += await _help_checks()
 	failures += await _feedback_checks()
-	failures += await _forced_turn_checks()
 	failures += await _hand_fit_checks()
 	failures += await _get_ready_checks()
 	failures += await _forfeit_checks()
@@ -140,6 +139,7 @@ func _run() -> void:
 	failures += await _club_checks()
 	failures += await _watch_checks()
 	failures += await _profile_checks()
+	failures += await _welcome_checks()
 	failures += await _name_step_checks()
 
 	if failures == 0:
@@ -149,115 +149,51 @@ func _run() -> void:
 	quit(failures)
 
 
-## Coach: steps fire once each, in the right situations, and skip disables it.
+## Coach: which line it shows when, each event line once, and the tour holding the
+## table. `e2e_tutorial.gd` plays the whole of it.
 func _coach_checks() -> int:
 	var failures := 0
 	var table = load("res://scenes/table.tscn").instantiate()
 	root.add_child(table)
 	table.enable_coach()
 	await process_frame
+	var coach: Coach = table.coach
 	var shown: Array = []
-	table.coach.step_shown.connect(func(id: String) -> void: shown.append(id))
-
-	var v := {
-		"you": 0,
-		"seats": [
-			{"id": "a", "name": "You", "isBot": false, "connected": true, "handCount": 3,
-			 "hand": [{"id": 1, "company": 0}, {"id": 2, "company": 3}, {"id": 3, "company": 5}],
-			 "portfolio": [], "bronze": 10, "gold": 0, "tokens": []},
-			{"id": "b", "name": "Broker Bo", "isBot": true, "connected": true, "handCount": 3, "portfolio": [], "bronze": 10, "gold": 0, "tokens": []},
-			{"id": "c", "name": "Analyst Avi", "isBot": true, "connected": true, "handCount": 3, "portfolio": [], "bronze": 10, "gold": 0, "tokens": []},
-		],
-		"market": [], "supplyCount": 31, "removedCount": 5, "active": 0, "phase": "take", "turn": 1,
-		"tookCompany": null, "tokens": [null, null, null, null, null, null], "seq": 0, "deadline": 0,
-		"drawCost": 0, "legal": [{"type": "take_supply"}], "result": null,
-	}
-	table._on_view(v)
+	coach.step_shown.connect(func(id: String) -> void: shown.append(id))
+	var state := TutorialDeal.make([{"id": "me", "name": "You", "isBot": false}, {"id": "b0", "name": "Broker Bo", "isBot": true}, {"id": "b1", "name": "Analyst Avi", "isBot": true}])
+	table._on_view(LocalMatch._as_sent(RulesView.player_view(state, 0)))
 	await process_frame
-	if shown != ["welcome"]:
-		push_error("coach should open with welcome, got %s" % [shown])
+	if shown != ["lead"] or not coach.is_touring() or coach.mouse_filter != Control.MOUSE_FILTER_STOP:
+		push_error("the coach should open on its first line and hold the table, got %s" % [shown])
 		failures += 1
-	if not table.coach.visible:
-		push_error("coach card should be visible")
+	# The same view again (a resize) says nothing new.
+	table._on_view(LocalMatch._as_sent(RulesView.player_view(state, 0)))
+	coach.go_on()
+	coach.go_on()
+	await create_timer(0.3).timeout
+	if shown != ["lead", "token", "take_market"] or coach.is_touring() or coach.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+		push_error("two taps should end the tour and free the table, got %s" % [shown])
 		failures += 1
-	table.coach._on_got_it()
-	await process_frame
-	if shown != ["welcome", "first_take"]:
-		push_error("first_take should follow welcome on an empty market, got %s" % [shown])
+	coach.go_on()
+	if coach._step.get("id") != "take_market":
+		push_error("a tap after the tour must not skip a move's line")
 		failures += 1
-	table.coach._on_got_it()
-
-	# Play step.
-	v["phase"] = "play"
-	v["tookCompany"] = 5
-	v["drawCost"] = null
-	v["legal"] = [{"type": "play_portfolio", "cardId": 1}, {"type": "play_market", "cardId": 1}]
-	table._on_view(v)
-	await process_frame
-	if shown.back() != "first_play":
-		push_error("first_play should fire on the first play step, got %s" % [shown])
+	# A bot paying and a token of mine each get a line once; a bot's token none.
+	coach.on_events([{"type": "token_moved", "company": 2, "from": null, "to": 1}], table.view)
+	if coach.visible:
+		push_error("a bot's token needs no line, got %s" % [coach._step])
 		failures += 1
-	table.coach._on_got_it()
-
-	# A bot pays coins onto the market, and a token moves. Steps queue and show one at a time.
-	table._on_events(2, [{"type": "took_supply", "seat": 1, "cost": 1}, {"type": "token_moved", "company": 2, "from": null, "to": 1}])
-	await process_frame
-	if not table.coach.seen.has("bot_paid") or not table.coach.seen.has("token_first"):
-		push_error("bot_paid and token_first should fire from events, seen %s" % [table.coach.seen.keys()])
+	coach.on_events([{"type": "took_supply", "seat": 1, "cost": 1}], table.view)
+	if not coach._text.text.begins_with("Bo pays"):
+		push_error("the line should name the bot that paid, got %s" % coach._text.text)
 		failures += 1
-	if shown.back() != "bot_paid" or not table.coach._body.text.contains("Broker Bo"):
-		push_error("bot_paid should show first and name the bot")
+	coach.on_events([{"type": "took_supply", "seat": 2, "cost": 1}], table.view)
+	if shown.count("bot_paid") != 1 or coach.visible:
+		push_error("the bot's line should show once, got %s" % [shown])
 		failures += 1
-	table.coach._on_got_it()
-	await process_frame
-	if shown.back() != "token_first" or not table.coach._body.text.contains("Tidewater Freight"):
-		push_error("token_first should follow and name the company, got %s" % [shown])
-		failures += 1
-	table.coach._on_got_it()
-
-	# My take step with coins in the market and a token of mine blocking a share.
-	v["phase"] = "take"
-	v["active"] = 0
-	v["market"] = [{"card": {"id": 20, "company": 1}, "coins": 2}, {"card": {"id": 21, "company": 5}, "coins": 0}]
-	# Floats, as JSON delivers them from the server.
-	v["seats"][0]["tokens"] = [5.0]
-	v["supplyCount"] = 2
-	v["legal"] = [{"type": "take_supply"}, {"type": "take_market", "cardId": 20}]
-	table._on_view(v)
-	# Queued events animate before the view renders; wait for that to finish.
-	for i in 120:
-		await process_frame
-		if not table._animating and not table._pending_events.size():
-			break
-	await process_frame
 	var held := {"portfolio": [{"id": 30, "company": 5}], "tokens": [5.0]}
 	if not table._stacks_of(held).has([5, 1, true]):
 		push_error("a float token from JSON should mark its stack: %s" % [table._stacks_of(held)])
-		failures += 1
-	for id in ["endgame_near", "token_blocks", "take_with_coins"]:
-		if not table.coach.seen.has(id):
-			push_error("%s should fire, seen %s" % [id, table.coach.seen.keys()])
-			failures += 1
-	while table.coach.visible:
-		table.coach._on_got_it()
-		await process_frame
-	# Same view again must not re-fire anything.
-	var count_before := shown.size()
-	table._on_view(v)
-	await process_frame
-	if shown.size() != count_before or table.coach.visible:
-		push_error("steps must fire only once")
-		failures += 1
-
-	# Skip disables everything, including dividend day.
-	table.coach._on_skip()
-	v["phase"] = "ended"
-	v["legal"] = []
-	v["result"] = {"companies": [], "scores": []}
-	table._on_view(v)
-	await process_frame
-	if shown.has("dividend") or table.coach.visible:
-		push_error("skip should silence the coach")
 		failures += 1
 	table.queue_free()
 	return failures
@@ -762,111 +698,6 @@ func _feedback_checks() -> int:
 	return failures
 
 
-## Tutorial v2: the learner's first two turns only allow the coached move.
-func _forced_turn_checks() -> int:
-	var failures := 0
-	var table = load("res://scenes/table.tscn").instantiate()
-	root.add_child(table)
-	table.enable_coach()
-	table.coach.seen = {"welcome": true, "first_take": true, "first_play": true, "take_with_coins": true, "bot_paid": true, "endgame_near": true}
-	await process_frame
-	var hand := [{"id": 1, "company": 0}, {"id": 2, "company": 3}, {"id": 3, "company": 5}, {"id": 4, "company": 5}]
-	var v := {
-		"you": 0,
-		"seats": [
-			{"id": "me", "name": "You", "isBot": false, "connected": true, "handCount": 4, "hand": hand, "portfolio": [], "bronze": 10, "gold": 0, "tokens": []},
-			{"id": "bot:0", "name": "Ivy", "isBot": true, "connected": true, "handCount": 3, "portfolio": [], "bronze": 10, "gold": 0, "tokens": []},
-			{"id": "bot:1", "name": "Avi", "isBot": true, "connected": true, "handCount": 3, "portfolio": [], "bronze": 10, "gold": 0, "tokens": []},
-		],
-		"market": [], "supplyCount": 30, "removedCount": 5, "active": 0, "phase": "play", "turn": 1,
-		"tookCompany": 5, "tokens": [null, null, null, null, null, null], "seq": 1, "deadline": 0, "drawCost": null,
-		"legal": [
-			{"type": "play_portfolio", "cardId": 1}, {"type": "play_portfolio", "cardId": 2}, {"type": "play_portfolio", "cardId": 3}, {"type": "play_portfolio", "cardId": 4},
-			{"type": "play_market", "cardId": 1}, {"type": "play_market", "cardId": 2},
-		],
-		"result": null,
-	}
-	# Turn 1, play: keep only.
-	table._on_view(v)
-	await process_frame
-	table._on_hand_card_pressed(1)
-	await process_frame
-	if table._keep_button.disabled or not table._sell_button.disabled:
-		push_error("turn 1 should allow Keep and not Sell")
-		failures += 1
-	if not table._prompt.text.begins_with("Tutorial: keep"):
-		push_error("turn 1 prompt should carry the coach hint, got %s" % table._prompt.text)
-		failures += 1
-
-	# Turn 2 (turn 4 of a 3-seat game), take: only the Market share with coins.
-	v["turn"] = 4
-	v["phase"] = "take"
-	v["tookCompany"] = null
-	v["drawCost"] = 2
-	v["market"] = [{"card": {"id": 20, "company": 1}, "coins": 2}, {"card": {"id": 21, "company": 2}, "coins": 0}]
-	v["legal"] = [{"type": "take_supply"}, {"type": "take_market", "cardId": 20}, {"type": "take_market", "cardId": 21}]
-	v["seats"][0]["hand"] = hand.slice(0, 3)
-	table._on_view(v.duplicate(true))
-	await process_frame
-	var market: Array = table._market_row.get_children()
-	if not table._draw_button.disabled or market[0].disabled or not market[1].disabled:
-		push_error("turn 2 take should allow only the Market share with coins")
-		failures += 1
-
-	# Turn 2, play: sell only, and only cards that may be sold.
-	v["phase"] = "play"
-	v["tookCompany"] = 1
-	v["drawCost"] = null
-	v["seats"][0]["hand"] = hand.slice(0, 3) + [{"id": 20, "company": 1}]
-	v["legal"] = [
-		{"type": "play_portfolio", "cardId": 1}, {"type": "play_portfolio", "cardId": 2}, {"type": "play_portfolio", "cardId": 3}, {"type": "play_portfolio", "cardId": 20},
-		{"type": "play_market", "cardId": 1}, {"type": "play_market", "cardId": 2}, {"type": "play_market", "cardId": 3},
-	]
-	table._on_view(v.duplicate(true))
-	await process_frame
-	if not table.coach.seen.has("first_sell"):
-		push_error("turn 2 play should explain selling")
-		failures += 1
-	while table.coach.visible:
-		table.coach._on_got_it()
-	table._on_hand_card_pressed(20)
-	if table._selected_card == 20:
-		push_error("the company just taken cannot be selected when selling is forced")
-		failures += 1
-	table._on_hand_card_pressed(2)
-	await process_frame
-	if not table._keep_button.disabled or table._sell_button.disabled:
-		push_error("turn 2 play should allow Sell and not Keep")
-		failures += 1
-
-	# Turn 3: free play again.
-	v["turn"] = 7
-	table._on_view(v.duplicate(true))
-	await process_frame
-	table._on_hand_card_pressed(2)
-	await process_frame
-	if table._keep_button.disabled or table._sell_button.disabled or table._prompt.text.begins_with("Tutorial"):
-		push_error("from turn 3 every legal move is allowed")
-		failures += 1
-
-	# Skipping the tutorial lifts a restriction at once.
-	v["turn"] = 1
-	table._on_view(v.duplicate(true))
-	await process_frame
-	table.coach._on_skip()
-	await process_frame
-	table._on_hand_card_pressed(2)
-	await process_frame
-	if table._sell_button.disabled:
-		push_error("skip should lift the turn 1 restriction")
-		failures += 1
-	if Coach.my_turn_index({"you": 1, "active": 1, "turn": 5, "phase": "take", "seats": [{}, {}, {}]}) != 2:
-		push_error("seat 1's second turn in a 3-seat game is turn 5")
-		failures += 1
-	table.queue_free()
-	return failures
-
-
 ## A 4-card hand (the play step) stays on screen, tilt and scale included.
 func _hand_fit_checks() -> int:
 	var failures := 0
@@ -1167,8 +998,8 @@ func _earnings_checks() -> int:
 		failures += 1
 	net.tutorial_mode = true
 	table._sync_result_buttons()
-	if table._result_continue.visible:
-		push_error("the tutorial has no earnings report")
+	if not table._result_continue.visible or table._result_again.visible or table._result_leave.visible:
+		push_error("the tutorial's standings offer only the way on")
 		failures += 1
 	net.tutorial_mode = false
 	table._sync_result_buttons()
@@ -2307,13 +2138,13 @@ func _shop_checks() -> int:
 	if picker_text != "Gilded · shop":
 		push_error("paid skin picker label should say shop, got '%s'" % picker_text)
 		failures += 1
-	# Remote Config hides the shop; tutorial auto-routing is read from it too.
-	RemoteConfig.apply({"shopEnabled": false, "tutorialAutoRoute": true, "pushEnabled": "junk"})
+	# Remote Config hides the shop, and the other switches are read from it too.
+	RemoteConfig.apply({"shopEnabled": false, "designerEnabled": false, "pushEnabled": "junk"})
 	main._apply_remote_config()
 	if main._shop_button.visible or main._shop_panel.visible:
 		push_error("shopEnabled false should hide the shop")
 		failures += 1
-	if not RemoteConfig.tutorial_auto_route or not RemoteConfig.push_enabled:
+	if RemoteConfig.designer_enabled or not RemoteConfig.push_enabled:
 		push_error("RemoteConfig.apply should take typed values and ignore junk")
 		failures += 1
 	if PushTokens.request_token() != "" or Purchases.available() or PushTokens.platform() != "":
@@ -2961,6 +2792,58 @@ func _profile_checks() -> int:
 	return failures
 
 
+## The welcome screen: a new install only, over the name step, and gone for
+## good once passed.
+func _welcome_checks() -> int:
+	var failures := 0
+	var net: Node = root.get_node("Net")
+	var saved := [net.named, net.welcomed, net.tutorial_won]
+	net.named = true
+	net.welcomed = false
+	if net.wants_welcome():
+		push_error("a player from an earlier build, who has a name, is not welcomed again")
+		failures += 1
+	net.named = false
+	var lobby = load("res://scripts/ui/main.gd").new()
+	root.add_child(lobby)
+	lobby.size = Vector2(720, 1280)
+	await process_frame
+	await process_frame
+	if lobby._welcome == null or net.welcomed:
+		push_error("a new install opens on the welcome screen")
+		lobby.queue_free()
+		return failures + 1
+	failures += _check_button_sizes(lobby._welcome, "welcome screen")
+	lobby._ask_name_if_new({"username": "xQzRandomName", "named": false})
+	if lobby._name_prompt.is_open():
+		push_error("the name step waits behind the welcome screen")
+		failures += 1
+	lobby._welcome.skip.emit()
+	if lobby._welcome != null or not net.welcomed or net.wants_welcome():
+		push_error("going past the welcome screen is kept")
+		failures += 1
+	lobby._name_prompt._on_cancel()
+	# Waiting in a room, the tutorial is off however early More was opened.
+	lobby._show_room_box(true)
+	var off: bool = lobby._tutorial_row.disabled
+	lobby._show_room_box(false)
+	if not off or lobby._tutorial_row.disabled:
+		push_error("the tutorial is off only while waiting in a room")
+		failures += 1
+	# After the tutorial the name step opens on how it went, once.
+	net.tutorial_won = true
+	lobby._ask_name_if_new({"username": "xQzRandomName", "named": false})
+	if not lobby._name_prompt.is_open() or lobby._name_prompt._title.text != lobby.WON_GREETING:
+		push_error("the name step greets a player who won the tutorial, got '%s'" % lobby._name_prompt._title.text)
+		failures += 1
+	lobby.queue_free()
+	net.named = saved[0]
+	net.welcomed = saved[1]
+	net.tutorial_won = saved[2]
+	net.save_settings()
+	return failures
+
+
 ## The name step: the typed-name rules the client checks, first launch
 ## (asked only when the server says the account is unnamed, no way out but
 ## a name unless saving fails for an outage) and renaming from the profile.
@@ -3003,6 +2886,8 @@ func _name_step_checks() -> int:
 
 	var previous_name: String = net.display_name
 	var previous_named: bool = net.named
+	var previous_welcomed: bool = net.welcomed
+	net.welcomed = true
 	net.display_name = "xQzRandomName"
 	# What a new install holds, and what "Not now" leaves for the next lobby.
 	net.named = false
@@ -3015,7 +2900,7 @@ func _name_step_checks() -> int:
 	if prompt.is_open() or prompt.visible:
 		push_error("the name step is not shown before the server says the account is new")
 		failures += 1
-	if lobby._name_label.text != "New investor" or lobby._connected_text() != "Connected":
+	if lobby._name_label.text != "New investor":
 		push_error("a lobby built before the account's answer shows a stand-in, got '%s'" % lobby._name_label.text)
 		failures += 1
 	# A server from before set_name sends no `named`; a named account sends true.
@@ -3113,7 +2998,7 @@ func _name_step_checks() -> int:
 	prompt._edit.text = "Tal"
 	prompt._edit.text_changed.emit("Tal")
 	await prompt._on_save()
-	if not prompt.is_open() or prompt._note.text != names.OFFLINE or not prompt._cancel.visible or prompt._cancel.text != "Not now" or prompt._save.text != "Let's play":
+	if not prompt.is_open() or prompt._note.text != names.OFFLINE or not prompt._cancel.visible or prompt._cancel.text != "Not now" or prompt._save.text != "Save my name":
 		push_error("an outage at first launch offers 'Not now', got '%s'" % prompt._note.text)
 		failures += 1
 	failures += _check_button_sizes(prompt, "name step with Not now")
@@ -3216,6 +3101,7 @@ func _name_step_checks() -> int:
 	lobby.queue_free()
 	net.display_name = previous_name
 	net.named = previous_named
+	net.welcomed = previous_welcomed
 	# Leave the settings file as it was found.
 	net.save_settings()
 	return failures

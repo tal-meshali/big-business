@@ -24,6 +24,8 @@ func _run() -> void:
 	# A script error stops only _run: end the test rather than hang.
 	create_timer(180.0, true, false, true).timeout.connect(_fail.bind("timed out"))
 	_net = root.get_node("Net")
+	# A new install opens on the welcome screen, which would cover the lobby.
+	_net.welcomed = true
 	# WHY: the lobby saves the address and the bot count; a developer's
 	# own settings come back when the test ends (_restore).
 	_saved = [_net.server_address(), _net.bot_count]

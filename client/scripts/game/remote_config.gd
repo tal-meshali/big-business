@@ -6,7 +6,6 @@ class_name RemoteConfig
 const DEFAULTS := {
 	"shopEnabled": true,
 	"pushEnabled": true,
-	"tutorialAutoRoute": false,
 	"designerEnabled": true,
 	"plusEnabled": false,
 	"companiesEnabled": true,
@@ -14,8 +13,6 @@ const DEFAULTS := {
 
 static var shop_enabled: bool = DEFAULTS["shopEnabled"]
 static var push_enabled: bool = DEFAULTS["pushEnabled"]
-## Send a brand-new player's first "Play now" to the tutorial.
-static var tutorial_auto_route: bool = DEFAULTS["tutorialAutoRoute"]
 ## Designer unlock (custom card art) offered in the shop.
 static var designer_enabled: bool = DEFAULTS["designerEnabled"]
 ## Plus subscription offered in the shop (off at launch, decision D5).
@@ -31,8 +28,6 @@ static func apply(data: Dictionary) -> void:
 		shop_enabled = data["shopEnabled"]
 	if data.get("pushEnabled") is bool:
 		push_enabled = data["pushEnabled"]
-	if data.get("tutorialAutoRoute") is bool:
-		tutorial_auto_route = data["tutorialAutoRoute"]
 	if data.get("designerEnabled") is bool:
 		designer_enabled = data["designerEnabled"]
 	if data.get("plusEnabled") is bool:
@@ -44,7 +39,6 @@ static func apply(data: Dictionary) -> void:
 static func reset() -> void:
 	shop_enabled = DEFAULTS["shopEnabled"]
 	push_enabled = DEFAULTS["pushEnabled"]
-	tutorial_auto_route = DEFAULTS["tutorialAutoRoute"]
 	designer_enabled = DEFAULTS["designerEnabled"]
 	plus_enabled = DEFAULTS["plusEnabled"]
 	companies_enabled = DEFAULTS["companiesEnabled"]

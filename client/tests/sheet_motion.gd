@@ -75,6 +75,8 @@ func _run() -> void:
 	root.size = Vector2i(720, 1560)
 	Sfx.load_settings()
 	_reduce(false)
+	# A new install opens on the welcome screen, which would cover the lobby.
+	root.get_node("Net").welcomed = true
 	_lobby = load("res://scenes/main.tscn").instantiate()
 	_lobby.keyboard_override = 0.0
 	root.add_child(_lobby)

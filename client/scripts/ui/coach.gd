@@ -1,374 +1,327 @@
 class_name Coach
 extends Control
-## Tutorial coach: watches views and events during a game against bots and
-## explains each rule the first time it matters. Each step fires once, in
-## priority order, as a modal card the learner dismisses with "Got it". The
-## table is dimmed except the area the step is about (the supply, the
-## Market, your hand, the plates), and the card sits clear of that area.
+## The tutorial's coach: one short line at a time, in a bubble that points
+## at what it is about. The game it talks over is already under way
+## (TutorialDeal), so the first lines only show what is on the table and go
+## on with a tap; the rest name the next move, and go when it is made.
+## WHY a line and not a card of text (Tal, 2027-01-02): new players found
+## the ten explaining cards of the first tutorial long and uninviting.
 ##
-## On the learner's first FORCED_TURNS turns only the coached move is
-## enabled (see `restriction`): keep a share on turn one; on turn two take
-## the Market share carrying coins if there is one, then sell a share.
+## On the learner's first COACHED_TURNS turns only the coached move can be
+## made (`restriction`); the last turn is theirs.
 
 signal step_shown(step_id: String)
-signal finished
 
-const STEPS := [
-	{
-		"id": "welcome",
-		"spot": "",
-		"title": "Welcome to Big Business",
-		"body": "Six companies are up for grabs. Collect shares, and on dividend day whoever holds the most shares of a company gets paid by everyone else who holds that company. Most capital wins.\n\nYou play against two bots. Take your time: there is no timer in the tutorial.",
-	},
-	{
-		"id": "first_take",
-		"spot": "supply",
-		"title": "Your turn: take a share",
-		"body": "Every turn has two steps: take one share, then play one share.\n\nThe Market is empty right now, so draw from the supply. Later, drawing costs 1 coin for every share sitting in the Market.",
-	},
-	{
-		"id": "first_play",
-		"spot": "hand",
-		"title": "Now play a share",
-		"body": "Drag a share from your hand to where you want it, or tap it. You can keep it in your portfolio (face up, it counts toward majorities) or sell it to the Market (anyone can take it later).",
-	},
-	{
-		"id": "first_sell",
-		"spot": "hand",
-		"title": "Selling to the Market",
-		"body": "This time, sell a share. It goes into the Market with no coins on it, and anyone can take it later.\n\nSell companies you are not collecting: every share you hold of a company someone else leads costs you a coin on dividend day. You can't sell back the company you just took from the Market.",
-	},
-	{
-		"id": "bot_paid",
-		"spot": "market",
-		"title": "Drawing costs coins",
-		"body": "%s drew from the supply and paid 1 coin onto every share in the Market, except companies whose regulator token they hold.\n\nThose coins stay on the shares. Whoever takes a share from the Market collects its coins.",
-	},
-	{
-		"id": "take_with_coins",
-		"spot": "market",
-		"title": "Free money in the Market",
-		"body": "A Market share with coins on it is worth grabbing: taking from the Market is free and you pocket the coins.\n\nDrawing from the supply instead would cost you 1 coin per Market share.",
-	},
-	{
-		"id": "token_first",
-		"spot": "plates",
-		"title": "The regulator token",
-		"body": "%s now holds the most %s shares and gets that company's regulator token.\n\nWhile you hold a token you can't take that company from the Market, but you also don't pay onto its shares when you draw.",
-	},
-	{
-		"id": "token_blocks",
-		"spot": "market",
-		"title": "Your token at work",
-		"body": "You hold the %s token, so that %s share in the Market is off limits for you. Everyone else can take it.\n\nThe upside: drawing is cheaper for you while those shares sit there.",
-	},
-	{
-		"id": "endgame_near",
-		"spot": "supply",
-		"title": "The supply is almost empty",
-		"body": "When the last share is drawn, the game ends after that player's turn.\n\nThe three cards still in your hand join your portfolio, so they count. Plan the final reveal.",
-	},
-	{
-		"id": "dividend",
-		"spot": "",
-		"title": "Dividend day",
-		"body": "For each company, the sole majority holder collects 1 coin per share from every other holder. Coins received flip to gold and are worth 3.\n\nTies pay nothing. You now know every rule: press Play again for a real game.",
-	},
+const COACHED_TURNS := 2
+## The moves the coach asks for (TutorialDeal): take the Robotics share and
+## keep it, then draw and sell the Foods share.
+const KEEP_COMPANY := 3
+const SELL_COMPANY := 1
+const TAP_TEXT := "Tap to go on"
+## Nothing answers a tap this soon after a line showed: it may be the
+## second half of a double tap on the one before.
+const TAP_GUARD_MS := 250
+## How far the bubble fades while a share is carried past it.
+const CARRIED_ALPHA := 0.25
+
+## Lines to tap through before the first move.
+const TOUR := [
+	{"id": "lead", "spot": "portfolio", "text": "You have the most Motors shares"},
+	{"id": "token", "spot": "tokens", "text": "So you hold its regulator token:\nat the end, other owners pay you"},
 ]
+const TAKE_COINS := {"id": "take_market", "spot": "market_coins", "text": "Take this share, coins and all"}
+const KEEP := {"id": "keep", "spot": "portfolio", "text": "Drag it here to keep it"}
+const DRAW := {"id": "draw", "spot": "supply", "text": "Now draw a share"}
+const SELL := {"id": "sell", "spot": "market", "text": "Sell your Foods share here"}
+const LAST_TAKE := {"id": "last_take", "spot": "", "text": "Last turn! Draw or take a share"}
+const LAST_PLAY := {"id": "last_play", "spot": "", "text": "Keep what you lead, sell the rest"}
+## When the rules refuse to sell any share of a company you do not lead: the
+## last turn's Market share cannot go straight back.
+const LAST_KEEP := {"id": "last_play", "spot": "", "text": "Keep a share of what you lead"}
 
-const FORCED_TURNS := 2
-
-var enabled := true
-var seen: Dictionary = {}
-## Returns the screen rect to point at for a step's "spot" key (the table's
-## coach_spot); an empty rect means no spotlight.
+## Returns the screen rect of a spot (the table's coach_spot); an empty one
+## means there is nothing to point at.
 var spot_provider: Callable
-var _queue: Array = []
-var _showing := false
-var _panel: PanelContainer
-var _title: Label
-var _body: Label
-var _meta: Label
-var _dots: HBoxContainer
-var _got_it: Button
-var _skip: Button
-var _view: Dictionary = {}
-var _my_seat := -1
-var _first_play_seen := false
+var seen: Dictionary = {}
 var _s := 1.85
-## The lit-up area; everything else is dimmed.
 var _spot := Rect2()
+var _bubble: PanelContainer
+var _text: Label
+var _tap: Label
+var _step: Dictionary = {}
+var _toured := 0
+var _shown_at := 0
+## The turn number of the learner's first turn; -1 before it.
+var _first_turn := -1
+## Bubble under its spot (the arrow points up) or over it.
+var _under := true
+## Whether the bubble has an arrow to its spot.
+var _pointed := true
+var _tween: Tween
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	# Modal: the dimmed table under the card takes no taps.
-	mouse_filter = Control.MOUSE_FILTER_STOP
 	_s = UiTheme.layout_scale(get_viewport_rect().size)
-	_build()
+	_bubble = PanelContainer.new()
+	_bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var face := UiTheme.card_box(UiTheme.GOLD, 16 * _s, 4 * _s)
+	face.content_margin_left = 16 * _s
+	face.content_margin_right = 16 * _s
+	face.content_margin_top = 10 * _s
+	face.content_margin_bottom = 10 * _s
+	_bubble.add_theme_stylebox_override("panel", face)
+	add_child(_bubble)
+	var lines := VBoxContainer.new()
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lines.add_theme_constant_override("separation", roundi(2 * _s))
+	_bubble.add_child(lines)
+	_text = UiTheme.label("", roundi(18 * _s), UiTheme.OUTLINE, true)
+	_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lines.add_child(_text)
+	_tap = UiTheme.label(TAP_TEXT, roundi(UiTheme.TYPE_LABEL * _s), UiTheme.OUTLINE)
+	_tap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lines.add_child(_tap)
+	_bubble.draw.connect(_draw_arrow)
+	_hide()
 
 
-func _build() -> void:
-	var deed := UiTheme.panel(UiTheme.RING, "")
-	_panel = deed["panel"]
-	_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_panel.offset_left = 14 * _s
-	_panel.offset_right = -14 * _s
-	add_child(_panel)
-	# A step's title can be a full sentence: left-aligned and free to wrap.
-	_title = deed["title"]
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var margins: MarginContainer = deed["body"]
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", int(10 * _s))
-	margins.add_child(box)
-	# "Step 3 of 10" and one dot per step.
-	var meta := HBoxContainer.new()
-	box.add_child(meta)
-	_meta = UiTheme.caption("Tutorial", int(UiTheme.TYPE_CAPTION * _s))
-	_meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	meta.add_child(_meta)
-	_dots = HBoxContainer.new()
-	_dots.add_theme_constant_override("separation", int(4 * _s))
-	_dots.alignment = BoxContainer.ALIGNMENT_END
-	_dots.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	meta.add_child(_dots)
-	for i in STEPS.size():
-		var dot := Panel.new()
-		dot.custom_minimum_size = Vector2(14, 6) * _s
-		_dots.add_child(dot)
-	_body = UiTheme.body("", int(UiTheme.TYPE_BODY * _s))
-	box.add_child(_body)
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", int(8 * _s))
-	box.add_child(buttons)
-	_skip = UiTheme.button("Skip tutorial", int(14 * _s), 44 * _s, "ghost")
-	_skip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_skip.pressed.connect(_on_skip)
-	buttons.add_child(_skip)
-	_got_it = UiTheme.button("Got it", int(14 * _s), 44 * _s, "primary")
-	_got_it.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_got_it.pressed.connect(_on_got_it)
-	buttons.add_child(_got_it)
-	visible = false
+## The way out works through the tour.
+func _has_point(point: Vector2) -> bool:
+	return not (spot_provider.is_valid() and spot_provider.call("leave").has_point(global_position + point))
 
 
-## Dims the table except the spotlit area, which gets an orange ring.
-func _draw() -> void:
-	var dim := Color(UiTheme.NIGHT, 0.72)
-	var full := Rect2(Vector2.ZERO, size)
-	if _spot.size == Vector2.ZERO:
-		draw_rect(full, dim)
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		accept_event()
+		if Time.get_ticks_msec() - _shown_at >= TAP_GUARD_MS:
+			go_on()
+
+
+## The next line of the tour, or the first move after the last one.
+func go_on() -> void:
+	if not is_touring():
 		return
-	var r := _spot.intersection(full)
-	draw_rect(Rect2(0, 0, size.x, r.position.y), dim)
-	draw_rect(Rect2(0, r.end.y, size.x, size.y - r.end.y), dim)
-	draw_rect(Rect2(0, r.position.y, r.position.x, r.size.y), dim)
-	draw_rect(Rect2(r.end.x, r.position.y, size.x - r.end.x, r.size.y), dim)
-	# Round the hole's corners to match the ring.
-	var rad := 18.0 * _s
-	for corner in [[r.position, Vector2(1, 1)], [Vector2(r.end.x, r.position.y), Vector2(-1, 1)], [r.end, Vector2(-1, -1)], [Vector2(r.position.x, r.end.y), Vector2(1, -1)]]:
-		var at: Vector2 = corner[0]
-		var dir: Vector2 = corner[1]
-		var center := at + dir * rad
-		var patch := PackedVector2Array([at])
-		for i in 9:
-			patch.append(center + Vector2(-dir.x * cos(PI / 2.0 * i / 8.0), -dir.y * sin(PI / 2.0 * i / 8.0)) * rad)
-		draw_colored_polygon(patch, dim)
-	var ring := StyleBoxFlat.new()
-	ring.draw_center = false
-	ring.border_color = UiTheme.RING
-	ring.set_border_width_all(int(3 * _s))
-	ring.set_corner_radius_all(int(18 * _s))
-	ring.anti_aliasing = true
-	draw_style_box(ring, r)
+	_toured += 1
+	_show(TOUR[_toured] if _toured < TOUR.size() else TAKE_COINS)
 
 
-func _on_skip() -> void:
-	enabled = false
-	_queue.clear()
-	_showing = false
-	visible = false
-	finished.emit()
+## True while a line waits for a tap, and the table takes none.
+func is_touring() -> bool:
+	return visible and _toured < TOUR.size()
 
 
-func _on_got_it() -> void:
-	_showing = false
-	visible = false
-	_show_next()
+## Lets a carried share be seen on its way past the bubble.
+func set_carrying(on: bool) -> void:
+	_bubble.self_modulate.a = CARRIED_ALPHA if on else 1.0
+	_text.modulate.a = CARRIED_ALPHA if on else 1.0
 
 
-func _show_next() -> void:
-	if _showing or _queue.is_empty() or not enabled:
-		return
-	var item: Dictionary = _queue.pop_front()
-	_showing = true
-	_title.text = item["title"]
-	_body.text = item["body"]
-	var n: int = item.get("n", 1)
-	_meta.text = "Tutorial · %d of %d" % [n, STEPS.size()]
-	for i in _dots.get_child_count():
-		var dot := StyleBoxFlat.new()
-		dot.bg_color = UiTheme.GOLD if i < n else UiTheme.PLATE_EDGE
-		dot.border_color = UiTheme.OUTLINE
-		dot.set_border_width_all(2)
-		dot.set_corner_radius_all(int(3 * _s))
-		_dots.get_child(i).add_theme_stylebox_override("panel", dot)
-	var key := String(item.get("spot", ""))
-	_spot = spot_provider.call(key) if key != "" and spot_provider.is_valid() else Rect2()
-	visible = true
-	_panel.modulate.a = 0.0
-	_place_card()
-	queue_redraw()
-	step_shown.emit(item["id"])
-
-
-## Puts the card where it does not cover the spotlight: under a spot in the
-## top half of the screen, near the top for one lower down, centred without.
-func _place_card() -> void:
-	# WHY: the wrapped text only knows its height once the card has its
-	# width, so let one layout pass run before measuring.
-	_panel.offset_bottom = _panel.offset_top
-	await get_tree().process_frame
-	if not is_inside_tree():
-		return
-	var screen := get_viewport_rect().size
-	var h := _panel.get_combined_minimum_size().y
-	var top := (screen.y - h) / 2.0
-	if _spot.size != Vector2.ZERO:
-		if _spot.get_center().y < screen.y / 2.0:
-			top = minf(_spot.end.y + 16 * _s, screen.y - h - 16 * _s)
-		else:
-			top = maxf(64 * _s, minf(_spot.position.y - h - 16 * _s, 64 * _s))
-	_panel.offset_top = top
-	_panel.offset_bottom = top + h
-	_panel.pivot_offset = Vector2(_panel.size.x / 2.0, h / 2.0)
-	_panel.scale = Vector2.ONE * 0.92
-	_panel.modulate.a = 0.0
-	var tw := create_tween().set_parallel().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-	tw.tween_property(_panel, "scale", Vector2.ONE, 0.3)
-	tw.tween_property(_panel, "modulate:a", 1.0, 0.15)
-
-
-func _step(id: String) -> Dictionary:
-	for s in STEPS:
-		if s["id"] == id:
-			return s
-	return {}
-
-
-func _fire(id: String, args: Array = []) -> void:
-	if not enabled or seen.has(id):
-		return
-	var step := _step(id)
-	if step.is_empty():
-		return
-	seen[id] = true
-	var body: String = step["body"]
-	if args.size() > 0:
-		body = body % args
-	_queue.append({"id": id, "title": step["title"], "body": body, "spot": step.get("spot", ""), "n": seen.size()})
-	_show_next()
-
-
-## Which of my turns this view is (1 for my first), or 0 when it is not my
-## turn. Seats act in order from turn 1, so it follows from the turn number.
-static func my_turn_index(view: Dictionary) -> int:
-	if view.get("you") == null or view.get("phase") == "ended":
+## Which of my turns this view is (1 for the first), or 0 when it is not
+## my turn.
+func my_turn(view: Dictionary) -> int:
+	if view.get("you") == null or view.get("phase") == "ended" or int(view.get("active", -1)) != int(view["you"]):
 		return 0
-	var me := int(view["you"])
-	var n: int = view.get("seats", []).size()
-	if n == 0 or int(view.get("active", -1)) != me:
-		return 0
-	return floori(float(int(view.get("turn", 1)) - 1 - me) / n) + 1
+	var turn := int(view.get("turn", 1))
+	if _first_turn < 0:
+		_first_turn = turn
+	return floori(float(turn - _first_turn) / maxi(1, view.get("seats", []).size())) + 1
 
 
 ## The coached move on the learner's first turns, or {} for free play.
-## Keys: "take" = "supply" | "market_coins", "play" = "portfolio" | "market",
-## "hint" = one line for the prompt. Only restricts to moves that are legal.
+## "take" is "supply" or "market_coins", "play" is "portfolio" or "market",
+## "company" the only one it may be done with, "hint" the line in the prompt.
 func restriction(view: Dictionary) -> Dictionary:
-	if not enabled:
+	var turn := my_turn(view)
+	if turn < 1 or turn > COACHED_TURNS:
 		return {}
-	var index := my_turn_index(view)
-	if index < 1 or index > FORCED_TURNS:
-		return {}
-	var legal: Array = view.get("legal", [])
+	var out: Dictionary
 	if view.get("phase") == "take":
-		if index == 2:
-			for slot in view.get("market", []):
-				if int(slot.get("coins", 0)) > 0 and _has_legal(legal, "take_market", int(slot["card"]["id"])):
-					return {"take": "market_coins", "hint": "Tutorial: take the Market share with coins on it."}
-		if _has_legal(legal, "take_supply", -1):
-			return {"take": "supply", "hint": "Tutorial: draw from the supply."}
-		return {}
-	if index == 1:
-		return {"play": "portfolio", "hint": "Tutorial: keep a share this time. Drag it to your Portfolio, or tap it."}
-	if _has_legal(legal, "play_market", -1):
-		return {"play": "market", "hint": "Tutorial: sell a share to the Market this time. Drag it there, or tap it."}
-	return {}
+		out = {"take": "market_coins", "company": KEEP_COMPANY, "hint": "Shares in the Market are free to take."} if turn == 1 \
+				else {"take": "supply", "hint": "Drawing puts a coin on each Market share, but not on companies you lead."}
+	else:
+		out = {"play": "portfolio", "company": KEEP_COMPANY, "hint": "Your Portfolio decides who leads a company."} if turn == 1 \
+				else {"play": "market", "company": SELL_COMPANY, "hint": "You don't lead Foods, so holding it costs you at the end."}
+	# WHY: a coached move the rules refuse would leave nothing to do.
+	return out if _can(view, out) else {}
 
 
-static func _has_legal(legal: Array, type: String, card_id: int) -> bool:
-	for a in legal:
-		if a.get("type") == type and (card_id < 0 or int(a.get("cardId", -1)) == card_id):
+static func _can(view: Dictionary, move: Dictionary) -> bool:
+	var ids := {}
+	for slot in view.get("market", []):
+		ids[int(slot["card"]["id"])] = int(slot["card"]["company"])
+	for card in view["seats"][int(view["you"])].get("hand", []):
+		ids[int(card["id"])] = int(card["company"])
+	var type: String = {"supply": "take_supply", "market_coins": "take_market", "portfolio": "play_portfolio", "market": "play_market"}[move.get("take", move.get("play"))]
+	for a in view.get("legal", []):
+		if a.get("type") == type and (not move.has("company") or ids.get(int(a.get("cardId", -1)), -1) == int(move["company"])):
 			return true
 	return false
 
 
-## Called by the table with every view (after events have been animated).
+## Whether a hand share of a company you do not lead may be sold now.
+static func can_sell_spare(view: Dictionary) -> bool:
+	var me: Dictionary = view["seats"][int(view["you"])]
+	var led := Companies.tokens_of(me)
+	var spare: Array = me.get("hand", []).filter(func(c: Dictionary) -> bool: return not led.has(int(c["company"]))).map(func(c: Dictionary) -> int: return int(c["id"]))
+	return view.get("legal", []).any(func(a: Dictionary) -> bool: return a.get("type") == "play_market" and int(a.get("cardId", -1)) in spare)
+
+
+## Called by the table with every view, after its events have played.
 func on_view(view: Dictionary) -> void:
-	if not enabled:
+	var turn := my_turn(view)
+	if turn == 0:
+		# A line about what a bot just did stays until the next move.
+		if view.get("phase") == "ended" or not _step.get("passing", false):
+			_hide()
 		return
-	_view = view
-	_my_seat = int(view.get("you", -1)) if view.get("you") != null else -1
-	var phase := String(view.get("phase", ""))
-	var my_turn := _my_seat >= 0 and int(view.get("active", -1)) == _my_seat
-	var market: Array = view.get("market", [])
+	var take: bool = view.get("phase") == "take"
+	match turn:
+		1:
+			if not take:
+				_show(KEEP)
+			else:
+				_show(TOUR[_toured] if _toured < TOUR.size() else TAKE_COINS)
+		2:
+			_show(DRAW if take else SELL)
+		_:
+			_show(LAST_TAKE if take else LAST_PLAY if can_sell_spare(view) else LAST_KEEP)
+
+
+## Called by the table with each event batch, before it plays.
+func on_events(events: Array, view: Dictionary) -> void:
+	_hide()
+	var me := int(view.get("you", -1)) if view.get("you") != null else -1
 	var seats: Array = view.get("seats", [])
-
-	_fire("welcome")
-	if phase == "ended":
-		_fire("dividend")
-		return
-	if not my_turn:
-		return
-	if phase == "take":
-		if market.is_empty():
-			_fire("first_take")
-		if int(view.get("supplyCount", 99)) <= 3:
-			_fire("endgame_near", [])
-		var my_tokens: Array[int] = []
-		if _my_seat < seats.size():
-			my_tokens = Companies.tokens_of(seats[_my_seat])
-		for slot in market:
-			var company := int(slot.get("card", {}).get("company", -1))
-			if my_tokens.has(company):
-				var cname := Companies.name_of(company)
-				_fire("token_blocks", [cname, cname])
-				break
-		for slot in market:
-			if int(slot.get("coins", 0)) > 0 and not my_tokens.has(int(slot.get("card", {}).get("company", -1))):
-				_fire("take_with_coins")
-				break
-	elif phase == "play":
-		_fire("first_play")
-		if restriction(view).get("play", "") == "market":
-			_fire("first_sell")
-
-
-## Called by the table with each event batch, before animations play.
-func on_events(events: Array) -> void:
-	if not enabled:
-		return
-	var seats: Array = _view.get("seats", [])
 	for e in events:
-		var type := String(e.get("type", ""))
 		var seat := int(e.get("seat", -1))
-		if type == "took_supply" and seat != _my_seat and int(e.get("cost", 0)) > 0:
-			var who := String(seats[seat].get("name", "A bot")) if seat < seats.size() else "A bot"
-			_fire("bot_paid", [who])
-		elif type == "token_moved":
-			var to := int(e.get("to", -1))
-			var who := "You" if to == _my_seat else (String(seats[to].get("name", "Someone")) if to < seats.size() else "Someone")
-			_fire("token_first", [who, Companies.name_of(int(e.get("company", 0)))])
+		if String(e.get("type", "")) == "token_moved" and int(e.get("to", -1)) == me:
+			_pass_by("new_lead", "portfolio", "Now you lead %s too!" % Companies.short_name_of(int(e.get("company", 0))))
+		elif String(e.get("type", "")) == "took_supply" and seat != me and int(e.get("cost", 0)) > 0 and seat < seats.size():
+			_pass_by("bot_paid", "market", "%s pays the Market to draw" % SeatView.short_name(seats[seat], 12))
+
+
+## A line about something that just happened: shown once, with no tap.
+func _pass_by(id: String, spot: String, text: String) -> void:
+	if not seen.has(id):
+		_show({"id": id, "spot": spot, "text": text, "passing": true})
+
+
+func _hide() -> void:
+	_step = {}
+	visible = false
+
+
+func _show(step: Dictionary) -> void:
+	# The same line again is a resize or a second view: it only finds its
+	# place again.
+	var fresh: bool = not visible or _step.get("id") != step["id"]
+	_step = step
+	visible = true
+	mouse_filter = Control.MOUSE_FILTER_STOP if is_touring() else Control.MOUSE_FILTER_IGNORE
+	if fresh and step["id"] == TAKE_COINS["id"]:
+		# The second half of a double tap on the tour must not make the move
+		# this line is about to explain.
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		get_tree().create_timer(TAP_GUARD_MS / 1000.0).timeout.connect(func() -> void:
+			if not is_touring():
+				mouse_filter = Control.MOUSE_FILTER_IGNORE)
+	_text.text = step["text"]
+	_tap.visible = is_touring()
+	set_carrying(false)
+	_spot = spot_provider.call(step["spot"]) if step["spot"] != "" and spot_provider.is_valid() else Rect2()
+	_place()
+	queue_redraw()
+	if not fresh:
+		return
+	_shown_at = Time.get_ticks_msec()
+	seen[step["id"]] = true
+	step_shown.emit(step["id"])
+	if _tween != null:
+		_tween.kill()
+	_bubble.modulate.a = 0.0
+	_tween = create_tween().set_parallel().set_ease(Tween.EASE_OUT)
+	_tween.tween_property(_bubble, "modulate:a", 1.0, 0.15)
+	_bubble.scale = Vector2.ONE
+	if not UiTheme.reduce_motion():
+		_bubble.scale = Vector2.ONE * 0.94
+		_tween.tween_property(_bubble, "scale", Vector2.ONE, 0.2).set_trans(Tween.TRANS_CUBIC)
+
+
+## The bubble stands clear of its spot: under one in the far half of the
+## table, over one in the near half. A line about the Market, the supply or
+## no one spot stands in the Market's empty near half.
+## WHY there: over the hand it hid the Portfolio, which says who leads, and
+## under the supply it hid the Market share a draw puts a coin on.
+func _place() -> void:
+	var room := get_viewport_rect().size
+	var gap := 18.0 * _s
+	var edge := 12.0 * _s
+	_bubble.size = Vector2.ZERO
+	_bubble.size = _bubble.get_combined_minimum_size()
+	var box := _bubble.size
+	var at := _spot
+	var y := 0.0
+	_pointed = String(_step["spot"]) not in ["", "supply"]
+	if String(_step["spot"]) in ["", "market", "supply"]:
+		at = spot_provider.call("market") if spot_provider.is_valid() else Rect2(room / 2.0, Vector2.ZERO)
+		_under = true
+		y = at.end.y - box.y - 6.0 * _s
+	else:
+		_under = at.get_center().y < room.y * 0.45
+		y = at.end.y + gap if _under else at.position.y - gap - box.y
+	_bubble.position = Vector2(clampf(at.get_center().x - box.x / 2.0, edge, room.x - box.x - edge), clampf(y, edge, room.y - box.y - edge))
+	# It grows out of what it points at.
+	_bubble.pivot_offset = Vector2(clampf(at.get_center().x - _bubble.position.x, 0.0, box.x), 0.0 if _under else box.y)
+	_bubble.queue_redraw()
+
+
+## The arrow on the bubble's edge, towards the middle of the spot.
+func _draw_arrow() -> void:
+	if not _pointed:
+		return
+	var half := 10.0 * _s
+	var x := clampf(_spot.get_center().x - _bubble.position.x, half + 16 * _s, _bubble.size.x - half - 16 * _s)
+	var line := 2.0 * _s
+	var base := line if _under else _bubble.size.y - line
+	var tip := Vector2(x, -12.0 * _s if _under else _bubble.size.y + 12.0 * _s)
+	_bubble.draw_colored_polygon(PackedVector2Array([Vector2(x - half, base), Vector2(x + half, base), tip]), UiTheme.GOLD)
+	_bubble.draw_polyline(PackedVector2Array([Vector2(x - half, base), tip, Vector2(x + half, base)]), UiTheme.OUTLINE, line, true)
+
+
+## A gold ring round the spot; while touring, the rest of the table dims.
+func _draw() -> void:
+	var full := Rect2(Vector2.ZERO, size)
+	var r := _spot.intersection(full)
+	if is_touring():
+		var dim := Color(UiTheme.NIGHT, 0.6)
+		# Leave stays lit: it is the one thing that still works.
+		var out: Rect2 = spot_provider.call("leave") if spot_provider.is_valid() else Rect2()
+		draw_rect(Rect2(0, 0, size.x, out.position.y), dim)
+		draw_rect(Rect2(0, out.position.y, out.position.x, out.size.y), dim)
+		draw_rect(Rect2(out.end.x, out.position.y, size.x - out.end.x, out.size.y), dim)
+		draw_rect(Rect2(0, out.end.y, size.x, r.position.y - out.end.y), dim)
+		draw_rect(Rect2(0, r.end.y, size.x, size.y - r.end.y), dim)
+		draw_rect(Rect2(0, r.position.y, r.position.x, r.size.y), dim)
+		draw_rect(Rect2(r.end.x, r.position.y, size.x - r.end.x, r.size.y), dim)
+		_dim_corners(r, 14.0 * _s, dim)
+	if r.size == Vector2.ZERO:
+		return
+	var ring := StyleBoxFlat.new()
+	ring.draw_center = false
+	ring.border_color = UiTheme.GOLD
+	ring.set_border_width_all(roundi(4 * _s))
+	ring.set_corner_radius_all(roundi(14 * _s))
+	ring.anti_aliasing = true
+	draw_style_box(ring, r)
+
+
+## Rounds the corners of the hole in the dimming, to match the ring.
+func _dim_corners(r: Rect2, radius: float, dim: Color) -> void:
+	for dir: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1), Vector2(1, -1)]:
+		var at := Vector2(r.position.x if dir.x > 0 else r.end.x, r.position.y if dir.y > 0 else r.end.y)
+		var patch := PackedVector2Array([at])
+		for i in 9:
+			var a := PI / 2.0 * i / 8.0
+			patch.append(at + dir * radius * (Vector2.ONE - Vector2(cos(a), sin(a))))
+		draw_colored_polygon(patch, dim)

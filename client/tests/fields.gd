@@ -49,6 +49,8 @@ func _run() -> void:
 	SheetMotion.instant = true
 	root.get_window().size = Vector2i(720, 1560)
 	root.size = Vector2i(720, 1560)
+	# A new install opens on the welcome screen, which would cover the lobby.
+	root.get_node("Net").welcomed = true
 	var lobby = load("res://scenes/main.tscn").instantiate()
 	root.add_child(lobby)
 	await process_frame

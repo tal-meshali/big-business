@@ -3,12 +3,12 @@ extends Control
 ## screen: a royal purple room with turning gold rays; a HUD with your
 ## avatar and level, name, XP, streak, season standings and the daily gift;
 ## the little table with the six shares fanned over it (it shrinks to the
-## room left) under the gold logo; the breathing PLAY button, bots, the
-## tutorial and private rooms; and a dock along the bottom edge for
-## friends, quests and card backs, the shop, clubs and More (rules, your
-## account, the server address). A tap on the avatar or the name opens the
-## profile (ProfilePanel); a new player is asked for a name first
-## (NamePrompt). Typing happens in sheets or fields that the lobby lifts
+## room left) under the gold logo; the breathing gold PLAY, and under it bots and
+## friends; and a dock along the bottom edge for friends, quests and card
+## backs, the shop, clubs and More (the tutorial, rules, your account, the
+## server address). A tap on the avatar or the name opens the
+## profile (ProfilePanel). A first launch opens on the WelcomeScreen, and a
+## new player is asked for a name after the tutorial (NamePrompt). Typing happens in sheets or fields that the lobby lifts
 ## above the on-screen keyboard.
 
 var _host_edit: LineEdit
@@ -19,6 +19,8 @@ var _profile_button: Button
 var _profile_panel: ProfilePanel
 var _avatar_panel: AvatarPanel
 var _name_prompt: NamePrompt
+## Over the lobby on a first launch; null once the player is past it.
+var _welcome: WelcomeScreen
 ## Speed of the lobby settling after the keyboard left, px per second.
 var _lift_speed := 0.0
 var _code_edit: LineEdit
@@ -73,12 +75,11 @@ var _bots_sheet: Control
 var _bot_buttons: Array[Button] = []
 var _friends_sheet: Control
 var _more_sheet: Control
+var _tutorial_row: Button
 var _feedback_sheet: Control
 var _feedback_panel: FeedbackPanel
 ## Notch / Dynamic Island (x) and home indicator (y), canvas units.
 var _insets := Vector2.ZERO
-## Games on the profile; -1 until the profile has loaded.
-var _games_played := -1
 ## True while the HUD shows the saved profile, before this session's answer.
 var _showing_saved := false
 var _level := 1
@@ -110,6 +111,8 @@ var keyboard_override := -1.0
 const LOBBY_SHEET := &"lobby_sheet"
 ## The lobby's line while the connection is down and Net keeps trying.
 const OFFLINE_TEXT := "Could not reach the server. Trying again…"
+## The name step's title after a tutorial that was won.
+const WON_GREETING := "You won your first game!"
 const OFFLINE_NOTE := "Offline: bot games are practice, no XP or quests."
 const BOTS_HINT := "Tap a table size to start. More bots, fewer turns for you."
 const BOTS_HINT_OFFLINE := "Practice game: no XP or quests. More bots, fewer turns for you."
@@ -144,7 +147,10 @@ func _ready() -> void:
 		# WHY: back from a table that was still reconnecting; a second
 		# connection would race it. Its connected signal reaches this lobby
 		# when it is through.
-		_status.text = OFFLINE_TEXT if Net.offline else "Reconnecting…"
+		_status.text = OFFLINE_TEXT if Net.offline else "Connecting…" if Net.user_id.is_empty() else "Reconnecting…"
+	elif Net.is_signing_in():
+		# Back from the tutorial while the first sign-in still runs.
+		_status.text = "Connecting…"
 	elif not Net.is_connected_to_server():
 		_on_connect_pressed.call_deferred()
 	else:
@@ -156,9 +162,6 @@ func _ready() -> void:
 
 func _px(dp: float) -> int:
 	return int(round(dp * _s))
-
-
-const Hand := preload("res://scripts/ui/dealer_hand.gd")
 
 
 func _build() -> void:
@@ -201,7 +204,8 @@ func _build() -> void:
 	box.add_child(_felt)
 	box.add_child(_logo())
 
-	_status = UiTheme.label("Not connected", _px(UiTheme.TYPE_LABEL), UiTheme.LILAC)
+	# One quiet line for what is going on; empty when all is well.
+	_status = UiTheme.label("", _px(UiTheme.TYPE_LABEL), UiTheme.LILAC)
 	_status.add_theme_font_override("font", UiTheme.body_font())
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -218,32 +222,15 @@ func _build() -> void:
 	_play_box = VBoxContainer.new()
 	_play_box.add_theme_constant_override("separation", _px(10))
 	box.add_child(_play_box)
-	var hand := _row(_play_box)
-	var play := UiTheme.button("PLAY", _px(22), _px(48), "ghost")
+	var play := UiTheme.button("PLAY", _px(30), _px(80), "big")
 	play.tooltip_text = "Play now: join an online game"
 	play.pressed.connect(_on_quick_play)
 	play.disabled = true
 	_buttons.append(play)
-	Hand.decorate(play, 0, _s)
-	var lead := _breathing(play)
-	lead.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lead.size_flags_stretch_ratio = 1.15
-	hand.add_child(lead)
-	var bots := _add_button(hand, "Bots", _open_bots_sheet)
-	_bots_button = bots
-	var rules := _add_button(hand, "Learn", _on_how_to_play, true)
-	Hand.decorate(bots, 1, _s)
-	Hand.decorate(rules, 2, _s)
-	# A container resets direct children's transforms during layout.
-	for pair in [[play, -3.0], [rules, 3.0]]:
-		var card: Button = pair[0]
-		var angle: float = pair[1]
-		card.resized.connect(func() -> void: card.pivot_offset = card.size / 2)
-		card.rotation_degrees = angle
-		card.get_parent().sort_children.connect(func() -> void: card.rotation_degrees = angle)
-	var rooms := _row(_play_box)
-	_add_button(rooms, "Create room", _on_create_room)
-	_add_button(rooms, "Join with code", _open_join_sheet)
+	_play_box.add_child(_breathing(play))
+	var others := _row(_play_box)
+	_bots_button = _add_button(others, "Play bots", _open_bots_sheet)
+	_add_button(others, "Play with friends", _open_join_sheet)
 
 	_build_room_box(box)
 	_room_box.visibility_changed.connect(func() -> void:
@@ -306,6 +293,28 @@ func _build() -> void:
 	_name_prompt.bottom_inset = _insets.y
 	_name_prompt.saved.connect(_on_name_saved)
 	add_child(_name_prompt)
+	if Net.wants_welcome():
+		_build_welcome()
+
+
+## A first launch opens on the welcome screen; the lobby connects behind it.
+func _build_welcome() -> void:
+	_welcome = WelcomeScreen.new()
+	_welcome.s = _s
+	_welcome.insets = _insets
+	_welcome.play.connect(_on_tutorial)
+	_welcome.skip.connect(func() -> void:
+		_close_welcome()
+		# The name step has waited for this.
+		_refresh_account_row())
+	add_child(_welcome)
+
+
+func _close_welcome() -> void:
+	Net.finish_welcome()
+	if _welcome != null:
+		_welcome.leave()
+		_welcome = null
 
 
 ## The gold wordmark and the red ribbon under it, tilted together.
@@ -624,7 +633,9 @@ func _build_dock(height: int) -> void:
 	var clubs_button := _dock_button(dock, "clubs", "Clubs")
 	clubs_button.pressed.connect(_on_open_clubs)
 	var more := _dock_button(dock, "more", "More")
-	more.pressed.connect(func() -> void: SheetMotion.open(_more_sheet))
+	more.pressed.connect(func() -> void:
+		_sync_tutorial_row()
+		SheetMotion.open(_more_sheet))
 	_quests_button = _quests_tab
 	DockSlide.attach(dock, _s)
 
@@ -656,7 +667,7 @@ func _sheet(title: String) -> Dictionary:
 		if e is InputEventMouseButton and e.pressed:
 			SheetMotion.close(shade))
 	add_child(shade)
-	var deed := UiTheme.panel(Hand.VIOLET, title, true)
+	var deed := UiTheme.panel(UiTheme.BAND, title, true)
 	var sheet: PanelContainer = deed["panel"]
 	# WHY it swallows taps: only a tap on the dimmed lobby closes the sheet.
 	sheet.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -700,12 +711,14 @@ func _close_button(sheet: Control) -> Button:
 	return close
 
 
-## Join by code: a sheet, so the field sits low and the lobby lifts it
-## above the keyboard.
+## Play with friends: open a room, or join one by its code. A sheet, so the
+## field sits low and the lobby lifts it above the keyboard.
 func _build_join_sheet() -> void:
-	var sheet := _sheet("Join a private room")
+	var sheet := _sheet("Play with friends")
 	_join_sheet = sheet["root"]
 	var body: VBoxContainer = sheet["body"]
+	_add_button(body, "Create a room", _on_create_room).theme_type_variation = "PrimaryButton"
+	body.add_child(UiTheme.caption("Or join a friend's room", _px(UiTheme.TYPE_CAPTION), UiTheme.INK_SOFT))
 	_join_hint = UiTheme.body("", _px(UiTheme.TYPE_BODY), UiTheme.OUTLINE)
 	body.add_child(_join_hint)
 	_join_row = _row(body)
@@ -733,7 +746,7 @@ func _build_join_sheet() -> void:
 		if not _join_button.disabled:
 			_on_join_room())
 	_join_row.add_child(_code_edit)
-	_join_button = UiTheme.button("Join", _px(14), _px(48), "primary")
+	_join_button = UiTheme.button("Join", _px(14), _px(48))
 	_join_button.custom_minimum_size.x = _px(88)
 	_join_button.pressed.connect(_on_join_room)
 	_join_row.add_child(_join_button)
@@ -765,8 +778,8 @@ func _sync_join() -> void:
 func _open_join_sheet() -> void:
 	_join_error = ""
 	_sync_join()
+	# WHY no focus yet: the keyboard would come up over Create a room.
 	SheetMotion.open(_join_sheet)
-	_code_edit.grab_focus()
 
 
 ## Vs bots: three table sizes side by side (D28). One tap picks the size
@@ -878,6 +891,11 @@ func _build_more_sheet() -> void:
 	var sheet := _sheet("More")
 	_more_sheet = sheet["root"]
 	var body: VBoxContainer = sheet["body"]
+	_tutorial_row = _menu_row("Play the tutorial")
+	_tutorial_row.pressed.connect(func() -> void:
+		SheetMotion.close(_more_sheet)
+		_on_tutorial())
+	body.add_child(_tutorial_row)
 	var rules := _menu_row("Rules and help")
 	rules.pressed.connect(func() -> void:
 		SheetMotion.close(_more_sheet)
@@ -1095,8 +1113,6 @@ func _on_profile_navigate(to: String) -> void:
 ## The name step saved a name; Net has already signed in again with it.
 func _on_name_saved(_player_name: String) -> void:
 	_set_named(true)
-	if Net.is_connected_to_server():
-		_status.text = _connected_text()
 
 
 ## Records whether the account has a name of its own and shows it (or the
@@ -1121,8 +1137,8 @@ func _set_online_buttons(enabled: bool) -> void:
 	_sync_offline()
 
 
-## With no server, bot games and the tutorial run on the phone instead
-## (Net.play_offline): their buttons stay on and the note says so.
+## With no server, bot games run on the phone instead (Net.play_offline):
+## their button stays on and the note says so.
 func _sync_offline() -> void:
 	var local := _plays_offline()
 	if local != _offline_note.visible:
@@ -1156,21 +1172,13 @@ func _on_connect_pressed() -> void:
 	Net.set_server_address(_host_edit.text)
 	_host_edit.text = Net.server_address()
 	Net.save_settings()
-	_status.text = "Connecting to %s…" % Net.server_address()
+	_status.text = "Connecting…"
 	if Net.is_reconnecting():
 		# WHY: a second sign-in would race the one in the background; that
 		# one moves to the new address and tries now instead.
 		Net.reconnect_now(true)
 		return
-	var ok := await Net.connect_preferred()
-	if not ok and Net.last_refused:
-		_status.text = Net.SIGN_IN_REFUSED_TEXT
-	elif not ok:
-		# WHY: a first sign-in that failed for want of a network (or a
-		# server still waking up) keeps trying on its own, like a dropped
-		# connection. A refusal keeps its reason on screen instead.
-		_status.text = "Connecting to %s…" % Net.server_address()
-		Net.keep_trying()
+	Net.sign_in()
 
 
 func _on_connected() -> void:
@@ -1185,21 +1193,14 @@ func _on_connected() -> void:
 	# account already known to be named (back from a game) does not wait.
 	if _named_user == Net.user_id and not Net.user_id.is_empty():
 		_set_named(true)
-		_status.text = _connected_text()
+		_status.text = ""
 		_set_online_buttons(true)
 		_refresh_account_row()
 		return
-	_status.text = "Connected"
 	await _refresh_account_row()
 	if _connected:
-		_status.text = _connected_text()
+		_status.text = ""
 		_set_online_buttons(true)
-
-
-## "Connected as Tal", or without the name while the account has only the
-## random one the server made.
-func _connected_text() -> String:
-	return "Connected as %s" % Net.display_name if Net.named else "Connected"
 
 
 ## A saved profile of another account than the one that signed in (it is
@@ -1255,8 +1256,6 @@ func _apply_swag() -> void:
 ## `daily_known` false (a saved profile): the daily gift waits for the
 ## server, so the button stays as it is.
 func _apply_progress(p: Dictionary, daily_available: bool, daily_known := true) -> void:
-	# -1 (unknown) without a count: the tutorial auto-route waits for one.
-	_games_played = int(p.get("gamesPlayed", -1))
 	var level := int(p.get("level", 1))
 	var xp := int(p.get("xp", 0))
 	var floor_xp := Leveling.span(level).x
@@ -1435,19 +1434,26 @@ func _refresh_account_row() -> void:
 
 
 ## Takes the account's answer on whether the player has picked a name.
-## First launch: it still has the random name the server made, so ask for
-## one before anything else. `named` is missing from a server that predates
+## A new one still has the random name the server made, so ask for one
+## before the first game with others. `named` is missing from a server that predates
 ## set_name; then nobody is asked. {} (offline) changes nothing.
 func _ask_name_if_new(links: Dictionary) -> void:
 	if links.is_empty():
 		return
 	_set_named(links.get("named") != false)
+	# An account with a name is not new, whatever this phone remembers.
+	if Net.named and _welcome != null:
+		_close_welcome()
+	if _welcome != null:
+		return
+	var greeting := WON_GREETING if Net.tutorial_won else ""
+	Net.tutorial_won = false
 	if Net.named or _name_prompt.is_open() or _in_lobby or not Net.match_id.is_empty():
 		return
 	# A name typed into an earlier build's name field is offered back; the
 	# random one the settings file may hold instead is not.
 	var saved := _saved_name if NamesApi.problem(_saved_name).is_empty() and _saved_name != String(links.get("username", "")) else ""
-	_name_prompt.open(saved, true, _level)
+	_name_prompt.open(saved, true, _level, greeting)
 
 
 func _on_link_apple() -> void:
@@ -1488,7 +1494,9 @@ func _on_link_google() -> void:
 
 func _on_failed(reason: String) -> void:
 	_connected = false
-	_status.text = reason
+	# WHY not the reason for a sign-in: Net goes on trying after one that
+	# did not get through, and a refusal has its own sentence.
+	_status.text = reason if not Net.is_signing_in() else Net.SIGN_IN_REFUSED_TEXT if Net.last_refused else "Connecting…"
 	_set_online_buttons(false)
 
 
@@ -1503,11 +1511,6 @@ func _on_offline_changed(is_offline: bool) -> void:
 
 
 func _on_quick_play() -> void:
-	# Remote Config can send a brand-new player to the tutorial first (TODO-local B2).
-	if RemoteConfig.tutorial_auto_route and _games_played == 0:
-		_status.text = "First game: let's start with the tutorial…"
-		_in_lobby = await Net.start_tutorial()
-		return
 	_status.text = "Finding a game…"
 	_in_lobby = await Net.quick_play()
 
@@ -1534,24 +1537,18 @@ func _on_help() -> void:
 		HelpScreen.open_over(self)
 
 
-# The guided match, on the server or (with none to reach) on the phone.
-# While it is still connecting, the illustrated rules open at once instead.
-func _on_how_to_play() -> void:
-	if _online_actions_ready:
-		_on_tutorial()
-	elif _plays_offline():
-		_status.text = "Starting the tutorial…"
-		_in_lobby = await Net.start_offline_tutorial()
-	else:
-		_on_help()
+## Off while waiting in a room: the player would lose their place in it.
+func _sync_tutorial_row() -> void:
+	_tutorial_row.disabled = _in_lobby or _room_box.visible
 
 
+## The table opens with the tutorial's first view.
 func _on_tutorial() -> void:
-	_status.text = "Starting the tutorial…"
 	_in_lobby = await Net.start_tutorial()
 
 
 func _on_create_room() -> void:
+	SheetMotion.close(_join_sheet)
 	_status.text = "Creating room…"
 	var code: String = await Net.create_room()
 	if code.is_empty():
@@ -1650,6 +1647,7 @@ func _on_invite_join(code: String) -> void:
 func _show_room_box(waiting: bool) -> void:
 	_play_box.visible = not waiting
 	_room_box.visible = waiting
+	_sync_tutorial_row()
 
 
 func _on_leave_room() -> void:
@@ -1664,5 +1662,5 @@ func _on_leave_room() -> void:
 	_ready_button.disabled = false
 	_start_now_button.visible = false
 	_start_now_button.disabled = false
-	_status.text = _connected_text() if _connected else (OFFLINE_TEXT if Net.offline else "Not connected")
+	_status.text = "" if _connected else (OFFLINE_TEXT if Net.offline else "Not connected")
 	_show_room_box(false)

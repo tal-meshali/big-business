@@ -19,6 +19,8 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	root.get_window().size = Vector2i(720, 1560)
 	_net = root.get_node("Net")
+	# A new install opens on the welcome screen, which would cover the lobby.
+	_net.welcomed = true
 	_net.set_server_address("127.0.0.1:9")
 	change_scene_to_file("res://scenes/main.tscn")
 	await _until(func() -> bool: return current_scene != null and current_scene.name == "Main" and _net.unreachable and not current_scene._bots_button.disabled, 30.0)

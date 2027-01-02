@@ -50,7 +50,7 @@ Emotes offline: shown locally, bots never answer (same as today). Report, block 
 
 - No connection: "Vs bots" stays enabled and starts an offline game with the same 2 / 3 / 4 bot sheet (D28). Online-only buttons stay disabled. A calm line under the status says "Offline: bot games are practice and don't earn XP."
 - Connection comes back mid-game: the offline game carries on; nothing migrates to the server.
-- The tutorial can also run offline (fixed seed `TUTORIAL_SEED`, `autoAction` tie-break 0, seats rotated so the learner goes first), which means the coach works on a first launch without network. Worth doing in the same slice because a first launch with no network is exactly when it matters.
+- The tutorial can also run offline (fixed seed `TUTORIAL_SEED`, `autoAction` tie-break 0, seats rotated so the learner goes first), which means the coach works on a first launch without network. Worth doing in the same slice because a first launch with no network is exactly when it matters. *(Since D37 the tutorial runs only on the phone, from its own mid-game deal instead of the seed.)*
 - End of game: the result sheet shows places and dividends from the local result; the XP / quest lines (and the earnings report from PR #27) are replaced by the practice note.
 - Card looks: offline games use the standard deck and whatever skins and custom decks are already cached on the phone.
 

@@ -82,7 +82,7 @@ var _busy := false
 
 func _init() -> void:
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Shop", true)
+	var deed := UiTheme.panel(UiTheme.BAND, "Shop", true)
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
 	_deed_panel = deed["panel"]

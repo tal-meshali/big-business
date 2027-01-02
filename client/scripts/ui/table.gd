@@ -27,6 +27,7 @@ const FLY_TIME := 0.35
 ## Under the standings when there is no earnings report to show.
 const AWAY_TEXT := "You were away, so a bot finished this game for you. It paid no XP."
 const PRACTICE_TEXT := "Practice game: no XP or quests."
+const TUTORIAL_TEXT := "The shares in your hand counted too. Leaders were paid in gold, worth 3 a coin."
 const COIN_TIME := 0.3
 ## Height of the bottom bar's buttons (before _px).
 const BUTTON_H := 50
@@ -668,8 +669,7 @@ func _build_result_panel() -> void:
 	result_buttons.add_theme_constant_override("separation", _px(8))
 	result_box.add_child(result_buttons)
 	# With a receipt to show, the gold button leads on to the earnings
-	# report, which has its own Play again; otherwise (the tutorial, a
-	# watcher, a seat a bot finished) Play again is here. Leave is always
+	# report, which has its own Play again; otherwise (a watcher, a seat a bot finished) Play again is here. Leave is always
 	# one tap away.
 	_result_continue = _make_button(result_buttons, "Continue", _when_armed(_on_result_continue), "primary")
 	_result_again = _make_button(result_buttons, "Play again", _when_armed(_on_play_again), "primary")
@@ -819,8 +819,10 @@ func _sync_result_buttons() -> void:
 	if _result_continue == null:
 		return
 	var onward := _has_earnings()
-	_result_continue.visible = onward
-	_result_again.visible = not onward
+	# The tutorial leads on home, where the name step waits for a new player.
+	_result_continue.visible = onward or Net.tutorial_mode
+	_result_again.visible = not _result_continue.visible
+	_result_leave.visible = not Net.tutorial_mode
 
 
 func _when_armed(action: Callable) -> Callable:
@@ -831,6 +833,9 @@ func _when_armed(action: Callable) -> Callable:
 
 ## Standings to earnings report: the sheet swaps in over a night shade.
 func _on_result_continue() -> void:
+	if Net.tutorial_mode:
+		_on_leave()
+		return
 	if not _has_earnings() or _report_open:
 		return
 	_report_open = true
@@ -1362,38 +1367,45 @@ func _make_button(parent: Control, text: String, handler: Callable, kind := "") 
 func enable_coach() -> void:
 	if coach != null:
 		return
-	# Tutorial hints go above the prompt, so leave room for a third line
-	# from the start rather than growing the bar on the first hint.
-	_prompt.custom_minimum_size.y = maxf(_prompt.custom_minimum_size.y, _prompt_height(3))
 	coach = Coach.new()
 	coach.spot_provider = coach_spot
 	add_child(coach)
-	# Skipping lifts the first-turn restrictions straight away.
-	coach.finished.connect(func() -> void:
-		if not view.is_empty():
-			_render())
+	# Under the standings and everything else that opens over the table.
+	move_child(coach, _result_backdrop.get_index())
 
 
-## Screen area the coach points at for a step: "supply", "market", "hand",
-## "bar" or "plates" (an empty rect for none).
+## Screen area the coach points at for a step: "supply", "market",
+## "market_coins" (the share with the most coins), "portfolio", "tokens"
+## (the counts on your own plate) or "leave" (an empty rect for none).
 func coach_spot(key: String) -> Rect2:
 	match key:
 		"supply":
 			return _board.zone_rect(TableBoard.ZONE_SUPPLY).grow(10 * _s)
 		"market":
 			return _board.zone_rect(TableBoard.ZONE_MARKET).grow(8 * _s)
-		"hand":
-			var r := Rect2(_hand_layer.global_position, _hand_layer.size)
-			return r.merge(_bar.get_global_rect()).grow(-2 * _s)
-		"bar":
-			return _bar.get_global_rect().grow(-4 * _s)
-		"plates":
-			var r := Rect2()
-			for sv in _seat_views:
-				if sv.visible and sv != _me_view:
-					r = sv.get_global_rect() if r.size == Vector2.ZERO else r.merge(sv.get_global_rect())
-			return r.grow(8 * _s)
+		"portfolio":
+			var r := _board.zone_rect(TableBoard.ZONE_PORTFOLIO).grow(4 * _s)
+			# On tall phones the hand stands over the near edge.
+			var half := r.get_center().y
+			for cv in _hand_cards:
+				r.end.y = minf(r.end.y, maxf(_shown_rect(cv).position.y, half))
+			return r
+		"tokens":
+			return _me_view.pips_rect().grow(4 * _s)
+		"leave":
+			return _leave_button.get_global_rect()
+		"market_coins":
+			var richest: CardView = null
+			for cv in _market_row.get_children():
+				if cv is CardView and (richest == null or cv.coins > richest.coins):
+					richest = cv
+			return _shown_rect(richest).grow(5 * _s) if richest != null else Rect2()
 	return Rect2()
+
+
+## The screen rect round a card, its tilt and scale included.
+func _shown_rect(cv: CardView) -> Rect2:
+	return cv.get_global_transform() * Rect2(Vector2.ZERO, Vector2(CardView.W, CardView.H))
 
 
 # ---------------------------------------------------------------------------
@@ -1452,8 +1464,17 @@ func _on_leave() -> void:
 	if _leaving:
 		return
 	_leaving = true
+	if Net.tutorial_mode:
+		Net.tutorial_won = _won()
 	await Net.leave_match()
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+
+func _won() -> bool:
+	if view.get("result") == null:
+		return false
+	return view["result"].get("scores", []).any(func(sc: Dictionary) -> bool:
+		return int(sc.get("seat", -1)) == _my_seat and int(sc.get("rank", 0)) == 1)
 
 
 ## True while you hold a seat in a real game that is not over yet.
@@ -1490,15 +1511,9 @@ func _on_play_again() -> void:
 	if _leaving:
 		return
 	_leaving = true
-	_next_is_bots = Net.again_is_bots()
+	_next_is_bots = Net.bots_game
 	_result_backdrop.visible = false
 	_show_wait()
-	# WHY: the next game reuses this scene; a tutorial coach left attached
-	# would keep restricting moves and showing cards in a timed real game.
-	if coach != null:
-		coach.queue_free()
-		coach = null
-		_restriction = {}
 	_turns_announced = 0
 	# A new game starts with the usual two-line prompt again.
 	_prompt.custom_minimum_size.y = maxf(_px(38), _prompt_height(2))
@@ -1546,7 +1561,7 @@ func _on_error(message: String) -> void:
 func _on_events(_seq: int, events: Array) -> void:
 	_pending_events.append_array(events)
 	if coach != null:
-		coach.on_events(events)
+		coach.on_events(events, view)
 
 
 func _on_view(v: Dictionary) -> void:
@@ -1576,6 +1591,8 @@ func _on_view(v: Dictionary) -> void:
 
 func _process(_delta: float) -> void:
 	_step_reconnect_dots()
+	if coach != null:
+		coach.set_carrying(_drag.card != null)
 	if _ready_ends_msec > 0:
 		_update_countdown()
 	if view.is_empty():
@@ -1747,6 +1764,8 @@ func _legal(type: String, card_id: int = -1) -> bool:
 func _allowed(type: String, card_id: int = -1) -> bool:
 	if not _legal(type, card_id):
 		return false
+	if card_id >= 0 and _restriction.has("company") and _company_in_play(card_id) != int(_restriction["company"]):
+		return false
 	var take := String(_restriction.get("take", ""))
 	var play := String(_restriction.get("play", ""))
 	match type:
@@ -1767,10 +1786,24 @@ func _allowed(type: String, card_id: int = -1) -> bool:
 	return true
 
 
+## The company of a share in the Market or in your hand; -1 for any other.
+func _company_in_play(card_id: int) -> int:
+	var cards: Array = view.get("market", []).map(func(slot: Dictionary) -> Dictionary: return slot["card"])
+	if _my_seat >= 0:
+		cards += view["seats"][_my_seat].get("hand", [])
+	for card in cards:
+		if int(card["id"]) == card_id:
+			return int(card["company"])
+	return -1
+
+
 ## A hand card may be selected if the move the tutorial wants is possible with it.
 func _card_playable(card_id: int) -> bool:
-	if String(_restriction.get("play", "")) == "market":
-		return _allowed("play_market", card_id)
+	match String(_restriction.get("play", "")):
+		"market":
+			return _allowed("play_market", card_id)
+		"portfolio":
+			return _allowed("play_portfolio", card_id)
 	return _legal("play_portfolio", card_id)
 
 
@@ -1821,6 +1854,9 @@ func _announce_turn(phase: String) -> void:
 		# WHY only the first turns: after that the hint repeats the prompt
 		# and only covers the Market for longer.
 		_turns_announced += 1
+		# The coach says what to do, where the banner would land.
+		if coach != null:
+			return
 		_slam_banner("YOUR TURN", _turn_hint() if _turns_announced <= HINTED_TURNS else "")
 
 
@@ -2290,8 +2326,10 @@ func _update_prompt() -> void:
 			_prompt.text = _restriction["hint"]
 		elif not _legal("take_supply"):
 			_prompt.text = "Not enough capital to draw. Tap a Market share to take it and its coins."
+		elif _restriction.has("hint"):
+			_prompt.text = _restriction["hint"]
 		elif market_empty:
-			_prompt.text = _hinted("The Market is empty. Tap the supply to draw for free.")
+			_prompt.text = "The Market is empty. Tap the supply to draw for free."
 		elif free:
 			_prompt.text = "Draw for free or tap a Market share to take it and its coins."
 		else:
@@ -2325,11 +2363,6 @@ func _update_prompt() -> void:
 	_board.glow = glow
 
 
-func _hinted(text: String) -> String:
-	var hint := String(_restriction.get("hint", ""))
-	return text if hint.is_empty() else "%s\n%s" % [hint, text]
-
-
 func _render_result(seats: Array) -> void:
 	var result = view.get("result")
 	# Not over the wait for the next game (a resize renders the old view).
@@ -2343,12 +2376,15 @@ func _render_result(seats: Array) -> void:
 	# server's awards.ts); the standings say so in place of the report.
 	var mine: Dictionary = seats[_my_seat] if _my_seat >= 0 and _my_seat < seats.size() else {}
 	# Offline the note says why there is no report at all (D31).
-	if Net.is_local_game() and not Net.tutorial_mode:
+	if Net.tutorial_mode:
+		_result_away.text = TUTORIAL_TEXT
+		_result_away.visible = true
+	elif Net.is_local_game():
 		_result_away.text = PRACTICE_TEXT
 		_result_away.visible = true
 	else:
 		_result_away.text = AWAY_TEXT
-		_result_away.visible = bool(mine.get("isBot", false)) and not Net.tutorial_mode
+		_result_away.visible = bool(mine.get("isBot", false))
 	for child in _result_rows.get_children():
 		_result_rows.remove_child(child)
 		child.queue_free()

@@ -112,6 +112,12 @@ var display_name: String = ""
 ## Set by the lobby from the account's answer and kept in the settings, so
 ## the next launch and an offline one know it too.
 var named: bool = false
+## True once the player has been through the welcome screen (WelcomeScreen)
+## or has a name, so it shows on a first launch only. Kept in the settings.
+var welcomed: bool = false
+## True after a tutorial that was played to its end and won. The lobby
+## reads it once, to greet the player by it.
+var tutorial_won: bool = false
 ## The account's swag tier (SwagTier.FOUNDER, SwagTier.DESIGNER or ""), from
 ## get_profile, and from the saved profile until it answers (cached_profile).
 var swag: String = ""
@@ -154,6 +160,9 @@ var _reconnect_attempts: int = 0
 ## Counts leave_match calls, so a reconnect can tell the player left the
 ## game while it was trying.
 var _leave_count: int = 0
+## A sign_in under way, and whether another was asked for meanwhile.
+var _signing_in := false
+var _sign_in_again := false
 ## The match a join was last asked for, and _leave_count at the time: the
 ## messages of a join the player has since backed out of are not theirs.
 var _joining_id: String = ""
@@ -234,6 +243,7 @@ func _load_settings() -> void:
 			scheme = cfg.get_value("server", "scheme", scheme)
 		display_name = cfg.get_value("player", "name", "")
 		named = bool(cfg.get_value("player", "named", false))
+		welcomed = bool(cfg.get_value("player", "welcomed", false))
 		for id in cfg.get_value("social", "muted", PackedStringArray()):
 			muted[String(id)] = true
 		provider = String(cfg.get_value("player", "provider", ""))
@@ -251,6 +261,7 @@ func save_settings() -> void:
 	cfg.set_value("server", "default", AppInfo.SERVER_ADDRESS)
 	cfg.set_value("player", "name", display_name)
 	cfg.set_value("player", "named", named)
+	cfg.set_value("player", "welcomed", welcomed)
 	cfg.set_value("player", "provider", provider)
 	cfg.set_value("player", "look", look)
 	cfg.set_value("social", "muted", PackedStringArray(muted.keys()))
@@ -566,18 +577,27 @@ func play_bots(count: int) -> bool:
 	return true
 
 
-## True when Play again starts a game against bots: after one, and after the
-## tutorial, whose player should not meet a wait right after the rules.
-func again_is_bots() -> bool:
-	return bots_game or tutorial_mode
+## Whether this launch opens on the welcome screen. WHY `named` too: players
+## from before there was one have a name, and are not new.
+func wants_welcome() -> bool:
+	return not welcomed and not named
+
+
+## Called once the player is past it: the tutorial was played or left, or
+## they know the game. WHY not on the tap that deals the tutorial: an app
+## closed in the middle of the first game should offer it again.
+func finish_welcome() -> void:
+	if not welcomed:
+		welcomed = true
+		save_settings()
 
 
 ## Leaves the finished game and starts the next: a game against bots with
-## bot_count of them (again_is_bots), or else a quick play. False when it could not, or
+## bot_count of them after one, or else a quick play. False when it could not, or
 ## when leave_match was called meanwhile (the player backed out).
 func play_again() -> bool:
 	# WHY read first: leaving the match forgets what kind of game it was.
-	var bots := again_is_bots()
+	var bots := bots_game
 	# After an offline game: on the server if it is back, since games there
 	# count (D31), else another game on the phone. A player with no name
 	# yet stays offline: the lobby asks for one before online play.
@@ -615,7 +635,8 @@ func is_local_game() -> bool:
 ## WHY true at once: there is nobody to wait for; the first view follows
 ## on the next frame, after the caller has heard back.
 func play_offline(count: int) -> bool:
-	await _leave_for_local()
+	await leave_match()
+	tutorial_won = false
 	bot_count = clampi(count, MIN_BOTS, MAX_BOTS)
 	save_settings()
 	tutorial_mode = false
@@ -624,19 +645,18 @@ func play_offline(count: int) -> bool:
 	return true
 
 
-## The tutorial on this phone: the same fixed game the server deals.
-func start_offline_tutorial() -> bool:
-	await _leave_for_local()
+## The tutorial: a short game against two bots, already under way
+## (TutorialDeal), with the coach on. WHY always on this phone: a new player
+## is playing at once, whether or not the server has answered yet.
+func start_tutorial() -> bool:
+	# WHY even with no game on: it also calls off a game still being looked
+	# for (_leave_count), whose views would land on this table.
+	await leave_match()
+	tutorial_won = false
 	tutorial_mode = true
 	bots_game = false
 	_start_local(0, true)
 	return true
-
-
-## A local game never shares the phone with a server match.
-func _leave_for_local() -> void:
-	if not match_id.is_empty() or local_game != null:
-		await leave_match()
 
 
 func _start_local(count: int, tutorial: bool) -> void:
@@ -650,6 +670,8 @@ func _start_local(count: int, tutorial: bool) -> void:
 		if lm != local_game:
 			return
 		last_view = v
+		if tutorial and v.get("phase") == "ended":
+			finish_welcome()
 		view_updated.emit(v))
 	lm.events_ready.connect(func(seq: int, events: Array) -> void:
 		if lm == local_game:
@@ -667,51 +689,44 @@ func _start_local(count: int, tutorial: bool) -> void:
 			_show_room_look(mine, true)
 	# An account that never chose a name holds a random one; it is not shown.
 	var who := display_name if named and not display_name.is_empty() else "You"
+	# WHY not the starter look before the first sign-in: with no account id it
+	# comes out as the same rabbit Intern Ivy is.
+	lm.look = AvatarLook.normalize({"kind": "person"}) if look.is_empty() and user_id.is_empty() else my_look()
 	lm.start.call_deferred(count, who, tutorial)
-
-
-## Start a solo tutorial game against two slow bots with no timer.
-func start_tutorial() -> bool:
-	if not await _ready_to_play():
-		return false
-	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "quick_play", JSON.stringify({"tutorial": true}))
-	if rpc.is_exception():
-		server_error.emit("tutorial failed: %s" % rpc.get_exception().message)
-		return false
-	var data: Dictionary = JSON.parse_string(rpc.payload)
-	tutorial_mode = true
-	var ok := await _join_match(String(data.get("matchId", "")))
-	if not ok:
-		tutorial_mode = false
-	return ok
 
 
 ## Create a private room. Returns the room code, or "" on failure.
 func create_room(step_seconds: int = 30, max_seats: int = 7) -> String:
-	if not await _ready_to_play():
+	var leaves := _leave_count
+	if not await _ready_to_play(leaves) or leaves != _leave_count:
 		return ""
 	var payload := JSON.stringify({"stepSeconds": step_seconds, "maxSeats": max_seats})
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "create_room", payload)
+	if leaves != _leave_count:
+		return ""
 	if rpc.is_exception():
 		server_error.emit("create room failed: %s" % rpc.get_exception().message)
 		return ""
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	var code := String(data.get("code", ""))
-	if not await _join_match(String(data.get("matchId", "")), code):
+	if not await _join_match(String(data.get("matchId", "")), code, false, leaves):
 		return ""
 	return code
 
 
 ## Join a private room by its 6-character code.
 func join_room(code: String) -> bool:
-	if not await _ready_to_play():
+	var leaves := _leave_count
+	if not await _ready_to_play(leaves) or leaves != _leave_count:
 		return false
 	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "join_room", JSON.stringify({"code": code.to_upper().strip_edges()}))
+	if leaves != _leave_count:
+		return false
 	if rpc.is_exception():
 		server_error.emit("room not found")
 		return false
 	var data: Dictionary = JSON.parse_string(rpc.payload)
-	return await _join_match(String(data.get("matchId", "")), String(data.get("code", "")))
+	return await _join_match(String(data.get("matchId", "")), String(data.get("code", "")), false, leaves)
 
 
 ## Lets a tap that needs the server ride out a quiet reconnect; says so
@@ -830,6 +845,8 @@ func watch_friend(target_user_id: String) -> bool:
 
 func leave_match() -> void:
 	_leave_count += 1
+	if tutorial_mode:
+		finish_welcome()
 	if local_game != null:
 		local_game.set_process(false)
 		local_game.queue_free()
@@ -1844,6 +1861,30 @@ func _switch_to_social(name: String, token: String) -> bool:
 		return false
 	account_switched.emit(name)
 	return true
+
+
+## The first sign-in, as the lobby starts it: answers with `connected` or
+## `connection_failed`, and keeps trying on its own after a server that was
+## not reached. A refusal keeps its reason on screen instead.
+## WHY one at a time: the tutorial can be played and left while it runs, and
+## a second one from the new lobby would overwrite its session. A call
+## meanwhile (the address changed) signs in again once it is through.
+func sign_in() -> void:
+	if _signing_in:
+		_sign_in_again = true
+		return
+	_signing_in = true
+	var ok := await connect_preferred()
+	while _sign_in_again:
+		_sign_in_again = false
+		ok = await connect_preferred()
+	_signing_in = false
+	if not ok and not last_refused:
+		keep_trying()
+
+
+func is_signing_in() -> bool:
+	return _signing_in
 
 
 ## Connects with the remembered provider when a token provider is available

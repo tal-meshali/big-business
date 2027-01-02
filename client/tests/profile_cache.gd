@@ -15,6 +15,8 @@ func _init() -> void:
 func _run() -> void:
 	create_timer(30.0, true, false, true).timeout.connect(_fail.bind("timed out"))
 	_net = root.get_node("Net")
+	# A new install opens on the welcome screen, which would cover the lobby.
+	_net.welcomed = true
 	_saved_address = _net.server_address()
 	# Nothing listens on port 9: no answer will come.
 	_net.set_server_address("127.0.0.1:9")

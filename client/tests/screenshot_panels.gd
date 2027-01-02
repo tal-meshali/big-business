@@ -43,7 +43,7 @@ func _run() -> void:
 	await _settle()
 	for b in main._buttons:
 		b.disabled = false
-	main._status.text = "Connected as Tal"
+	main._status.text = ""
 
 	main._quests_panel.apply_profile(_profile())
 	main._quests_panel.visible = true
@@ -174,7 +174,7 @@ func _run() -> void:
 	await _shot(out_dir, "join_retry_keyboard")
 	main._code_edit.release_focus()
 	main.keyboard_override = -1.0
-	main._status.text = main._connected_text()
+	main._status.text = ""
 	main._join_sheet.visible = false
 
 	root.get_node("Net").bot_count = 3

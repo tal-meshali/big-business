@@ -55,7 +55,7 @@ func _ready() -> void:
 func _build() -> void:
 	# The night panel supplies the look; this container only positions it.
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Friends", true)
+	var deed := UiTheme.panel(UiTheme.BAND, "Friends", true)
 	add_child(deed["panel"])
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", UiTheme.dp(8))

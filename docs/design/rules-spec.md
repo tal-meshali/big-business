@@ -59,7 +59,7 @@ After the Play step, regulator tokens are re-evaluated (section 4), the turn end
 - Default 30 seconds per step (60 per turn) for random matches; private rooms may choose 20, 30, 60 or 120 seconds, or off.
 - When the timer expires, the server plays the **auto-move** (section 8) for the current step and records it as a system action.
 - A seat that auto-moves on 3 consecutive turns is converted to a bot for the rest of the game. A returning player may reclaim the seat when it is their turn again.
-- Real games open with a 4-second get-ready countdown showing the seat order; nobody may act during it, and the first step's timer starts when it ends. The tutorial has no countdown (its coach opens with a welcome card).
+- Real games open with a 4-second get-ready countdown showing the seat order; nobody may act during it, and the first step's timer starts when it ends. The tutorial has no countdown (its coach opens the table with two lines to tap through).
 
 ### 3.4 Forfeit
 
@@ -118,7 +118,7 @@ The engine has two policies. Both only ever return a legal action.
 
 ### 8.1 Simple auto-move (timeouts and tutorial bots)
 
-`autoAction` in `server/src/engine/auto.ts` gives one deterministic move per step. It plays for a human whose step timer expires (tie-break 0) and for the tutorial's bots (tie-break 0), because the tutorial's coach steps are scripted against a fixed seed and this exact behaviour.
+`autoAction` in `server/src/engine/auto.ts` gives one deterministic move per step. It plays for a human whose step timer expires (tie-break 0) and for the tutorial's bots (tie-break 0), because the tutorial's deal (`TutorialDeal`, D37) is worked out against this exact behaviour.
 
 Take step:
 1. If any Market share is takeable and carries at least 2 coins, take the one with the most coins (tie: the company the player already has the most of).

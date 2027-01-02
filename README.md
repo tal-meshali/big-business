@@ -43,7 +43,7 @@ In the app, keep the server as `127.0.0.1` (or type `https://your.domain` for a 
 
 Phase 0 complete: decisions, theme, rules spec, engine with tests, match handler, client spike.
 
-Tutorial: "How to play" in the lobby starts a solo game against two slow bots with no timer and a coach overlay that explains each rule as it first matters. Covered by the smoke test, a headless end-to-end run, and CI.
+Tutorial: a first launch opens on a welcome screen whose one button deals it, and More in the lobby plays it again (decision D37). It is the last three turns of a game against two bots, played on the phone with no server and no timer, with a coach that says one short line at a time. Covered by the smoke test and a headless run that plays every line (`client/tests/e2e_tutorial.gd`), both in CI.
 
 Phase 1 (playable core), cloud-doable parts complete: live end-to-end tests against Nakama (Node client and the real Godot client), a designed portrait table with seat oval, hand fan, contextual actions, event animations and a dividend-day sequence, production deployment files, and CI that runs the whole stack. Placeholder renders are in `docs/screenshots/`.
 

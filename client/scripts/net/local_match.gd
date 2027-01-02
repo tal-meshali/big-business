@@ -12,14 +12,15 @@ signal view_ready(view: Dictionary)
 signal events_ready(seq: int, events: Array)
 signal refused(message: String)
 
-## Same numbers as server/src/match/state.ts and actions.ts.
+## Same numbers as server/src/match/state.ts and actions.ts, but for the
+## tutorial, which is only played here (TutorialDeal).
 const GET_READY_MS := 4000
 const BOT_THINK_MS := 900
-const TUTORIAL_BOT_THINK_MS := 1800
+## WHY slower than in a game: the coach says a line about what a bot did.
+const TUTORIAL_BOT_THINK_MS := 1600
 const AUTO_MOVES_TO_BOT := 3
-## server/src/match/protocol.ts: DEFAULT_PARAMS.stepSeconds and TUTORIAL_SEED.
+## server/src/match/protocol.ts: DEFAULT_PARAMS.stepSeconds.
 const STEP_SECONDS := 30
-const TUTORIAL_SEED := 20260928
 const BOT_NAMES := ["Intern Ivy", "Analyst Avi", "Broker Bo", "Auditor Ada", "CEO Cal", "Investor Ines"]
 ## The player's seat id; bots are "bot:0", "bot:1"… as on the server.
 const PLAYER_ID := "local:player"
@@ -45,7 +46,7 @@ var _away_since := 0
 
 
 ## Seats the player and `bots` bots and deals. The tutorial ignores `bots`:
-## it is always the fixed three-seat game the coach is written against.
+## it is always the three-seat game under way that TutorialDeal sets up.
 func start(bots: int, player_name: String, is_tutorial: bool) -> void:
 	tutorial = is_tutorial
 	_rng.randomize()
@@ -54,19 +55,14 @@ func start(bots: int, player_name: String, is_tutorial: bool) -> void:
 	for i in seat_count - 1:
 		defs.append({"id": "bot:%d" % i, "name": BOT_NAMES[i % BOT_NAMES.size()], "isBot": true})
 	# WHY 31 bits: the server's seeds are Math.floor(Math.random() * 0x7fffffff).
-	var game_seed := TUTORIAL_SEED if tutorial else _rng.randi_range(1, 0x7FFFFFFE)
-	# WHY no countdown in the tutorial: its coach opens with a welcome card.
+	var game_seed := _rng.randi_range(1, 0x7FFFFFFE)
+	# WHY no countdown in the tutorial: the learner is to play at once.
 	var ready_ms := 0 if tutorial else GET_READY_MS
 	var first_turn_at := _now() + ready_ms
-	game = Rules.create_game(defs, game_seed, {"stepSeconds": 0 if tutorial else step_seconds}, first_turn_at)
+	game = TutorialDeal.make(defs) if tutorial else Rules.create_game(defs, game_seed, {"stepSeconds": step_seconds}, first_turn_at)
 	_play_starts_at = first_turn_at if ready_ms > 0 else 0
-	# The deal shuffles the seats. WHY rotate in the tutorial: the learner
-	# goes first so the coach can explain the opening draw (handler.ts).
+	# The deal shuffles the seats.
 	_seat = _player_seat()
-	if tutorial and _seat > 0:
-		var dealt: Array = game["seats"]
-		game["seats"] = dealt.slice(_seat) + dealt.slice(0, _seat)
-		_seat = 0
 	_bot_act_at = first_turn_at + _think_ms()
 	_inbox.clear()
 	_send_view()
@@ -159,8 +155,8 @@ func _process(_delta: float) -> void:
 	# Bots and timeouts.
 	var active: Dictionary = game["seats"][game["active"]]
 	if active["isBot"] and now >= _bot_act_at:
-		# WHY two bots: the tutorial's coach is written against the simple
-		# policy with tie-break 0 (handler.ts), real games use the heuristic bot.
+		# WHY two bots: TutorialDeal is worked out against the simple policy,
+		# which always plays the same; real games use the heuristic bot.
 		var action := RulesAuto.auto_action(game, 0.0) if tutorial else RulesBot.bot_action(game, _rng.randf)
 		if not _apply(game["active"], action, "bot"):
 			_stuck(action)

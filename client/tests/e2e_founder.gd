@@ -234,7 +234,7 @@ func _run() -> void:
 	_check(await net.play_offline(2), "the host starts an offline game")
 	_check(companies_script.name_of(1) == "Leafline Grocers" and companies_script.picture_of(1) != null, "offline game: own companies and picture show")
 	await net.leave_match()
-	_check(await net.start_offline_tutorial(), "the offline tutorial starts")
+	_check(await net.start_tutorial(), "the tutorial starts")
 	_check(companies_script.room_companies.is_empty(), "the tutorial keeps the standard companies")
 	await net.leave_match()
 

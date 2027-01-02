@@ -112,6 +112,12 @@ var display_name: String = ""
 ## Set by the lobby from the account's answer and kept in the settings, so
 ## the next launch and an offline one know it too.
 var named: bool = false
+## True once the player has been through the welcome screen (WelcomeScreen)
+## or has a name, so it shows on a first launch only. Kept in the settings.
+var welcomed: bool = false
+## How the tutorial just played ended: "" (none, or left early), "played"
+## or "won". The lobby reads it once, to greet the player by it.
+var tutorial_outcome: String = ""
 ## The account's swag tier (SwagTier.FOUNDER, SwagTier.DESIGNER or ""), from
 ## get_profile, and from the saved profile until it answers (cached_profile).
 var swag: String = ""
@@ -234,6 +240,7 @@ func _load_settings() -> void:
 			scheme = cfg.get_value("server", "scheme", scheme)
 		display_name = cfg.get_value("player", "name", "")
 		named = bool(cfg.get_value("player", "named", false))
+		welcomed = bool(cfg.get_value("player", "welcomed", false))
 		for id in cfg.get_value("social", "muted", PackedStringArray()):
 			muted[String(id)] = true
 		provider = String(cfg.get_value("player", "provider", ""))
@@ -251,6 +258,7 @@ func save_settings() -> void:
 	cfg.set_value("server", "default", AppInfo.SERVER_ADDRESS)
 	cfg.set_value("player", "name", display_name)
 	cfg.set_value("player", "named", named)
+	cfg.set_value("player", "welcomed", welcomed)
 	cfg.set_value("player", "provider", provider)
 	cfg.set_value("player", "look", look)
 	cfg.set_value("social", "muted", PackedStringArray(muted.keys()))
@@ -566,18 +574,24 @@ func play_bots(count: int) -> bool:
 	return true
 
 
-## True when Play again starts a game against bots: after one, and after the
-## tutorial, whose player should not meet a wait right after the rules.
-func again_is_bots() -> bool:
-	return bots_game or tutorial_mode
+## Whether this launch opens on the welcome screen. WHY `named` too: players
+## from before there was one have a name, and are not new.
+func wants_welcome() -> bool:
+	return not welcomed and not named
+
+
+func finish_welcome() -> void:
+	if not welcomed:
+		welcomed = true
+		save_settings()
 
 
 ## Leaves the finished game and starts the next: a game against bots with
-## bot_count of them (again_is_bots), or else a quick play. False when it could not, or
+## bot_count of them after one, or else a quick play. False when it could not, or
 ## when leave_match was called meanwhile (the player backed out).
 func play_again() -> bool:
 	# WHY read first: leaving the match forgets what kind of game it was.
-	var bots := again_is_bots()
+	var bots := bots_game
 	# After an offline game: on the server if it is back, since games there
 	# count (D31), else another game on the phone. A player with no name
 	# yet stays offline: the lobby asks for one before online play.
@@ -624,9 +638,12 @@ func play_offline(count: int) -> bool:
 	return true
 
 
-## The tutorial on this phone: the same fixed game the server deals.
-func start_offline_tutorial() -> bool:
+## The tutorial: a short game against two bots, already under way
+## (TutorialDeal), with the coach on. WHY always on this phone: a new player
+## is playing at once, whether or not the server has answered yet.
+func start_tutorial() -> bool:
 	await _leave_for_local()
+	tutorial_outcome = ""
 	tutorial_mode = true
 	bots_game = false
 	_start_local(0, true)
@@ -668,22 +685,6 @@ func _start_local(count: int, tutorial: bool) -> void:
 	# An account that never chose a name holds a random one; it is not shown.
 	var who := display_name if named and not display_name.is_empty() else "You"
 	lm.start.call_deferred(count, who, tutorial)
-
-
-## Start a solo tutorial game against two slow bots with no timer.
-func start_tutorial() -> bool:
-	if not await _ready_to_play():
-		return false
-	var rpc: NakamaAPI.ApiRpc = await client.rpc_async(session, "quick_play", JSON.stringify({"tutorial": true}))
-	if rpc.is_exception():
-		server_error.emit("tutorial failed: %s" % rpc.get_exception().message)
-		return false
-	var data: Dictionary = JSON.parse_string(rpc.payload)
-	tutorial_mode = true
-	var ok := await _join_match(String(data.get("matchId", "")))
-	if not ok:
-		tutorial_mode = false
-	return ok
 
 
 ## Create a private room. Returns the room code, or "" on failure.

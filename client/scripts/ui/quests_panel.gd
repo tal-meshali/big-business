@@ -43,7 +43,7 @@ var _status_is_hint := true
 func _init() -> void:
 	# The cream sheet of Friends, Shop and Clubs.
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var deed := UiTheme.panel(preload("res://scripts/ui/dealer_hand.gd").VIOLET, "Quests", true)
+	var deed := UiTheme.panel(UiTheme.BAND, "Quests", true)
 	deed["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(deed["panel"])
 	var column := VBoxContainer.new()

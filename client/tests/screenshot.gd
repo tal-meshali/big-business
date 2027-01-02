@@ -204,13 +204,13 @@ func _run() -> void:
 	var tall = load("res://scenes/main.tscn").instantiate()
 	root.add_child(tall)
 	tall._apply_progress({"xp": 120, "level": 2, "gamesPlayed": 3, "wins": 1, "streak": 4}, true)
-	tall._status.text = "Connected as Tal"
+	tall._status.text = ""
 	net.display_name = "Tal"
 	tall._set_named(true)
 	await _settle()
 	for b in tall._buttons:
 		b.disabled = false
-	tall._status.text = "Connected as Tal"
+	tall._status.text = ""
 	await _settle()
 	await _save(out_dir + "/lobby_tall.png")
 	tall._more_sheet.visible = true
@@ -262,7 +262,7 @@ func _run() -> void:
 	await process_frame
 	coached._on_view(opening)
 	await _settle()
-	coached.coach._on_got_it()
+	coached.coach.go_on()
 	await _settle()
 	await _save(out_dir + "/coach_tall.png")
 	coached.queue_free()

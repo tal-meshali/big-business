@@ -34,6 +34,8 @@ const TAG := Color("#D3CBF2")
 const NIGHT := Color("#120C2E")
 const ROYAL := Color("#2B1D73")
 const ROYAL_GLOW := Color("#4C34C9")
+## The title band of the lobby's sheets.
+const BAND := Color("#7634CC")
 const VIOLET := Color("#6A4CF0")
 const GOLD := Color("#FFC83D")
 const GOLD_DEEP := Color("#F09A00")

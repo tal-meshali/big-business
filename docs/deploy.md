@@ -43,10 +43,10 @@ All three run without any account: the shop says it "opens soon", no push is sen
 
 - **Shop (RevenueCat, decision D34)**: coin stacks and Founder for money, card backs and table felts for coins. `docs/store-setup.md` has every step: products, RevenueCat, keys, webhook and free test purchases. On the server it needs the *secret* API key in `REVENUECAT_API_KEY` and a random `REVENUECAT_WEBHOOK_AUTH`. The client buys through the store plugin and calls `sync_purchases`; the server reads the purchases back from RevenueCat, keeps unlocks in a server-only `purchases` row and pays each coin purchase once (`coin_purchases`). The webhook triggers the same read, so a forged event cannot grant anything; a refund event can only take back coins of a purchase on record.
 - **"Your turn" push (FCM)**: in the Firebase project, create a service account with the "Firebase Cloud Messaging API Admin" role and download its JSON key. Copy `project_id`, `client_email` and `private_key` (one line, `\n` escapes kept) into `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` and `FCM_PRIVATE_KEY`. The server sends a push when a turn starts for a player who is away from the match, in untimed games or steps of 30 seconds or more, at most once per `pushCooldownMinutes` per player and match. The client side (plugin, permission prompt, token) is `client/scripts/net/push_tokens.gd`.
-- **Remote Config**: switches in Nakama storage (`server/src/match/remote_config.ts`): `shopEnabled`, `pushEnabled`, `pushCooldownMinutes`, `tutorialAutoRoute`, `quickPlayWaitSeconds`, `designerEnabled`, `companiesEnabled`, `plusEnabled`, and the game XP rates `xpGameBase` (20) and `xpPerCoin` (2). Change them without a release:
+- **Remote Config**: switches in Nakama storage (`server/src/match/remote_config.ts`): `shopEnabled`, `pushEnabled`, `pushCooldownMinutes`, `tutorialAutoRoute` (only builds from before D37 read it), `quickPlayWaitSeconds`, `designerEnabled`, `companiesEnabled`, `plusEnabled`, and the game XP rates `xpGameBase` (20) and `xpPerCoin` (2). Change them without a release:
 
   ```
-  curl -X POST "https://<domain>/v2/rpc/set_remote_config?http_key=$NAKAMA_HTTP_KEY&unwrap" -d '{"tutorialAutoRoute": true}'
+  curl -X POST "https://<domain>/v2/rpc/set_remote_config?http_key=$NAKAMA_HTTP_KEY&unwrap" -d '{"quickPlayWaitSeconds": 15}'
   ```
 
   Unknown keys are dropped and numbers clamped; the answer is the whole config. Players read it with `get_remote_config` on every sign-in.

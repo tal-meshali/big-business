@@ -1,11 +1,17 @@
 extends SceneTree
-## Headless end-to-end run of the tutorial through the real table scene and
-## coach against a running Nakama at 127.0.0.1:7350. Dismisses each coach
-## card, then plays a sensible move (the coached one while the first turns
-## are restricted), until dividend day.
+## A first launch without a server, headless: every line of play of the
+## tutorial's deal is won by the learner (TutorialDeal), then the welcome
+## screen's button opens the table, the coach leads through the first two
+## turns with only its own moves possible, and dividend day leads home.
 ## Run: godot --headless --path client --script res://tests/e2e_tutorial.gd
-## With `-- --offline` it plays the tutorial on the phone (Net.start_offline_tutorial)
-## with no server, its bots sped up; the coach must see the same game.
+## WHY no server: the tutorial is played on the phone, whatever the network.
+
+const SPEED := 20.0
+## Least lead over the second player in any line: a clear win.
+const MIN_LEAD := 4
+
+var _net: Node
+var _saved: Array = []
 
 
 func _init() -> void:
@@ -13,140 +19,189 @@ func _init() -> void:
 
 
 func _run() -> void:
-	var net: Node = root.get_node("Net")
-	var offline := OS.get_cmdline_user_args().has("--offline")
-	if offline:
-		net.local_overrides = {"speed": 20.0}
-		if not await net.start_offline_tutorial():
-			print("E2E TUTORIAL FAILED: start_offline_tutorial")
-			quit(1)
-			return
-	else:
-		net.host = "127.0.0.1"
-		if not await net.connect_to_server():
-			print("E2E TUTORIAL FAILED: could not connect")
-			quit(1)
-			return
-		if not await net.start_tutorial():
-			print("E2E TUTORIAL FAILED: start_tutorial")
-			quit(1)
-			return
-	var table = load("res://scenes/table.tscn").instantiate()
-	root.add_child(table)
-	if table.coach == null:
-		print("E2E TUTORIAL FAILED: coach not attached in tutorial mode")
-		quit(1)
+	_net = root.get_node("Net")
+	_saved = [_net.server_address(), _net.welcomed, _net.named]
+	if not _check_every_line():
 		return
-	# Listening before the first view, which offline comes on the next frame.
-	var shown: Array = []
-	table.coach.step_shown.connect(func(id: String) -> void: shown.append(id))
-	await process_frame
-	if offline:
-		# The server's deal of TUTORIAL_SEED with the learner rotated first
-		# (createGame in server/src/engine, handler.ts startGame).
-		var first: Dictionary = net.last_view
-		var hand: Array = first["seats"][0].get("hand", []).map(func(c: Dictionary) -> int: return int(c["id"]))
-		if int(first["you"]) != 0 or int(first["active"]) != 0 or hand != [24, 7, 27]:
-			print("E2E TUTORIAL FAILED: not the server's tutorial deal: you=%s active=%s hand=%s" % [first["you"], first["active"], hand])
-			quit(1)
-			return
-	var errors := 0
-	net.server_error.connect(func(m: String) -> void:
-		errors += 1
-		print("server error: ", m))
-
-	var started := Time.get_ticks_msec()
-	var acted_seq := -1
-	var my_plays := 0
-	var forced_seen := []
-	# WHY: tutorial bots think 1.8 s per step on purpose; a 60-turn game spends
-	# about three minutes on them alone.
-	while Time.get_ticks_msec() - started < 360000:
-		await create_timer(0.15).timeout
-		if table.coach.visible:
-			table.coach._on_got_it()
-			continue
-		if table._animating:
-			continue
-		var v: Dictionary = table.view
-		if v.is_empty():
-			continue
-		if v.get("phase") == "ended":
-			break
-		if int(v.get("active", -1)) != int(v.get("you", -2)) or int(v.get("seq", 0)) == acted_seq:
-			continue
-		acted_seq = int(v["seq"])
-		var forced: Dictionary = table._restriction
-		if not forced.is_empty():
-			forced_seen.append("%d:%s" % [Coach.my_turn_index(v), forced.get("take", forced.get("play", ""))])
-		if forced.get("take", "") == "supply":
-			table._on_draw_pressed()
-		elif v.get("phase") == "take":
-			# Prefer a market share with coins, else draw, else any market share.
-			var best_id := -1
-			var best_coins := 0
-			for slot in v.get("market", []):
-				var id := int(slot["card"]["id"])
-				if int(slot.get("coins", 0)) > best_coins and table._legal("take_market", id):
-					best_coins = int(slot["coins"])
-					best_id = id
-			if best_id >= 0:
-				table._on_market_card_pressed(best_id)
-			elif table._legal("take_supply"):
-				table._on_draw_pressed()
-			else:
-				for slot in v.get("market", []):
-					var id := int(slot["card"]["id"])
-					if table._legal("take_market", id):
-						table._on_market_card_pressed(id)
-						break
-		else:
-			var hand: Array = v["seats"][int(v["you"])].get("hand", [])
-			if hand.is_empty():
-				continue
-			# Alternate: sell a sellable card every other turn so the Market fills up.
-			my_plays += 1
-			var pick := -1
-			if forced.get("play", "") == "portfolio":
-				pass
-			elif forced.get("play", "") == "market" or my_plays % 2 == 0:
-				for card in hand:
-					if table._legal("play_market", int(card["id"])):
-						pick = int(card["id"])
-						break
-			if pick >= 0:
-				table._on_hand_card_pressed(pick)
-				await process_frame
-				table._on_sell_pressed()
-			else:
-				table._on_hand_card_pressed(int(hand[0]["id"]))
-				await process_frame
-				table._on_keep_pressed()
-
-	var v: Dictionary = table.view
-	if v.get("phase") != "ended":
-		print("E2E TUTORIAL FAILED: timeout; steps %s" % [shown])
-		quit(1)
-		return
-	# Let the dividend animation and final coach card run.
-	for i in 40:
-		await create_timer(0.1).timeout
-		if table.coach.visible:
-			table.coach._on_got_it()
-	print("tutorial finished after %d turns; coach steps: %s; forced moves: %s; errors %d" % [int(v["turn"]), shown, forced_seen, errors])
-	if forced_seen.size() != 4 or forced_seen[0] != "1:supply" or forced_seen[1] != "1:portfolio" or not String(forced_seen[3]).ends_with(":market"):
-		print("E2E TUTORIAL FAILED: first two turns should be coached, got %s" % [forced_seen])
-		quit(1)
-		return
-	var required := ["welcome", "first_take", "first_play", "first_sell", "dividend"]
-	for id in required:
-		if not shown.has(id):
-			print("E2E TUTORIAL FAILED: missing step ", id)
-			quit(1)
-			return
-	if shown.size() < 6 or errors > 0:
-		print("E2E TUTORIAL FAILED: too few steps or server errors")
-		quit(1)
-		return
+	_net.local_overrides = {"speed": SPEED}
+	Engine.time_scale = 4.0
+	# Nothing listens on port 9, so every sign-in fails fast.
+	_net.set_server_address("127.0.0.1:9")
+	_net.welcomed = false
+	_net.named = false
+	change_scene_to_file("res://scenes/main.tscn")
+	if not await _until(func() -> bool: return current_scene != null and current_scene.name == "Main", 5.0):
+		return _fail("the lobby did not open")
+	var welcome: WelcomeScreen = current_scene._welcome
+	if welcome == null or not welcome.is_visible_in_tree():
+		return _fail("a first launch should open on the welcome screen")
+	welcome._play.pressed.emit()
+	if not await _until(func() -> bool: return current_scene != null and current_scene.name == "Table" and not current_scene.view.is_empty(), 5.0):
+		return _fail("Deal me in should open the table with no server")
+	var table: Control = current_scene
+	var coach: Coach = table.coach
+	if coach == null:
+		return _fail("the tutorial should have its coach")
+	if not await _until(coach.is_touring, 2.0):
+		return _fail("the coach should open with its tour")
+	for i in Coach.TOUR.size():
+		if String(coach._step.get("id")) != Coach.TOUR[i]["id"]:
+			return _fail("line %d of the tour should be %s, got %s" % [i, Coach.TOUR[i]["id"], coach._step])
+		coach.go_on()
+	# The first turns: what the coach asks for is the only move there is.
+	var moves := [["take_market", Coach.KEEP_COMPANY], ["play_portfolio", Coach.KEEP_COMPANY], ["take_supply", -1], ["play_market", Coach.SELL_COMPANY]]
+	var ids := ["take_market", "keep", "draw", "sell"]
+	for i in moves.size():
+		if not await _until(_my_move.bind(table), 20.0):
+			return _fail("never got to coached move %d" % i)
+		if coach._step.get("id") != ids[i]:
+			return _fail("coached move %d should show %s, got %s" % [i, ids[i], coach._step])
+		var open := _open_moves(table)
+		if open.is_empty() or open.any(func(m: Array) -> bool: return m != moves[i]):
+			return _fail("coached move %d should be %s only, got %s" % [i, moves[i], open])
+		_play(table, moves[i])
+		if not await _until(func() -> bool: return not _my_move(table), 5.0):
+			return _fail("coached move %d was not played" % i)
+	# The last turn is free: play the first move there is, twice.
+	for i in 2:
+		if not await _until(_my_move.bind(table), 20.0):
+			return _fail("never got to the last turn")
+		if _open_moves(table).size() < 2:
+			return _fail("the last turn should be a choice, got %s" % [_open_moves(table)])
+		_play(table, _open_moves(table)[0])
+		await _until(func() -> bool: return not _my_move(table), 5.0)
+	for id in ["lead", "token", "new_lead", "bot_paid", "last_take", "last_play"]:
+		if not coach.seen.has(id):
+			return _fail("the coach never said %s, only %s" % [id, coach.seen.keys()])
+	if not await _until(func() -> bool: return table._result_backdrop.visible, 90.0):
+		return _fail("the standings should show at the end")
+	if coach.visible or not table._result_continue.visible or table._result_again.visible or table._result_leave.visible:
+		return _fail("the standings should lead on with Continue alone")
+	table._on_result_continue()
+	if not await _until(func() -> bool: return current_scene != null and current_scene.name == "Main", 5.0):
+		return _fail("Continue should go home")
+	var lobby: Control = current_scene
+	if _net.tutorial_outcome != "won" or lobby._welcome != null or _net.tutorial_mode:
+		return _fail("home after a win, with no second welcome: outcome '%s'" % _net.tutorial_outcome)
+	# The server's answer that the account has no name brings the name step.
+	lobby._ask_name_if_new({"username": "xQz", "named": false})
+	if not lobby._name_prompt.is_open() or lobby._name_prompt._title.text != lobby.GREETINGS["won"]:
+		return _fail("the name step should greet the winner, got '%s'" % lobby._name_prompt._title.text)
+	_restore()
 	print("E2E TUTORIAL OK")
 	quit(0)
+
+
+## Plays every line the coach leaves open against the tutorial's bots.
+func _check_every_line() -> bool:
+	var coach := Coach.new()
+	var state := TutorialDeal.make([{"id": "me", "name": "You", "isBot": false}, {"id": "b0", "name": "Ivy", "isBot": true}, {"id": "b1", "name": "Avi", "isBot": true}])
+	var ids := {}
+	for zone in [state["supply"], state["removed"], state["market"].map(func(m: Dictionary) -> Dictionary: return m["card"])] \
+			+ state["seats"].map(func(s: Dictionary) -> Array: return s["hand"] + s["portfolio"]):
+		for card in zone:
+			ids[card["id"]] = true
+	var out := {"lines": 0, "lead": 999, "turns": {}}
+	_walk(state, coach, out)
+	coach.free()
+	print("tutorial: %s" % out)
+	if ids.size() != 45:
+		_fail("the deal should hold each of the 45 shares once, got %d" % ids.size())
+		return false
+	if out["lines"] < 2 or out["lead"] < MIN_LEAD or out["turns"].keys() != [3]:
+		_fail("the learner should win every line by %d or more in three turns" % MIN_LEAD)
+		return false
+	return true
+
+
+func _walk(state: Dictionary, coach: Coach, out: Dictionary) -> void:
+	while state["phase"] != "ended" and state["active"] != 0:
+		state = Rules.apply_action(state, state["active"], RulesAuto.auto_action(state, 0.0))["state"]
+	if state["phase"] == "ended":
+		var scores := {}
+		for sc in state["result"]["scores"]:
+			scores[sc["seat"]] = sc["score"]
+		out["lines"] += 1
+		out["lead"] = mini(out["lead"], scores[0] - maxi(scores[1], scores[2]))
+		return
+	var view := RulesView.player_view(state, 0)
+	var turn := coach.my_turn(view)
+	if turn == Coach.COACHED_TURNS + 1 and state["phase"] == "take":
+		out["turns"][turn] = true
+	elif turn > Coach.COACHED_TURNS + 1:
+		out["turns"][turn] = true
+	var asked := coach.restriction(view)
+	if turn <= Coach.COACHED_TURNS and asked.is_empty():
+		out["lead"] = -999
+		return
+	for action in Rules.legal_actions(state, 0):
+		if _asked_for(asked, action, state):
+			_walk(Rules.apply_action(state, 0, action)["state"], coach, out)
+
+
+func _asked_for(asked: Dictionary, action: Dictionary, state: Dictionary) -> bool:
+	if asked.is_empty():
+		return true
+	var types := {"supply": "take_supply", "market_coins": "take_market", "portfolio": "play_portfolio", "market": "play_market"}
+	if action["type"] != types[asked.get("take", asked.get("play"))]:
+		return false
+	if not asked.has("company"):
+		return true
+	var cards: Array = state["seats"][0]["hand"] + state["market"].map(func(m: Dictionary) -> Dictionary: return m["card"])
+	return cards.any(func(c: Dictionary) -> bool: return c["id"] == action["cardId"] and c["company"] == asked["company"])
+
+
+func _my_move(table: Control) -> bool:
+	return not table._animating and table._pending_events.is_empty() and table._is_my_turn() and not table.view.get("legal", []).is_empty()
+
+
+## What the table lets the player do now: [type, company], company -1 for a draw.
+func _open_moves(table: Control) -> Array:
+	var out := []
+	for a in table.view.get("legal", []):
+		var id := int(a.get("cardId", -1))
+		if table._allowed(a["type"], id):
+			out.append([a["type"], table._company_in_play(id) if id >= 0 else -1])
+	return out
+
+
+func _play(table: Control, move: Array) -> void:
+	for a in table.view["legal"]:
+		var id := int(a.get("cardId", -1))
+		if a["type"] != move[0] or (id >= 0 and table._company_in_play(id) != move[1]):
+			continue
+		match move[0]:
+			"take_supply":
+				table._on_draw_pressed()
+			"take_market":
+				table._on_market_card_pressed(id)
+			_:
+				table._on_hand_card_pressed(id)
+				if move[0] == "play_market":
+					table._on_sell_pressed()
+				else:
+					table._on_keep_pressed()
+		return
+
+
+func _until(done: Callable, seconds: float) -> bool:
+	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while not done.call():
+		if Time.get_ticks_msec() > end:
+			return false
+		await process_frame
+	return true
+
+
+func _restore() -> void:
+	Engine.time_scale = 1.0
+	_net.set_server_address(_saved[0])
+	_net.welcomed = _saved[1]
+	_net.named = _saved[2]
+	_net.save_settings()
+
+
+func _fail(why: String) -> void:
+	_restore()
+	print("E2E TUTORIAL FAILED: ", why)
+	quit(1)

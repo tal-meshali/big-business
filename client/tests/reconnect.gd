@@ -1,6 +1,6 @@
 extends SceneTree
 ## A connection that drops while the player sits on the home screen must be
-## repaired quietly: the lobby keeps saying "Connected" and its buttons stay
+## repaired quietly: the lobby keeps saying nothing and its buttons stay
 ## live. Only a connection that stays down shows the offline line, and the
 ## lobby comes back by itself when the server does.
 ## Needs a running Nakama at 127.0.0.1:7350 (the CI e2e job starts one).
@@ -51,8 +51,7 @@ func _run() -> void:
 	if not await _until(func() -> bool: return net.is_connected_to_server() and _lobby._connected and not _play_button().disabled, 15.0):
 		_fail("the lobby never connected")
 		return
-	# WHY the wait: "Connected" turns into "Connected as <name>" once the
-	# account's answer is in, for an account that has a name.
+	# WHY the wait: the account's answer comes in after the connection.
 	await create_timer(1.5).timeout
 	var connected_text: String = _lobby._status.text
 	print("connected: ", connected_text)
@@ -167,7 +166,7 @@ func _run() -> void:
 	_finish()
 
 
-## The lobby showed only the connected line, nothing went offline, PLAY on.
+## The lobby showed only its line while connected, nothing went offline, PLAY on.
 func _quiet(connected_text: String, net: Node) -> bool:
 	for t in _seen.keys():
 		if t != connected_text:

@@ -659,6 +659,12 @@ func _start_local(count: int, tutorial: bool) -> void:
 			server_error.emit(m))
 	for key in local_overrides:
 		lm.set(key, local_overrides[key])
+	# The player's own cards and companies, as in a bot game on the server;
+	# the tutorial keeps the standard ones its coach talks about.
+	if not tutorial:
+		var mine: Dictionary = _read_profile().get("tableLook", {})
+		if not mine.is_empty():
+			_show_room_look(mine, true)
 	# An account that never chose a name holds a random one; it is not shown.
 	var who := display_name if named and not display_name.is_empty() else "You"
 	lm.start.call_deferred(count, who, tutorial)
@@ -899,6 +905,12 @@ func get_profile() -> Dictionary:
 	var data: Dictionary = JSON.parse_string(rpc.payload)
 	Cosmetics.apply_equipped(data.get("equipped", {}))
 	swag = SwagTier.normalize(String(data.get("swag", "")))
+	# Left out when the server could not read it: keep the one we have.
+	if not data.has("tableLook"):
+		data["tableLook"] = _read_profile().get("tableLook", {})
+	# Not awaited: the pictures are for a later game with no server.
+	if data["tableLook"] is Dictionary:
+		fetch_card_art(_missing_pictures(data["tableLook"]))
 	# Read before a purchase or a new outfit, answered after it: old news.
 	if writes == avatar_writes:
 		_take_progress(data)
@@ -972,7 +984,23 @@ static func _clean_profile(raw: Dictionary) -> Dictionary:
 		"progress": progress,
 		"swag": raw["swag"] if raw.get("swag") is String else "",
 		"equipped": equipped,
+		"tableLook": _clean_table_look(raw.get("tableLook")),
 	}
+
+
+## The player's own card art and companies (an OP_DECK payload), {} for none.
+## Companies.set_room_companies checks the companies themselves.
+static func _clean_table_look(raw: Variant) -> Dictionary:
+	if not (raw is Dictionary):
+		return {}
+	var out := {}
+	for key in ["owner", "back", "cardBack", "table"]:
+		if raw.get(key) is String:
+			out[key] = raw[key]
+	for key in ["art", "companies"]:
+		if raw.get(key) is Array:
+			out[key] = raw[key]
+	return out
 
 
 ## Saves `data` (a get_profile answer) as account `who`'s profile.
@@ -1158,26 +1186,38 @@ func _on_match_state(state: NakamaRTAPI.MatchData) -> void:
 		Protocol.OP_DECK:
 			# A Plus member's deck in quick play shows only to players who opted in.
 			if data is Dictionary and not is_blocked(String(data.get("owner", ""))) and (not data.get("public", false) or CardArt.show_public):
-				Cosmetics.set_room_skins(String(data.get("cardBack", "")), String(data.get("table", "")))
-				Companies.set_room_companies(data.get("companies"))
-				_set_room_deck(data)
-				var want := CardArt.missing_hashes()
-				want.append_array(_missing_logo_pictures())
-				await fetch_card_art(want)
+				_show_room_look(data, String(data.get("owner", "")) == user_id)
+				await fetch_card_art(_missing_pictures(data))
 				custom_deck_changed.emit()
 
 
-## The room's company logo pictures that are not cached yet.
-func _missing_logo_pictures() -> Array[String]:
+## Puts a look (an OP_DECK payload) on the table; `own`: it is this player's.
+func _show_room_look(data: Dictionary, own: bool) -> void:
+	CardArt.own_look = own
+	Cosmetics.set_room_skins(String(data.get("cardBack", "")), String(data.get("table", "")))
+	Companies.set_room_companies(data.get("companies"))
+	_set_room_deck(data)
+
+
+## The card art and logo pictures a look uses that are not cached yet.
+static func _missing_pictures(data: Dictionary) -> Array[String]:
+	var hashes: Array = [data.get("back")]
+	if data.get("art") is Array:
+		hashes.append_array(data["art"])
+	if data.get("companies") is Array:
+		for c in data["companies"]:
+			if c is Dictionary:
+				hashes.append(c.get("picture"))
 	var out: Array[String] = []
-	for h in Companies.picture_hashes():
-		if CardArt.texture(h) == null:
+	for h in hashes:
+		if h is String and not h.is_empty() and not out.has(h) and CardArt.texture(h) == null:
 			out.append(h)
 	return out
 
 
 func _set_room_deck(deck: Dictionary) -> void:
 	if deck.is_empty():
+		CardArt.own_look = false
 		Cosmetics.set_room_skins("", "")
 		Companies.clear_room_companies()
 		if CardArt.room_deck.is_empty():

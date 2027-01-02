@@ -330,6 +330,7 @@ func _draw_hand_backs(at: Vector2, angle: float, count: int) -> void:
 	var c := project(at)
 	var k := 0.42 * depth(at) * s
 	var card := CARD_DP * k
+	var picture := CardArt.back_texture()
 	for i in count:
 		var off := i - (count - 1) / 2.0
 		var rot := deg_to_rad(angle + off * 9.0)
@@ -345,6 +346,9 @@ func _draw_hand_backs(at: Vector2, angle: float, count: int) -> void:
 		sb.shadow_size = int(4 * s)
 		sb.shadow_offset = Vector2(0, 3 * s)
 		draw_style_box(sb, r)
+		if picture != null:
+			draw_texture_rect(picture, r.grow(-4 * k), false)
+			continue
 		var stripe := (card.x - 10 * k) / 6.0
 		for j in 6:
 			draw_rect(Rect2(r.position.x + 5 * k + j * stripe, r.position.y + 6 * k, stripe - 2 * k, 10 * k), Companies.color_of(j))

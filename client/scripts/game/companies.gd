@@ -40,7 +40,7 @@ const LOGO_FAMILIES := [["pine", "mountain"], ["bolt", "globe"]]
 ## Words skipped when a long name is cut to its band name (founder.ts STOP_WORDS).
 const STOP_WORDS := ["the", "a", "an", "my", "our", "big", "little", "new", "old", "el", "la", "le", "los", "las", "les", "de", "di", "da", "and", "&", "of"]
 
-## The host's custom companies in the current private room (Founder), one
+## The host's custom companies in the current game (Founder), one
 ## per company id: {name, color, logo, picture} or null for the standard
 ## company. Empty when the room uses the standard six.
 static var room_companies: Array = []
@@ -83,9 +83,9 @@ static func get_company(id: int) -> Dictionary:
 
 
 ## The room's custom company `id` ({name, color, logo, picture}), or {} for
-## the standard one. Honours the "show custom cards" setting.
+## the standard one. Honours the "show custom cards" setting (CardArt.shows_look).
 static func custom_of(id: int) -> Dictionary:
-	if room_companies.is_empty() or not CardArt.show_custom or id < 0 or id >= room_companies.size():
+	if room_companies.is_empty() or not CardArt.shows_look() or id < 0 or id >= room_companies.size():
 		return {}
 	var c = room_companies[id]
 	return c if c is Dictionary else {}
@@ -153,7 +153,7 @@ static func logo_of(id: int) -> String:
 	return String(custom["logo"]) if not custom.is_empty() else LOGOS[id]
 
 
-## The approved logo picture of company `id` in this room, or null.
+## The logo picture of company `id` in this room, or null.
 static func picture_of(id: int) -> Texture2D:
 	var custom := custom_of(id)
 	if custom.is_empty() or String(custom["picture"]).is_empty():

@@ -70,10 +70,10 @@ func _run() -> void:
 	# A damaged file: wrong types are dropped, numbers kept in range.
 	var bad := FileAccess.open(_net.PROFILE_CACHE_PATH, FileAccess.WRITE)
 	bad.store_string(JSON.stringify({"user": "user-a", "profile": {
-		"progress": {"level": -3, "xp": [1], "streak": "x", "coins": "lots", "look": 4}, "swag": 5, "equipped": [1, 2]}}))
+		"progress": {"level": -3, "xp": [1], "streak": "x", "coins": "lots", "look": 4}, "swag": 5, "equipped": [1, 2], "tableLook": {"owner": 3, "art": "x", "companies": [7]}}}))
 	bad.close()
 	var cleaned: Dictionary = _net.cached_profile()
-	if cleaned.get("progress") != {"level": 1} or cleaned.get("swag") != "" or cleaned.get("equipped") != {}:
+	if cleaned.get("progress") != {"level": 1} or cleaned.get("swag") != "" or cleaned.get("equipped") != {} or cleaned.get("tableLook") != {"companies": [7.0]}:
 		return _fail("a damaged file should come back cleaned, got %s" % [cleaned])
 	var main2: Control = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main2)

@@ -23,6 +23,9 @@ The server runs on Fly.io at https://big-business-server.fly.dev (free TLS on th
 - **Deploy an update**: `cd server && npm run build && cd .. && fly deploy --ha=false` (keep one machine: a second one would split matches).
 - **Console**: `fly proxy 7351 -a big-business-server`, then http://127.0.0.1:7351 with `NAKAMA_CONSOLE_USER` / `NAKAMA_CONSOLE_PASSWORD`.
 - **Logs**: `fly logs -a big-business-server`. Check that `insecure default` never appears.
+- **Privacy policy**: `site/privacy/index.html` names Fly.io as the host and Frankfurt as the place; moving the server means updating it in the same change. Two of its promises need the operator:
+  - Backups are kept for at most 14 days. Fly keeps the database volume's daily snapshots for 5 days by default. Check with `fly volumes list -a big-business-db` and `fly volumes show <volume id> -a big-business-db`; do not raise the retention above 14. Delete `pg_dump` files, and dumps left on the home PC, after 14 days.
+  - Feedback is normally deleted within 90 days. `home\feedback.ps1` only reaches the home PC server, so on Fly run this about once a week: `curl -X POST "https://big-business-server.fly.dev/v2/rpc/feedback_done?http_key=$NAKAMA_HTTP_KEY&unwrap" -d '{"olderThanDays": 83}'`.
 - **Server-to-server RPCs** (Remote Config, analytics, moderation) use `https://big-business-server.fly.dev/v2/rpc/...?http_key=$NAKAMA_HTTP_KEY&unwrap` exactly as below.
 
 ## Social sign-in
@@ -62,7 +65,8 @@ The Designer unlock (decision D5, `server/src/match/designer.ts`) runs with no e
 
 - **Store**: Designer comes with Founder (decisions D32 and D34) and is not sold alone. The server still honours a `designer` entitlement.
 - **Automated scan (optional)**: enable the Cloud Vision API in a Google Cloud project, create an API key restricted to it, and put it in `GOOGLE_VISION_API_KEY`. Clean pictures then go live at once, clear adult or violent ones are refused, and uncertain ones wait in the queue. Without the key every new picture waits for a person.
-- **Moderation queue**: the operator reads it and decides with two server-to-server RPCs. The queue holds pictures not yet reviewed and reported ones (three reports hide a picture until it is reviewed again). Each item carries the base64 WebP in `data`:
+- **Reviewing pictures**: run `tools/review-pictures.sh` on the Mac (it reads the address and key of the Fly server from `.env.fly`). It opens each waiting picture and asks whether to approve it. Until then only the player who uploaded a picture sees it.
+- **Moderation queue**: the script uses two server-to-server RPCs, which also work by hand. The queue holds pictures not yet reviewed and reported ones (three reports hide a picture until it is reviewed again). Each item carries the base64 WebP in `data`:
 
   ```
   curl -X POST "https://<domain>/v2/rpc/moderation_queue?http_key=$NAKAMA_HTTP_KEY&unwrap" -d '{"limit": 20}'

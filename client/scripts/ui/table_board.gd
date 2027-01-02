@@ -27,6 +27,11 @@ const SUPPLY_AT := Vector2(0, -140)
 ## size in design points at scale 1.
 const SUPPLY_CARD := 0.48
 const CARD_DP := Vector2(100, 140)
+## An opponent's card in hand: its scale, and the tilt from one to the next.
+const HAND_CARD := 0.42
+const HAND_FAN_DEG := 9.0
+## It leans away from you: its height on screen.
+const HAND_LEAN := 0.8
 
 ## Design points to px.
 var s := 1.85
@@ -68,9 +73,16 @@ var hands: Array = []:
 
 ## Opponents' kept shares: [{"at": Vector2 (dp), "cell": float (1 = full
 ## size), "cols": stacks per row, "stacks": [[company, count, holds token], ...]}].
+## With "from", an earlier list of stacks, they lie `settle` of the way from
+## where that list has them; a stack with no shares yet is not drawn.
 var portfolios: Array = []:
 	set(value):
 		portfolios = value
+		queue_redraw()
+
+var settle := 1.0:
+	set(value):
+		settle = value
 		queue_redraw()
 
 var _label_font: FontVariation
@@ -189,7 +201,7 @@ func _draw() -> void:
 	for h in hands:
 		_draw_hand_backs(h["at"], float(h["angle"]), int(h["count"]))
 	for pf in portfolios:
-		_draw_portfolio(pf["at"], pf["stacks"], float(pf["cell"]), int(pf["cols"]))
+		_draw_portfolio(pf["at"], pf["stacks"], float(pf["cell"]), int(pf["cols"]), pf.get("from", []))
 
 
 ## Felt with a lighter middle: a fan of triangles from the centre.
@@ -325,49 +337,73 @@ func _draw_supply_stack() -> void:
 		draw_style_box(sb, r)
 
 
+## Where a card of an opponent's hand at `at` lies on the board, `off` cards
+## from the middle of the fan.
+func hand_card_spot(at: Vector2, angle: float, off: float) -> Vector2:
+	var k := HAND_CARD * depth(at) * s
+	return project(at) + Vector2(off * 20.0 * k, off * off * 2.5 * k).rotated(deg_to_rad(angle))
+
+
+## Where stack `i` of `n` in the Portfolio at `at` lies (dp from the felt's
+## centre), `cols` stacks to a row.
+static func stack_spot(at: Vector2, i: int, n: int, cell: float, cols: int) -> Vector2:
+	var row := i / cols
+	var in_row := mini(cols, n - row * cols)
+	var rows := ceili(n / float(cols))
+	return at + Vector2((i % cols - (in_row - 1) / 2.0) * 23.0, (row - (rows - 1) / 2.0) * 29.0) * cell
+
+
 ## A small fan of card backs, rotated to face the seat they belong to.
 func _draw_hand_backs(at: Vector2, angle: float, count: int) -> void:
-	var c := project(at)
-	var k := 0.42 * depth(at) * s
-	var card := CARD_DP * k
+	var k := HAND_CARD * depth(at) * s
 	for i in count:
 		var off := i - (count - 1) / 2.0
-		var rot := deg_to_rad(angle + off * 9.0)
-		var spot := c + Vector2(off * 20.0 * k, off * off * 2.5 * k).rotated(deg_to_rad(angle))
-		draw_set_transform(spot, rot, Vector2(1.0, 0.8))
-		var r := Rect2(-card / 2.0, card)
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Companies.CARD_FACE
-		sb.border_color = Companies.INK
-		sb.set_border_width_all(2)
-		sb.set_corner_radius_all(int(6 * k))
-		sb.shadow_color = Color(0, 0, 0, 0.25)
-		sb.shadow_size = int(4 * s)
-		sb.shadow_offset = Vector2(0, 3 * s)
-		draw_style_box(sb, r)
-		var stripe := (card.x - 10 * k) / 6.0
-		for j in 6:
-			draw_rect(Rect2(r.position.x + 5 * k + j * stripe, r.position.y + 6 * k, stripe - 2 * k, 10 * k), Companies.color_of(j))
-			draw_rect(Rect2(r.position.x + 5 * k + j * stripe, r.end.y - 16 * k, stripe - 2 * k, 10 * k), Companies.color_of(j))
-		draw_line(Vector2(r.position.x + 10 * k, 0), Vector2(r.end.x - 10 * k, 0), Companies.INK, maxf(1.0, 3 * k))
+		draw_set_transform(hand_card_spot(at, angle, off), deg_to_rad(angle + off * HAND_FAN_DEG), Vector2(1.0, HAND_LEAN))
+		draw_back(self, k, 1.0, s)
 	draw_set_transform(Vector2.ZERO)
+
+
+## The back of a card in an opponent's hand, centred on `ci`'s origin. `k`
+## scales the card; `px` is a screen pixel and `dp` a design point there.
+static func draw_back(ci: CanvasItem, k: float, px: float, dp: float) -> void:
+	var card := CARD_DP * k
+	var r := Rect2(-card / 2.0, card)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Companies.CARD_FACE
+	sb.border_color = Companies.INK
+	sb.set_border_width_all(roundi(2 * px))
+	sb.set_corner_radius_all(int(6 * k))
+	sb.shadow_color = Color(0, 0, 0, 0.25)
+	sb.shadow_size = int(4 * dp)
+	sb.shadow_offset = Vector2(0, 3 * dp)
+	ci.draw_style_box(sb, r)
+	var picture := CardArt.back_texture()
+	if picture != null:
+		ci.draw_texture_rect(picture, r.grow(-4 * k), false)
+		return
+	var stripe := (card.x - 10 * k) / 6.0
+	for j in 6:
+		ci.draw_rect(Rect2(r.position.x + 5 * k + j * stripe, r.position.y + 6 * k, stripe - 2 * k, 10 * k), Companies.color_of(j))
+		ci.draw_rect(Rect2(r.position.x + 5 * k + j * stripe, r.end.y - 16 * k, stripe - 2 * k, 10 * k), Companies.color_of(j))
+	ci.draw_line(Vector2(r.position.x + 10 * k, 0), Vector2(r.end.x - 10 * k, 0), Companies.INK, maxf(px, 3 * k))
 
 
 ## An opponent's kept shares: a small face-up stack per company, `cols` to
 ## a row, with the count on top and a regulator chip on the corner of each
 ## company they hold the token for.
-func _draw_portfolio(at: Vector2, stacks: Array, cell: float, cols: int) -> void:
+func _draw_portfolio(at: Vector2, stacks: Array, cell: float, cols: int, from: Array) -> void:
 	if stacks.is_empty():
 		return
 	var display := UiTheme.display_font()
 	var n := stacks.size()
-	var rows := ceili(n / float(cols))
-	var step := Vector2(23.0, 29.0) * cell
 	var chips := []
 	for i in n:
-		var row := i / cols
-		var in_row := mini(cols, n - row * cols)
-		var p := at + Vector2((i % cols - (in_row - 1) / 2.0) * step.x, (row - (rows - 1) / 2.0) * step.y)
+		if stacks[i][1] == 0:
+			continue
+		var p := stack_spot(at, i, n, cell, cols)
+		for old in from.size():
+			if from[old][0] == stacks[i][0]:
+				p = stack_spot(at, old, from.size(), cell, cols).lerp(p, settle)
 		var k := depth(p) * s
 		var c := project(p)
 		var card := Vector2(20.0, 26.0) * cell * k

@@ -140,7 +140,7 @@ export const rpcUploadCompanyLogo: nkruntime.RpcFunction = (ctx, logger, nk, pay
   return JSON.stringify({ hash, status });
 };
 
-/** RPC set_companies_active {on}: show the companies in the private rooms this player hosts. */
+/** RPC set_companies_active {on}: show the companies in this player's bot games and the private rooms they host. */
 export const rpcSetCompaniesActive: nkruntime.RpcFunction = (ctx, logger, nk, payload) => {
   void logger;
   const { userId, req } = playerCall(ctx, nk, payload, '');

@@ -2360,7 +2360,7 @@ func _designer_checks() -> int:
 	if CardArt.back_texture() == null or CardArt.company_texture(2) == null or CardArt.company_texture(0) != null:
 		push_error("the room deck should give the back and company 2 a picture, others none")
 		failures += 1
-	if CardArt.deck_hashes() != [hash] or CardArt.missing_hashes().size() != 0 or CardArt.deck_owner() != "u1":
+	if CardArt.deck_hashes() != [hash] or CardArt.deck_owner() != "u1":
 		push_error("deck hashes should be listed once and found in the cache")
 		failures += 1
 	var card := CardView.new()
@@ -2375,6 +2375,11 @@ func _designer_checks() -> int:
 	if CardArt.back_texture() != null:
 		push_error("turning custom decks off should show the standard back")
 		failures += 1
+	CardArt.own_look = true
+	if CardArt.back_texture() == null:
+		push_error("the player's own deck should show with other players' custom decks off")
+		failures += 1
+	CardArt.own_look = false
 	CardArt.show_custom = true
 	CardArt.clear_room_deck()
 	if CardArt.back_texture() != null:

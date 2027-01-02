@@ -52,7 +52,8 @@ static func clear_part(slot: int, part: String) -> bool:
 	return not (await _call("clear_deck_part", {"slot": slot, "part": part})).is_empty()
 
 
-## The deck shown in private rooms this player creates; -1 for none.
+## The deck shown in private rooms this player creates and in their games
+## against bots; -1 for none.
 static func select_deck(slot: int) -> bool:
 	return not (await _call("select_deck", {"slot": slot})).is_empty()
 

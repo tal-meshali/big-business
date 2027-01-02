@@ -255,7 +255,8 @@ export function deckHashes(deck: Deck): string[] {
 }
 
 /**
- * What the table shows for a deck: approved art only. A part whose art is
+ * What the table shows for a deck: only art `approved` lets through
+ * (its owner also sees their own under review, room_deck.ts). A part whose art is
  * pending, rejected or taken down shows the default drawing. Null when
  * nothing in the deck is approved.
  */

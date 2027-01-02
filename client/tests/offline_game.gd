@@ -10,6 +10,7 @@ extends SceneTree
 const BOTS := 3
 ## How many times faster the bots think here.
 const SPEED := 30.0
+const LOGO_HASH := "abababababababababababababababababababababababababababababababab"
 
 var _net: Node
 var _saved: Array = []
@@ -54,9 +55,17 @@ func _run() -> void:
 		views.append(view)
 		if views.size() == 1:
 			_net.send_action({"type": "take_supply"}))
+	# The look the server last sent with the profile (rpc_profile.ts tableLook).
+	var custom := {"name": "Rocket Mail", "color": "teal", "logo": "rocket", "picture": LOGO_HASH}
+	_net._save_profile({"tableLook": {"owner": _net.user_id, "back": null, "art": [null, null, null, null, null, null],
+		"companies": [null, null, custom, null, null, null]}}, "someone" if _net.user_id.is_empty() else _net.user_id)
+	var logo := Image.create(192, 192, false, Image.FORMAT_RGB8)
+	CardArt.add_art(LOGO_HASH, Marshalls.raw_to_base64(CardArt.encode(logo)))
 	lobby._on_play_bots(BOTS)
 	if not await _until(_on_table, 5.0):
 		return _fail("an offline bot game should open the table")
+	if Companies.name_of(2) != "Rocket Mail" or Companies.picture_of(2) == null or Companies.name_of(1) != "Pinecone Foods":
+		return _fail("an offline bot game should show the player's own companies, got %s" % Companies.name_of(2))
 	var table: Control = current_scene
 	var v: Dictionary = views[0]
 	var you := int(v["you"])
@@ -223,3 +232,5 @@ func _restore() -> void:
 	_net.set_server_address(_saved[0])
 	_net.bot_count = _saved[1]
 	_net.save_settings()
+	_net.forget_profile()
+	DirAccess.remove_absolute("%s/%s.webp" % [CardArt.CACHE_DIR, LOGO_HASH])

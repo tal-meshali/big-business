@@ -56,7 +56,7 @@ function startGame(s: MatchState, nk: nkruntime.Nakama, logger: nkruntime.Logger
   chooseRoomDeck(s, nk, logger);
   // Friends can find this game to watch it (not the tutorial: nothing to see).
   if (!s.params.tutorial) recordPlaying(nk, logger, matchId, Object.keys(s.seatByUser), nowMs());
-  logger.info('match started seats=%d seed=%d tutorial=%s deck=%s', s.game.seats.length, seed, String(s.params.tutorial), s.customDeck ? 'custom' : 'standard');
+  logger.info('match started seats=%d seed=%d tutorial=%s deck=%s', s.game.seats.length, seed, String(s.params.tutorial), s.customDeck || s.ownLook ? 'custom' : 'standard');
   dispatcher.matchLabelUpdate(label(s));
   // The look goes first so the table can fetch the art while it lays out.
   sendDeck(s, nk, dispatcher);
